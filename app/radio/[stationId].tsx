@@ -133,7 +133,7 @@ const RadioStationDetailPage = () => {
                   style={imageStyle}
                 />
               ) : (
-                <AssetImage path="icon_bright.png" style={imageStyle} />
+                <AssetImage path="icon.png" style={imageStyle} />
               )}
             </ThemedView>
             <Pad height={8} />
