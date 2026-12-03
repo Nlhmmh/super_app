@@ -1,5 +1,6 @@
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
+import { useTheme } from "@/theme/ThemeContext";
 
 const InfoCard = ({
   title,
@@ -14,12 +15,21 @@ const InfoCard = ({
   oneLineMode?: boolean;
   openLink?: boolean;
 }) => {
+  const { theme } = useTheme();
   return (
-    <ThemedView style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+    <ThemedView
+      style={{
+        minHeight: 40,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingVertical: 5,
+        backgroundColor: "transparent",
+      }}
+    >
       <ThemedText
-        type={TextType.M}
-        subBold
-        style={{ flex: 2, alignSelf: "flex-start" }}
+        type={TextType.SM}
+        style={{ flex: 1, color: theme.onSurfaceVariant }}
       >
         {title}
       </ThemedText>
@@ -28,7 +38,11 @@ const InfoCard = ({
           link ? (openLink ? TextType.OPEN_LINK : TextType.LINK) : TextType.M
         }
         link={link || undefined}
-        style={{ flex: 2 }}
+        style={{
+          flex: 1.1,
+          textAlign: "right",
+          fontWeight: "600",
+        }}
         oneLineMode={oneLineMode}
       >
         {info}

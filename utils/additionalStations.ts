@@ -1,0 +1,203 @@
+import { station } from "./models";
+import { assignFallbackImages } from "./radioImages";
+
+type ThemeloStationListing = {
+  id: number;
+  name: string;
+  slug: string;
+  tags: string;
+  streamUrl: string;
+};
+
+const themeloStationListings: ThemeloStationListing[] = [
+  {
+    id: 43073,
+    name: "Voice Sports News",
+    slug: "voice-sports-news",
+    tags: "sports,news",
+    streamUrl: "https://stream.zeno.fm/zbh110758a0uv",
+  },
+  {
+    id: 42932,
+    name: "Antenna Web Birmania",
+    slug: "antenna-web-birmania",
+    tags: "music",
+    streamUrl: "https://tinyurl.com/Antenna-Web-Birmania",
+  },
+  {
+    id: 42925,
+    name: "SHWE HINN THAR",
+    slug: "shwe-hinn-thar",
+    tags: "music,entertainment",
+    streamUrl: "https://radio.pmyanmar.com/stream",
+  },
+  {
+    id: 43069,
+    name: "THE ROOM YANGON",
+    slug: "the-room-yangon",
+    tags: "music",
+    streamUrl: "https://stream.zeno.fm/tfft925h5a0uv",
+  },
+  {
+    id: 43070,
+    name: "Advent FM",
+    slug: "advent-fm",
+    tags: "devotional",
+    streamUrl: "https://stream.zeno.fm/tus18w05na0uv",
+  },
+  {
+    id: 43074,
+    name: "Living Word Radio",
+    slug: "living-word-radio",
+    tags: "devotional",
+    streamUrl: "https://stream.zeno.fm/vvv2h7asn18uv",
+  },
+  {
+    id: 43075,
+    name: "MCOMMM",
+    slug: "mcommm",
+    tags: "music",
+    streamUrl: "https://stream.zeno.fm/u4w6fu3nhm8uv",
+  },
+  {
+    id: 42927,
+    name: "Thazin FM",
+    slug: "thazin-fm",
+    tags: "music",
+    streamUrl: "http://212.84.160.3:5932/;",
+  },
+  {
+    id: 42928,
+    name: "Bluegrass Radio",
+    slug: "bluegrass-radio",
+    tags: "music",
+    streamUrl: "https://listen.radioking.com/radio/681745/stream/746185",
+  },
+  {
+    id: 42930,
+    name: "PMyanmar Radio",
+    slug: "pmyanmar-radio",
+    tags: "general,music",
+    streamUrl: "https://www.pmyanmar.com/livestream",
+  },
+  {
+    id: 43061,
+    name: "friends FM",
+    slug: "friends-fm",
+    tags: "music,entertainment",
+    streamUrl: "https://stream.zeno.fm/rtt1xsez338uv",
+  },
+  {
+    id: 43062,
+    name: "Shwe Ayeyar FM",
+    slug: "shwe-ayeyar-fm",
+    tags: "music",
+    streamUrl: "https://stream.zeno.fm/gvyz1utf4uhvv",
+  },
+  {
+    id: 43063,
+    name: "Dhamma",
+    slug: "dhamma",
+    tags: "religion",
+    streamUrl: "https://stream.zeno.fm/v3awsfmhnchvv",
+  },
+  {
+    id: 43064,
+    name: "Melody FM",
+    slug: "melody-fm",
+    tags: "music",
+    streamUrl: "https://stream.zeno.fm/yajlk8od0tmuv",
+  },
+  {
+    id: 43065,
+    name: "Nevermore Channel",
+    slug: "nevermore-channel",
+    tags: "music",
+    streamUrl: "https://stream.zeno.fm/wh799nuwvchvv",
+  },
+  {
+    id: 43066,
+    name: "Relax Zone",
+    slug: "relax-zone",
+    tags: "music",
+    streamUrl: "https://stream.zeno.fm/ji4wajqtih7tv",
+  },
+  {
+    id: 43067,
+    name: "Heaven Life",
+    slug: "heaven-life",
+    tags: "religion",
+    streamUrl: "https://stream.zeno.fm/ka3qyytcabjuv",
+  },
+];
+
+const toThemeloStation = ({
+  id,
+  name,
+  slug,
+  tags,
+  streamUrl,
+}: ThemeloStationListing): station => ({
+  stationuuid: `themelo-${id}`,
+  name,
+  url: streamUrl,
+  url_resolved: streamUrl,
+  homepage: `https://themelo.in/s/${id}/${slug}`,
+  favicon: "",
+  tags,
+  country: "Myanmar",
+  countrycode: "MM",
+  state: "",
+  language: "Burmese",
+  languagecodes: "my",
+  codec: "",
+  bitrate: 0,
+  clickcount: 0,
+  geo_lat: 0,
+  geo_long: 0,
+  votes: 0,
+});
+
+export const ADDITIONAL_STATIONS: station[] = assignFallbackImages([
+  {
+    stationuuid: "dhamma-radio",
+    name: "Dhamma Radio",
+    url: "https://dhamma.pmyanmar.com/livestream",
+    url_resolved: "https://dhamma.pmyanmar.com/livestream",
+    homepage: "",
+    favicon: "",
+    tags: "buddhist,religion",
+    country: "Myanmar",
+    countrycode: "MM",
+    state: "",
+    language: "Burmese",
+    languagecodes: "my",
+    codec: "",
+    bitrate: 0,
+    clickcount: 0,
+    geo_lat: 0,
+    geo_long: 0,
+    votes: 0,
+  },
+  {
+    stationuuid: "sapal-radio",
+    name: "Sapal Radio",
+    url: "https://sapal.pmyanmar.com/livestream",
+    url_resolved: "https://sapal.pmyanmar.com/livestream",
+    homepage: "",
+    favicon: "",
+    tags: "general,music",
+    country: "Myanmar",
+    countrycode: "MM",
+    state: "",
+    language: "Burmese",
+    languagecodes: "my",
+    codec: "",
+    bitrate: 0,
+    clickcount: 0,
+    geo_lat: 0,
+    geo_long: 0,
+    votes: 0,
+  },
+  ...themeloStationListings.map(toThemeloStation),
+]) as station[];

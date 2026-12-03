@@ -1,7 +1,8 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
-import { Modal, ModalProps, Pressable, TouchableOpacity } from "react-native";
+import PressedButton from "@/components/PressedButton";
+import { Modal, ModalProps, Pressable, StyleSheet, View } from "react-native";
 import { StyleProps } from "react-native-reanimated";
 import CustomButton from "./CustomButton";
 import Pad from "./Pad";
@@ -21,6 +22,7 @@ const CustomModal = ({
   onConfirm,
   flexStart = false,
   atBottom = false,
+  centered = false,
   ...props
 }: ModalProps & {
   open: boolean;
@@ -35,6 +37,7 @@ const CustomModal = ({
   onConfirm?: () => void;
   flexStart?: boolean;
   atBottom?: boolean;
+  centered?: boolean;
 }) => {
   const { theme } = useTheme();
   const commonStyles = useCommonStyles();
@@ -55,42 +58,57 @@ const CustomModal = ({
       onRequestClose={onClose}
       {...props}
     >
-      <TouchableOpacity
+      <View
         style={{
           flex: 1,
-          justifyContent: "flex-end",
+          justifyContent: centered ? "center" : "flex-end",
           alignItems: "center",
           backgroundColor: "rgba(0, 0, 0, 0.5)",
         }}
-        activeOpacity={1}
-        onPress={onClose}
       >
         <Pressable
-          onPress={(e) => e.stopPropagation()}
+          accessibilityRole="button"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
           style={{
             backgroundColor: theme.background,
             padding: 16,
             alignItems: flexStart ? undefined : "center",
             zIndex: 1000,
-            ...(atBottom
-              ? atBottomStyle
-              : {
-                  // flex: 1,
-                  width: "100%",
+            ...(centered
+              ? {
+                  width: "90%",
                   maxHeight: "90%",
                   borderRadius: 24,
-                  marginBottom: 36,
-                }),
+                }
+              : atBottom
+                ? atBottomStyle
+                : {
+                    // flex: 1,
+                    width: "100%",
+                    maxHeight: "90%",
+                    borderRadius: 24,
+                    marginBottom: 36,
+                  }),
             ...commonStyles.shadow,
           }}
         >
-          <TouchableOpacity
+          <PressedButton
+            accessibilityRole="button"
             onPress={onClose}
-            activeOpacity={0.8}
-            style={{ position: "absolute", top: 22, right: 16 }}
+            hitSlop={12}
+            style={{
+              position: "absolute",
+              top: 16,
+              right: 10,
+              zIndex: 1,
+              padding: 6,
+            }}
           >
             <Ionicons name="close" size={24} color={theme.onBackground} />
-          </TouchableOpacity>
+          </PressedButton>
           {icon && (
             <>
               <Ionicons name={icon} size={42} color={theme.background} />
@@ -141,8 +159,8 @@ const CustomModal = ({
               />
             </>
           )}
-        </Pressable>
-      </TouchableOpacity>
+        </View>
+      </View>
     </Modal>
   );
 };

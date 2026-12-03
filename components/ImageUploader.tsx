@@ -2,6 +2,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { useUser } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
+import PressedButton from "@/components/PressedButton";
 import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import {
@@ -11,10 +12,10 @@ import {
 } from "expo-image-picker";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Pressable } from "react-native";
+import { Alert } from "react-native";
 import AssetImage from "./AssetImage";
 
-const ImageUploader = () => {
+const ImageUploader = ({ size = 150 }: { size?: number }) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { user, saveUser } = useUser();
@@ -39,7 +40,7 @@ const ImageUploader = () => {
       if (permission.status !== PermissionStatus.GRANTED) {
         Alert.alert(
           t("settings.permission-needed"),
-          t("settings.photo-permission")
+          t("settings.photo-permission"),
         );
         setLoading(false);
         return;
@@ -53,7 +54,7 @@ const ImageUploader = () => {
         orderedSelection: true,
       });
       if (result.canceled) return;
-      if (!result.assets || result.assets.length == 0) return;
+      if (!result.assets || result.assets.length === 0) return;
       const uris = result.assets.map((asset) => asset.uri);
       const storedUri = await storeImage(uris[0]);
       setImage(storedUri || null);
@@ -62,12 +63,12 @@ const ImageUploader = () => {
         ...user,
         profileImageUri: storedUri || undefined,
       });
-    } catch (error) {
+    } catch {
       Alert.alert(t("general.error"), t("settings.image-picker-error"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [saveUser, t, user]);
 
   const removeImage = () => {
     setImage(null);
@@ -86,17 +87,19 @@ const ImageUploader = () => {
 
   const imageStyle = {
     flex: 1,
-    height: 150,
+    height: size,
+    width: size,
     aspectRatio: 1,
-    borderRadius: 150,
+    borderRadius: 16,
   };
 
   return (
-    <Pressable
+    <PressedButton
       onPress={pickImage}
+      onLongPress={removeImage}
       style={{
-        flex: 1,
-        height: 150,
+        width: size,
+        height: size,
         backgroundColor: theme.background,
         justifyContent: "center",
         alignItems: "center",
@@ -113,14 +116,7 @@ const ImageUploader = () => {
           </ThemedText>
         </>
       ) : (
-        <Pressable
-          onPress={pickImage}
-          onLongPress={removeImage}
-          style={{
-            height: 150,
-            aspectRatio: 1,
-          }}
-        >
+        <>
           {image ? (
             <Image
               source={{ uri: image }}
@@ -130,9 +126,9 @@ const ImageUploader = () => {
           ) : (
             <AssetImage path="icon.png" style={imageStyle} />
           )}
-        </Pressable>
+        </>
       )}
-    </Pressable>
+    </PressedButton>
   );
 };
 

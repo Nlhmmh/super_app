@@ -1,6 +1,7 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
-import { Platform, TextInput, TouchableOpacity } from "react-native";
+import TouchableOpacity from "@/components/PressedButton";
+import { Platform, TextInput } from "react-native";
 import { ThemedView } from "./ThemedView";
 
 export default function SearchBar({
@@ -10,6 +11,7 @@ export default function SearchBar({
   onPressCountryOptions,
   onPressLanguageOptions,
   onPressFavourites,
+  clearAccessibilityLabel,
 }: {
   placeholder: string;
   searchText: string;
@@ -17,6 +19,7 @@ export default function SearchBar({
   onPressCountryOptions?: () => void;
   onPressLanguageOptions?: () => void;
   onPressFavourites?: () => void;
+  clearAccessibilityLabel?: string;
 }) {
   const { theme } = useTheme();
   const searchBarColors = {
@@ -57,6 +60,16 @@ export default function SearchBar({
         placeholderTextColor={searchBarColors.placeholderColor}
         placeholder={placeholder}
       />
+      {searchText.length > 0 && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={clearAccessibilityLabel}
+          onPress={() => setSearchText("")}
+          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+        >
+          <Ionicons name="close-circle-outline" size={22} color={searchBarColors.iconColor} />
+        </TouchableOpacity>
+      )}
       {onPressCountryOptions && (
         <TouchableOpacity onPress={onPressCountryOptions}>
           <Ionicons

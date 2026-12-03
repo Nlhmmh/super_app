@@ -20,6 +20,6 @@ export const useCommonStyles = () => {
     },
     boxShadow: {
       boxShadow: `1px 1px 4px rgba(0, 0, 0, 0.5)`,
-    }
+    },
   });
 };

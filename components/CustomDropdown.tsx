@@ -3,7 +3,8 @@ import { labelValuePair } from "@/utils/models";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect } from "react";
-import { Pressable, ScrollView } from "react-native";
+import PressedButton from "@/components/PressedButton";
+import { ScrollView } from "react-native";
 import { ThemedText } from "./ThemedText";
 import { ThemedView } from "./ThemedView";
 
@@ -35,13 +36,8 @@ const CustomDropdown = ({
       setIsOpen(false);
       setParentScrollable?.(true); // Re-enable parent scroll
     },
-    [setSelected, setIsOpen, setParentScrollable]
+    [setSelected, setIsOpen, setParentScrollable],
   );
-
-  const handleClose = useCallback(() => {
-    setIsOpen(false);
-    setParentScrollable?.(true); // Re-enable parent scroll
-  }, [setIsOpen, setParentScrollable]);
 
   // Cleanup: Re-enable parent scroll when component unmounts or dropdown closes
   useEffect(() => {
@@ -54,7 +50,7 @@ const CustomDropdown = ({
         position: "relative",
       }}
     >
-      <Pressable
+      <PressedButton
         style={{
           borderRadius: 32,
           paddingHorizontal: 16,
@@ -75,7 +71,7 @@ const CustomDropdown = ({
         <ThemedText style={{ color: theme.onBackground }}>
           {selected ? selected.label : "Select an option"}
         </ThemedText>
-      </Pressable>
+      </PressedButton>
 
       {isOpen && (
         <ThemedView
@@ -97,7 +93,7 @@ const CustomDropdown = ({
             showsVerticalScrollIndicator={true}
           >
             {list.map((item) => (
-              <Pressable
+              <PressedButton
                 key={item.value}
                 onPress={() => handleSelectChange(item)}
               >
@@ -109,7 +105,7 @@ const CustomDropdown = ({
                 >
                   {item.label}
                 </ThemedText>
-              </Pressable>
+              </PressedButton>
             ))}
           </ScrollView>
         </ThemedView>

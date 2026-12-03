@@ -9,6 +9,12 @@ int: ## init
 run: ## run
 	npm start
 
+a: ## android
+	npm run android
+
+i: ## ios
+	npm run ios
+
 a-deploy-local: ## Build and deploy Android app
 	sh build-android.sh
   # eas build -p android --local --profile production

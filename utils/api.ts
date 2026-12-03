@@ -45,7 +45,7 @@ const buildQuery = (params?: QueryParams): string => {
   const entries = Object.entries(params)
     .filter(([_, v]) => v !== undefined && v !== null)
     .map(
-      ([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`
+      ([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`,
     );
   return entries.length ? `?${entries.join("&")}` : "";
 };
@@ -55,7 +55,7 @@ const isAbsoluteUrl = (path: string): boolean => /^https?:\/\//i.test(path);
 const resolveUrl = (
   path: string,
   query?: QueryParams,
-  baseUrl?: string
+  baseUrl?: string,
 ): string => {
   const q = buildQuery(query);
   if (isAbsoluteUrl(path)) return `${path}${q}`;
@@ -68,7 +68,7 @@ const resolveUrl = (
 const getDefaultHeaders = (
   body?: unknown,
   headers?: Record<string, string>,
-  token?: string
+  token?: string,
 ): Record<string, string> => {
   const h: Record<string, string> = {
     Accept: "*/*",
@@ -100,7 +100,7 @@ const toFormData = (value: Record<string, any>): FormData => {
 
 export async function request<T = unknown>(
   path: string,
-  options: RequestOptions = {}
+  options: RequestOptions = {},
 ): Promise<T> {
   const {
     method = "GET",
@@ -142,8 +142,8 @@ export async function request<T = unknown>(
     effectiveBody === undefined
       ? undefined
       : isFormData
-      ? effectiveBody
-      : JSON.stringify(effectiveBody);
+        ? effectiveBody
+        : JSON.stringify(effectiveBody);
 
   try {
     console.debug(
@@ -156,13 +156,13 @@ export async function request<T = unknown>(
               });
               return JSON.stringify(obj);
             })()
-          : initBody ?? ""
-      }`
+          : (initBody ?? "")
+      }`,
     );
     const res = await fetch(url, {
       method,
       headers: getDefaultHeaders(effectiveBody, headers, effectiveToken),
-      body: initBody as BodyInit || null || undefined,
+      body: (initBody as BodyInit) || null || undefined,
       signal: controller.signal,
     });
     console.debug(`API Response: ${method} ${url} ${res.status}`);
@@ -185,7 +185,7 @@ export async function request<T = unknown>(
 
     if (!res.ok) {
       const err: ApiError = new Error(
-        (payload as any)?.message || res.statusText
+        (payload as any)?.message || res.statusText,
       ) as ApiError;
       err.status = res.status;
       err.data = payload;
@@ -210,30 +210,30 @@ export async function request<T = unknown>(
 
 export const get = <T = unknown>(
   path: string,
-  opts: Omit<RequestOptions, "method" | "body"> = {}
+  opts: Omit<RequestOptions, "method" | "body"> = {},
 ) => request<T>(path, { ...opts, method: "GET" });
 
 export const post = <T = unknown>(
   path: string,
   body?: unknown,
-  opts: Omit<RequestOptions, "method" | "body"> = {}
+  opts: Omit<RequestOptions, "method" | "body"> = {},
 ) => request<T>(path, { ...opts, method: "POST", body });
 
 export const put = <T = unknown>(
   path: string,
   body?: unknown,
-  opts: Omit<RequestOptions, "method" | "body"> = {}
+  opts: Omit<RequestOptions, "method" | "body"> = {},
 ) => request<T>(path, { ...opts, method: "PUT", body });
 
 export const patch = <T = unknown>(
   path: string,
   body?: unknown,
-  opts: Omit<RequestOptions, "method" | "body"> = {}
+  opts: Omit<RequestOptions, "method" | "body"> = {},
 ) => request<T>(path, { ...opts, method: "PATCH", body });
 
 export const del = <T = unknown>(
   path: string,
-  opts: Omit<RequestOptions, "method" | "body"> = {}
+  opts: Omit<RequestOptions, "method" | "body"> = {},
 ) => request<T>(path, { ...opts, method: "DELETE" });
 
 export const safeAPICall = async <T = unknown>({

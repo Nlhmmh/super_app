@@ -62,7 +62,7 @@ export function FavouriteStationsProvider({
       try {
         await AsyncStorage.setItem(
           SECURE_FAVOURITE_STATIONS_KEY,
-          JSON.stringify(stations)
+          JSON.stringify(stations),
         );
         setFavouriteRadioStations(stations);
       } catch (err) {
@@ -72,21 +72,21 @@ export function FavouriteStationsProvider({
         setIsLoading(false);
       }
     },
-    []
+    [],
   );
 
   const toggleFavouriteRadioStation = useCallback(
     async (station: station) => {
       const currentStations = favouriteRadioStations || [];
       const isAlreadyFavorite = currentStations.some(
-        (s) => s.stationuuid === station.stationuuid
+        (s) => s.stationuuid === station.stationuuid,
       );
 
       let updatedStations: station[];
       if (isAlreadyFavorite) {
         // Remove station if already in favorites
         updatedStations = currentStations.filter(
-          (s) => s.stationuuid !== station.stationuuid
+          (s) => s.stationuuid !== station.stationuuid,
         );
       } else {
         // Add station to favorites
@@ -95,17 +95,17 @@ export function FavouriteStationsProvider({
 
       await saveFavouriteRadioStations(updatedStations);
     },
-    [favouriteRadioStations, saveFavouriteRadioStations]
+    [favouriteRadioStations, saveFavouriteRadioStations],
   );
 
   const isFavouriteRadioStation = useCallback(
     (station: station) => {
       if (!favouriteRadioStations) return false;
       return favouriteRadioStations.some(
-        (s) => s.stationuuid === station.stationuuid
+        (s) => s.stationuuid === station.stationuuid,
       );
     },
-    [favouriteRadioStations]
+    [favouriteRadioStations],
   );
 
   const value: FavouriteStationsContextValue = {
@@ -132,7 +132,7 @@ export function useFavouriteStations() {
   const context = useContext(FavouriteStationsContext);
   if (!context) {
     throw new Error(
-      "useFavouriteStations must be used within FavouriteStationsProvider"
+      "useFavouriteStations must be used within FavouriteStationsProvider",
     );
   }
   return context;

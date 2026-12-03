@@ -41,6 +41,8 @@ yarn-error.*
 /android
 
 # build outputs
+/modules/*/android/.gradle/
+/modules/*/android/build/
 *.aab
 *.apk
 *.ipa

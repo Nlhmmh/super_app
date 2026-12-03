@@ -1,21 +1,22 @@
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
-import { useCommonStyles } from "@/utils/useCommonStyles";
 import { BatteryState, useBatteryLevel, useBatteryState } from "expo-battery";
+import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import { TextType, ThemedText } from "../ThemedText";
 import InfoCard from "./InfoCard";
+import InfoSection from "./InfoSection";
 
 const BatteryInfo = () => {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const commonStyles = useCommonStyles();
   const batteryLevel = useBatteryLevel();
   const batteryState = useBatteryState();
 
-  const formattedBatteryLevel = batteryLevel
-    ? `${Math.round(batteryLevel * 100)}%`
-    : t("info.unknown");
+  const formattedBatteryLevel =
+    Number.isFinite(batteryLevel) && batteryLevel >= 0 && batteryLevel <= 1
+      ? `${Math.round(batteryLevel * 100)}%`
+      : t("info.unknown");
 
   const formatBatteryState = (state: number) => {
     switch (state) {
@@ -25,47 +26,70 @@ const BatteryInfo = () => {
         return t("info.charging");
       case BatteryState.FULL:
         return t("info.full");
+      case BatteryState.NOT_CHARGING:
+        return t("info.not-charging");
       default:
         return t("info.unknown");
     }
   };
 
   return (
-    <ThemedView
-      style={{
-        borderWidth: 1,
-        borderColor: theme.outline,
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 16,
-        gap: 4,
-        backgroundColor: theme.background,
-        ...commonStyles.lightShadow,
-      }}
-    >
+    <InfoSection title={t("info.battery-info")} icon="battery-charging-outline">
       <ThemedView
         style={{
-          position: "absolute",
-          top: -16,
-          left: 8,
-          paddingHorizontal: 4,
-          backgroundColor: theme.background,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12,
+          paddingVertical: 4,
+          backgroundColor: "transparent",
         }}
       >
-        <ThemedText bold type={TextType.L}>
-          {t("info.battery-info")}
-        </ThemedText>
+        <Ionicons
+          name={
+            batteryState === BatteryState.CHARGING
+              ? "battery-charging"
+              : "battery-half-outline"
+          }
+          size={36}
+          color={theme.primary}
+        />
+        <ThemedView style={{ flex: 1, backgroundColor: "transparent" }}>
+          <ThemedText
+            type={TextType.SM}
+            style={{ color: theme.onSurfaceVariant }}
+          >
+            {t("info.current-battery-level")}
+          </ThemedText>
+          <ThemedText type={TextType.XXL} bold>
+            {formattedBatteryLevel}
+          </ThemedText>
+        </ThemedView>
       </ThemedView>
-
-      <InfoCard
-        title={t("info.current-battery-level")}
-        info={formattedBatteryLevel}
-      />
+      {Number.isFinite(batteryLevel) &&
+        batteryLevel >= 0 &&
+        batteryLevel <= 1 && (
+          <ThemedView
+            style={{
+              height: 8,
+              overflow: "hidden",
+              borderRadius: 5,
+              backgroundColor: theme.outlineVariant,
+            }}
+          >
+            <ThemedView
+              style={{
+                width: `${batteryLevel * 100}%`,
+                height: "100%",
+                backgroundColor: theme.primary,
+              }}
+            />
+          </ThemedView>
+        )}
       <InfoCard
         title={t("info.current-battery-state")}
         info={formatBatteryState(batteryState)}
       />
-    </ThemedView>
+    </InfoSection>
   );
 };
 

@@ -6,7 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { Appearance, ColorSchemeName } from "react-native";
+import { ColorSchemeName } from "react-native";
 import { DarkTheme, LightTheme } from "./theme";
 import { Theme } from "./types";
 
@@ -15,11 +15,13 @@ export const SECURE_SCHEME_KEY = "secure_scheme";
 export const ThemeSchemes = {
   LIGHT: "light",
   DARK: "dark",
-};
+} as const;
+
+export type ThemeScheme = "light" | "dark";
 
 type ThemeContextValue = {
   theme: Theme;
-  scheme: ColorSchemeName;
+  scheme: ThemeScheme;
   saveScheme: (scheme: ColorSchemeName) => Promise<void>;
   clearScheme: () => Promise<void>;
 };
@@ -36,21 +38,22 @@ export const useTheme = () => {
 
 interface ThemeProviderProps {
   children: React.ReactNode;
-  currentTheme: Theme;
 }
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>(LightTheme);
-  const [scheme, setScheme] = useState<ColorSchemeName>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [scheme, setScheme] = useState<ThemeScheme>(ThemeSchemes.LIGHT);
+  const [, setIsLoading] = useState(true);
+  const [, setError] = useState<string | null>(null);
 
   const loadScheme = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
       const value = await AsyncStorage.getItem(SECURE_SCHEME_KEY);
-      setScheme(value);
+      setScheme(
+        value === ThemeSchemes.DARK ? ThemeSchemes.DARK : ThemeSchemes.LIGHT,
+      );
       return value;
     } catch (err) {
       console.error("Failed to load scheme", err);
@@ -66,8 +69,10 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     setIsLoading(true);
     setError(null);
     try {
-      await AsyncStorage.setItem(SECURE_SCHEME_KEY, scheme);
-      setScheme(scheme);
+      const nextScheme =
+        scheme === ThemeSchemes.DARK ? ThemeSchemes.DARK : ThemeSchemes.LIGHT;
+      setScheme(nextScheme);
+      await AsyncStorage.setItem(SECURE_SCHEME_KEY, nextScheme);
     } catch (err) {
       console.error("Failed to store scheme", err);
       setError("Failed to store scheme");
@@ -81,7 +86,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     setError(null);
     try {
       await AsyncStorage.removeItem(SECURE_SCHEME_KEY);
-      setScheme(null);
+      setScheme(ThemeSchemes.LIGHT);
     } catch (err) {
       console.error("Failed to clear scheme", err);
       setError("Failed to clear scheme");
@@ -90,7 +95,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     }
   }, []);
 
-  const setThemeByScheme = useCallback((scheme: ColorSchemeName) => {
+  const setThemeByScheme = useCallback((scheme: ThemeScheme) => {
     if (scheme === ThemeSchemes.DARK) {
       setTheme(DarkTheme);
       return;
@@ -103,13 +108,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   }, [loadScheme]);
 
   useEffect(() => {
-    if (scheme === null) {
-      const colorScheme = Appearance.getColorScheme();
-      setThemeByScheme(colorScheme);
-      return;
-    }
     setThemeByScheme(scheme);
-  }, [scheme]);
+  }, [scheme, setThemeByScheme]);
 
   const value: ThemeContextValue = {
     theme,

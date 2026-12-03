@@ -10,10 +10,9 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useUser } from "@/contexts/UserContext";
 import { DEVICE_LANGUAGES } from "@/i18n";
 import { labelValuePair } from "@/utils/models";
-import { useCommonStyles } from "@/utils/useCommonStyles";
 import { validateField } from "@/utils/validation";
 import { router } from "expo-router";
-import i18next from "i18next";
+import { changeLanguage } from "i18next";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -21,18 +20,16 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  TextInput,
+  TextInputInstance,
 } from "react-native";
 
 export default function StartPage() {
   const { t } = useTranslation();
-  const commonStyles = useCommonStyles();
   const { user, isReady, saveUser } = useUser();
   const { language, saveLanguage } = useLanguage();
-  const nameRef = useRef<TextInput>(null);
+  const nameRef = useRef<TextInputInstance>(null);
   const [name, setName] = useState("");
   const [nameErrMsg, setNameErrMsg] = useState("");
-  const btnRef = useRef<any>(null);
   const [openDeviceLanguageModal, setOpenDeviceLanguageModal] = useState(false);
   const [selDeviceLanguage, setSelDeviceLanguage] = useState<
     labelValuePair | undefined
@@ -65,13 +62,13 @@ export default function StartPage() {
 
   useEffect(() => {
     setSelDeviceLanguage(
-      DEVICE_LANGUAGES.find((v) => v.value === language) || DEVICE_LANGUAGES[0]
+      DEVICE_LANGUAGES.find((v) => v.value === language) || DEVICE_LANGUAGES[0],
     );
   }, [language]);
 
   useEffect(() => {
     setOpenDeviceLanguageModal(false);
-    i18next.changeLanguage(selDeviceLanguage?.value);
+    changeLanguage(selDeviceLanguage?.value);
     saveLanguage?.(selDeviceLanguage?.value);
   }, [selDeviceLanguage, saveLanguage]);
 
@@ -79,7 +76,7 @@ export default function StartPage() {
     <Pressable
       style={{ flex: 1 }}
       onPress={() => {
-        if (nameRef.current?.isFocused()) return;
+        if (nameRef.current) return;
         Keyboard.dismiss();
       }}
     >
@@ -133,7 +130,6 @@ export default function StartPage() {
               <CustomButton
                 title={t("start.get-started")}
                 onPress={onContinue}
-                ref={btnRef}
               />
             </ThemedView>
           </ThemedView>

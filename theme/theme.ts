@@ -2,10 +2,7 @@ import {
   DarkTheme as DefaultDarkTheme,
   DefaultTheme as DefaultLightTheme,
 } from "@react-navigation/native";
-import {
-  DarkTheme as DarkThemeType,
-  LightTheme as LightThemeType,
-} from "./types";
+import { DarkTheme as DarkThemeType, LightTheme as LightThemeType } from "./types";
 
 export const Colors = {
   secondaryAccent: "rgba(0, 190, 150, 1)",

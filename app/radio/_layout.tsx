@@ -4,12 +4,7 @@ export default function RadioLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
-      <Stack.Screen
-        name="[stationId]"
-        options={{
-          presentation: "modal",
-        }}
-      />
+      <Stack.Screen name="stations" />
       <Stack.Screen
         name="favourites"
         options={{

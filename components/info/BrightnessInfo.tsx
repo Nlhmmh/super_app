@@ -1,36 +1,57 @@
-import { ThemedView } from "@/components/ThemedView";
+import InfoCard from "@/components/info/InfoCard";
+import InfoSection from "@/components/info/InfoSection";
 import { useTheme } from "@/theme/ThemeContext";
 import { askBrightnessPermission } from "@/utils/permission";
-import { useCommonStyles } from "@/utils/useCommonStyles";
 import Slider from "@react-native-community/slider";
 import * as Brightness from "expo-brightness";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TextType, ThemedText } from "../ThemedText";
-import InfoCard from "./InfoCard";
 
 const BrightnessInfo = () => {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const commonStyles = useCommonStyles();
-  const [brightnessLevel, setBrightnessLevel] = useState(0);
+  const [brightnessLevel, setBrightnessLevel] = useState<number | null>(null);
   const [brightnessMode, setBrightnessMode] = useState(
-    Brightness.BrightnessMode.UNKNOWN
+    Brightness.BrightnessMode.UNKNOWN,
   );
+  const [brightnessReady, setBrightnessReady] = useState(false);
+  const [brightnessError, setBrightnessError] = useState<
+    "read" | "change" | null
+  >(null);
 
   useEffect(() => {
-    (async () => {
-      await askBrightnessPermission({
-        alertTitle: t("info.permission-needed"),
-        alertMessage: t("info.brightness-permission"),
-      });
-      setBrightnessLevel(await Brightness.getSystemBrightnessAsync());
-      setBrightnessMode(await Brightness.getSystemBrightnessModeAsync());
-    })();
-  }, []);
+    let active = true;
+    const loadBrightness = async () => {
+      try {
+        await askBrightnessPermission({
+          alertTitle: t("info.permission-needed"),
+          alertMessage: t("info.brightness-permission"),
+        });
+        const [level, mode] = await Promise.all([
+          Brightness.getSystemBrightnessAsync(),
+          Brightness.getSystemBrightnessModeAsync(),
+        ]);
+        if (!active) return;
+        setBrightnessLevel(level);
+        setBrightnessMode(mode);
+      } catch (error) {
+        console.error("Failed to load system brightness:", error);
+        if (active) setBrightnessError("read");
+      } finally {
+        if (active) setBrightnessReady(true);
+      }
+    };
+    void loadBrightness();
+    return () => {
+      active = false;
+    };
+  }, [t]);
 
   const formatBrightnessLevel = () => {
-    return `${Math.round(brightnessLevel * 100)}%`;
+    return brightnessLevel === null
+      ? t("info.unknown")
+      : `${Math.round(brightnessLevel * 100)}%`;
   };
 
   const formatBrightnessMode = () => {
@@ -45,38 +66,17 @@ const BrightnessInfo = () => {
   };
 
   useEffect(() => {
-    (async () => {
-      await Brightness.setBrightnessAsync(brightnessLevel);
-    })();
-  }, [brightnessLevel]);
+    if (!brightnessReady || brightnessLevel === null) return;
+    void Brightness.setBrightnessAsync(brightnessLevel)
+      .then(() => setBrightnessError(null))
+      .catch((error) => {
+        console.error("Failed to set screen brightness:", error);
+        setBrightnessError("change");
+      });
+  }, [brightnessLevel, brightnessReady]);
 
   return (
-    <ThemedView
-      style={{
-        borderWidth: 1,
-        borderColor: theme.outline,
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 16,
-        gap: 4,
-        backgroundColor: theme.background,
-        ...commonStyles.lightShadow,
-      }}
-    >
-      <ThemedView
-        style={{
-          position: "absolute",
-          top: -16,
-          left: 8,
-          paddingHorizontal: 4,
-          backgroundColor: theme.background,
-        }}
-      >
-        <ThemedText bold type={TextType.L}>
-          {t("info.brightness-info")}
-        </ThemedText>
-      </ThemedView>
-
+    <InfoSection title={t("info.brightness-info")} icon="sunny-outline">
       <InfoCard
         title={t("info.current-brightness-level")}
         info={formatBrightnessLevel()}
@@ -86,10 +86,21 @@ const BrightnessInfo = () => {
         info={formatBrightnessMode()}
       />
 
+      {brightnessError && (
+        <ThemedText type={TextType.ERROR}>
+          {t(
+            brightnessError === "read"
+              ? "info.brightness-read-error"
+              : "info.brightness-change-error",
+          )}
+        </ThemedText>
+      )}
+
       <Slider
         minimumValue={0}
         maximumValue={1}
-        value={brightnessLevel}
+        value={brightnessLevel ?? 0}
+        disabled={!brightnessReady || brightnessLevel === null}
         onValueChange={setBrightnessLevel}
         step={0.1}
         style={{ height: 24 }}
@@ -97,7 +108,7 @@ const BrightnessInfo = () => {
         maximumTrackTintColor={theme.onSecondaryContainer}
         thumbTintColor={theme.onSecondaryContainer}
       />
-    </ThemedView>
+    </InfoSection>
   );
 };
 

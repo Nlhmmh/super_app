@@ -1,13 +1,12 @@
 import { TextType, ThemedText } from "@/components/ThemedText";
-import { useUser } from "@/contexts/UserContext";
 import { useTheme } from "@/theme/ThemeContext";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
-import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { Tabs } from "expo-router";
+import type { BottomTabBarProps } from "expo-router/build/layouts/Tabs";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity } from "react-native";
+import TouchableOpacity from "@/components/PressedButton";
 import Animated, {
   useAnimatedStyle,
   withTiming,
@@ -15,6 +14,7 @@ import Animated, {
 
 export default function TabLayout() {
   const { t } = useTranslation();
+  const { theme } = useTheme();
   return (
     <Tabs
       screenOptions={{ headerShown: false }}
@@ -28,7 +28,9 @@ export default function TabLayout() {
             <NavIcon
               iconName={"home"}
               focused={focused}
-              color={color}
+              color={
+                typeof color === "string" ? color : theme.onPrimaryContainer
+              }
               size={size}
             />
           ),
@@ -42,7 +44,9 @@ export default function TabLayout() {
             <NavIcon
               iconName={"settings"}
               focused={focused}
-              color={color}
+              color={
+                typeof color === "string" ? color : theme.onPrimaryContainer
+              }
               size={size}
             />
           ),
@@ -78,9 +82,8 @@ const NavIcon = ({
 const CustomTabBar = (props: BottomTabBarProps) => {
   const { theme } = useTheme();
   const commonStyles = useCommonStyles();
-  const { user } = useUser();
-  const { state, descriptors, navigation } = props;
-  let visibleRoutes = state.routes;
+  const { state, descriptors, navigateToTab } = props;
+  const visibleRoutes = state.routes;
 
   return (
     <GlassView
@@ -103,7 +106,13 @@ const CustomTabBar = (props: BottomTabBarProps) => {
       }}
     >
       {visibleRoutes.map((route, index) => {
-        return BottomNavRouteCard(descriptors, route, state, index, navigation);
+        return BottomNavRouteCard(
+          descriptors,
+          route,
+          state,
+          index,
+          navigateToTab,
+        );
       })}
     </GlassView>
   );
@@ -114,7 +123,7 @@ const BottomNavRouteCard = (
   route: BottomTabBarProps["state"]["routes"][0],
   state: BottomTabBarProps["state"],
   index: number,
-  navigation: BottomTabBarProps["navigation"]
+  navigateToTab: (routeKey: string) => void,
 ) => {
   const { theme } = useTheme();
   const commonStyles = useCommonStyles();
@@ -123,21 +132,14 @@ const BottomNavRouteCard = (
   const { tabBarIcon, title } = options;
 
   const onPress = () => {
-    const event = navigation.emit({
-      type: "tabPress",
-      target: route.key,
-      canPreventDefault: true,
-    });
-    if (!isFocused && !event.defaultPrevented) {
-      navigation.navigate(route.name);
-    }
+    if (!isFocused) navigateToTab(route.key);
   };
 
   const animatedTabStyle = useAnimatedStyle(() => {
     return {
       backgroundColor: withTiming(
         isFocused ? theme.primaryContainer : "rgba(0, 0, 0, 0)",
-        { duration: 250 }
+        { duration: 250 },
       ),
     };
   }, [isFocused]);

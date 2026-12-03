@@ -1,0 +1,655 @@
+import { useTranslation } from "react-i18next";
+import { useAudioPlayer, type AudioTrack } from "@/contexts";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Alert, AppState, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as MediaLibrary from "expo-media-library/legacy";
+import type { labelValuePair } from "@/utils/models";
+import {
+  createMusicSortOptions,
+  indexTrack,
+  INDEX_PUBLISH_BATCH_SIZE,
+  INITIAL_TRACK_PAGE_SIZE,
+  isInRecordingFolder,
+  LIBRARY_CACHE_MAX_AGE,
+  mapMediaAsset,
+  mergeTracks,
+  MUSIC_FAVORITE_TRACKS_KEY,
+  MUSIC_LIBRARY_CACHE_KEY,
+  parseMusicLibraryCache,
+  SCAN_TRACK_PAGE_SIZE,
+  SHORT_TRACK_FILTER_SECONDS,
+  THIRTY_SECOND_TRACK_FILTER_SECONDS,
+  type IndexedMusicTrack,
+  type MusicSort,
+  type MusicLibraryCache,
+} from "./musicLibraryUtils";
+import { lookupMusicArtist } from "./artistLookup";
+import { isUnknownArtist } from "@/utils/musicMetadata";
+
+export const useMusicLibrary = () => {
+  const { t } = useTranslation();
+  const { updateTrackArtist } = useAudioPlayer();
+  const [libraryTracks, setLibraryTracks] = useState<IndexedMusicTrack[]>([]);
+  const [searchText, setSearchText] = useState("");
+  const [sortMode, setSortMode] = useState<MusicSort>("newest");
+  const [favoriteTrackUris, setFavoriteTrackUris] = useState<string[]>([]);
+  const [favoritesLoaded, setFavoritesLoaded] = useState(false);
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [hideShortTracks, setHideShortTracks] = useState(true);
+  const [hideTracksUnder30Seconds, setHideTracksUnder30Seconds] =
+    useState(true);
+  const [hideCallRecordings, setHideCallRecordings] = useState(true);
+  const [displayLimit, setDisplayLimit] = useState(INITIAL_TRACK_PAGE_SIZE);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("list");
+  const [permissionGranted, setPermissionGranted] = useState<boolean | null>(
+    Platform.OS === "android" ? null : true,
+  );
+  const [canAskPermission, setCanAskPermission] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState(false);
+  const [appIsActive, setAppIsActive] = useState(
+    AppState.currentState === null || AppState.currentState === "active",
+  );
+  const deferredSearchText = useDeferredValue(searchText);
+  const deferredSortMode = useDeferredValue(sortMode);
+  const libraryTracksRef = useRef<IndexedMusicTrack[]>([]);
+  const favoriteTrackUrisRef = useRef<string[]>([]);
+  const persistedFavoriteTrackUrisRef = useRef<string[]>([]);
+  const favoriteSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const cacheUpdatedAtRef = useRef(0);
+  const scanIdRef = useRef(0);
+  const mediaChangeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const libraryCacheSaveTimeoutRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+
+  const persistLibraryCache = useCallback(() => {
+    if (libraryCacheSaveTimeoutRef.current) {
+      clearTimeout(libraryCacheSaveTimeoutRef.current);
+    }
+    libraryCacheSaveTimeoutRef.current = setTimeout(() => {
+      libraryCacheSaveTimeoutRef.current = null;
+      void AsyncStorage.setItem(
+        MUSIC_LIBRARY_CACHE_KEY,
+        JSON.stringify({
+          version: 2,
+          updatedAt: cacheUpdatedAtRef.current,
+          tracks: libraryTracksRef.current,
+        } satisfies MusicLibraryCache),
+      ).catch((cacheError) => {
+        console.error("Failed to persist music artist metadata:", cacheError);
+      });
+    }, 350);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadFavoriteTracks = async () => {
+      try {
+        const storedFavorites = await AsyncStorage.getItem(
+          MUSIC_FAVORITE_TRACKS_KEY,
+        );
+        const parsed: unknown = storedFavorites
+          ? JSON.parse(storedFavorites)
+          : [];
+        if (
+          !Array.isArray(parsed) ||
+          !parsed.every((uri): uri is string => typeof uri === "string")
+        ) {
+          throw new Error("Invalid saved music favorites");
+        }
+        const uniqueUris = [...new Set(parsed)];
+        if (!active) return;
+        favoriteTrackUrisRef.current = uniqueUris;
+        persistedFavoriteTrackUrisRef.current = uniqueUris;
+        setFavoriteTrackUris(uniqueUris);
+        setFavoritesLoaded(true);
+      } catch (favoritesError) {
+        console.error("Failed to load music favorites:", favoritesError);
+        if (active) {
+          Alert.alert(t("general.error"), t("music.favorites-load-error"));
+        }
+      }
+    };
+
+    void loadFavoriteTracks();
+    return () => {
+      active = false;
+    };
+  }, [t]);
+
+  const toggleFavoriteTrack = useCallback(
+    async (uri: string) => {
+      if (!favoritesLoaded) return;
+      const currentUris = favoriteTrackUrisRef.current;
+      const nextUris = currentUris.includes(uri)
+        ? currentUris.filter((favoriteUri) => favoriteUri !== uri)
+        : [...currentUris, uri];
+      favoriteTrackUrisRef.current = nextUris;
+      setFavoriteTrackUris(nextUris);
+
+      const save = favoriteSaveQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          await AsyncStorage.setItem(
+            MUSIC_FAVORITE_TRACKS_KEY,
+            JSON.stringify(nextUris),
+          );
+          persistedFavoriteTrackUrisRef.current = nextUris;
+        });
+      favoriteSaveQueueRef.current = save;
+
+      try {
+        await save;
+      } catch (favoritesError) {
+        console.error("Failed to save music favorites:", favoritesError);
+        if (favoriteTrackUrisRef.current === nextUris) {
+          favoriteTrackUrisRef.current = persistedFavoriteTrackUrisRef.current;
+          setFavoriteTrackUris(persistedFavoriteTrackUrisRef.current);
+        }
+        Alert.alert(t("general.error"), t("music.favorites-save-error"));
+      }
+    },
+    [favoritesLoaded, t],
+  );
+
+  const scanMusicLibrary = useCallback(async (isManualRefresh = false) => {
+    if (Platform.OS !== "android") return;
+    const scanId = ++scanIdRef.current;
+    setError(false);
+    if (isManualRefresh) setRefreshing(true);
+    if (libraryTracksRef.current.length === 0) setLoading(true);
+    setScanning(true);
+
+    const discoveredTracks: IndexedMusicTrack[] = [];
+    let publishedTrackCount = 0;
+    let after: string | undefined;
+    let isFirstPage = true;
+
+    try {
+      let hasNextPage = true;
+      while (hasNextPage) {
+        const page = await MediaLibrary.getAssetsAsync({
+          first: isFirstPage ? INITIAL_TRACK_PAGE_SIZE : SCAN_TRACK_PAGE_SIZE,
+          after,
+          mediaType: MediaLibrary.MediaType.audio,
+          resolveWithFullInfo: false,
+        });
+        if (scanId !== scanIdRef.current) return;
+
+        discoveredTracks.push(...page.assets.map(mapMediaAsset));
+        after = page.endCursor || undefined;
+        hasNextPage = page.hasNextPage;
+        isFirstPage = false;
+        if (hasNextPage && !after) {
+          throw new Error("Music library returned no cursor for the next page");
+        }
+
+        const shouldPublish =
+          discoveredTracks.length === INITIAL_TRACK_PAGE_SIZE ||
+          discoveredTracks.length - publishedTrackCount >=
+            INDEX_PUBLISH_BATCH_SIZE ||
+          !hasNextPage;
+        if (shouldPublish) {
+          const newlyDiscovered = discoveredTracks.slice(publishedTrackCount);
+          const updatedTracks = mergeTracks(
+            libraryTracksRef.current,
+            newlyDiscovered,
+          );
+          libraryTracksRef.current = updatedTracks;
+          setLibraryTracks(updatedTracks);
+          publishedTrackCount = discoveredTracks.length;
+        }
+      }
+
+      if (scanId !== scanIdRef.current) return;
+
+      const discoveredUris = new Set(
+        discoveredTracks.map((track) => track.uri),
+      );
+      const existingTracks = libraryTracksRef.current.filter((track) =>
+        discoveredUris.has(track.uri),
+      );
+      const refreshedTracks = mergeTracks(existingTracks, discoveredTracks);
+      libraryTracksRef.current = refreshedTracks;
+      setLibraryTracks(refreshedTracks);
+      const updatedAt = Date.now();
+      cacheUpdatedAtRef.current = updatedAt;
+      try {
+        await AsyncStorage.setItem(
+          MUSIC_LIBRARY_CACHE_KEY,
+          JSON.stringify({
+            version: 2,
+            updatedAt,
+            tracks: refreshedTracks,
+          } satisfies MusicLibraryCache),
+        );
+      } catch (cacheError) {
+        console.error("Failed to cache local music index:", cacheError);
+      }
+    } catch (loadError) {
+      console.error("Failed to load local music:", loadError);
+      if (scanId === scanIdRef.current) setError(true);
+    } finally {
+      if (scanId === scanIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+        setScanning(false);
+      }
+    }
+  }, []);
+
+  const cachedIndexHasChanged = useCallback(async () => {
+    const page = await MediaLibrary.getAssetsAsync({
+      first: INITIAL_TRACK_PAGE_SIZE,
+      mediaType: MediaLibrary.MediaType.audio,
+      resolveWithFullInfo: false,
+    });
+    const cachedUris = libraryTracksRef.current
+      .slice(0, INITIAL_TRACK_PAGE_SIZE)
+      .map((track) => track.uri);
+    return (
+      page.assets.length !== cachedUris.length ||
+      page.assets.some((asset, index) => asset.uri !== cachedUris[index])
+    );
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    let active = true;
+
+    const initializeLibrary = async () => {
+      setLoading(true);
+      try {
+        const cachedIndex = parseMusicLibraryCache(
+          await AsyncStorage.getItem(MUSIC_LIBRARY_CACHE_KEY),
+        );
+        if (active && cachedIndex) {
+          cacheUpdatedAtRef.current = cachedIndex.updatedAt;
+          libraryTracksRef.current = cachedIndex.tracks;
+          setLibraryTracks(cachedIndex.tracks);
+        }
+      } catch (cacheError) {
+        console.error("Failed to load cached music index:", cacheError);
+      }
+      if (!active) return;
+
+      try {
+        const permission = await MediaLibrary.getPermissionsAsync(false, [
+          "audio",
+        ]);
+        if (!active) return;
+        setPermissionGranted(permission.granted);
+        setCanAskPermission(permission.canAskAgain);
+        if (permission.granted) {
+          let needsRefresh =
+            Date.now() - cacheUpdatedAtRef.current >= LIBRARY_CACHE_MAX_AGE ||
+            libraryTracksRef.current.length === 0;
+          if (!needsRefresh) {
+            try {
+              needsRefresh = await cachedIndexHasChanged();
+            } catch (refreshError) {
+              console.error(
+                "Failed to verify cached music index:",
+                refreshError,
+              );
+            }
+          }
+          if (!active) return;
+          if (needsRefresh) {
+            void scanMusicLibrary();
+          } else {
+            setLoading(false);
+          }
+        } else {
+          scanIdRef.current += 1;
+          libraryTracksRef.current = [];
+          setLibraryTracks([]);
+          setLoading(false);
+          setScanning(false);
+        }
+      } catch (permissionError) {
+        console.error(
+          "Failed to check audio library permission:",
+          permissionError,
+        );
+        if (active) {
+          scanIdRef.current += 1;
+          libraryTracksRef.current = [];
+          setLibraryTracks([]);
+          setPermissionGranted(false);
+        }
+        setLoading(false);
+      }
+    };
+
+    void initializeLibrary();
+
+    return () => {
+      active = false;
+      scanIdRef.current += 1;
+      if (mediaChangeTimeoutRef.current) {
+        clearTimeout(mediaChangeTimeoutRef.current);
+      }
+      if (libraryCacheSaveTimeoutRef.current) {
+        clearTimeout(libraryCacheSaveTimeoutRef.current);
+      }
+    };
+  }, [cachedIndexHasChanged, scanMusicLibrary]);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    let active = true;
+    const appStateSubscription = AppState.addEventListener(
+      "change",
+      (appState) => {
+        if (appState !== "active") {
+          setAppIsActive(false);
+          return;
+        }
+        void MediaLibrary.getPermissionsAsync(false, ["audio"])
+          .then((permission) => {
+            if (!active) return;
+            setPermissionGranted(permission.granted);
+            setCanAskPermission(permission.canAskAgain);
+            setAppIsActive(permission.granted);
+            if (!permission.granted) {
+              scanIdRef.current += 1;
+              libraryTracksRef.current = [];
+              setLibraryTracks([]);
+              setLoading(false);
+              setRefreshing(false);
+              setScanning(false);
+              return;
+            }
+            if (
+              Date.now() - cacheUpdatedAtRef.current >= LIBRARY_CACHE_MAX_AGE ||
+              libraryTracksRef.current.length === 0
+            ) {
+              void scanMusicLibrary();
+              return;
+            }
+            void cachedIndexHasChanged()
+              .then((hasChanged) => {
+                if (active && hasChanged) void scanMusicLibrary();
+              })
+              .catch((refreshError) => {
+                if (active) {
+                  console.error(
+                    "Failed to verify cached music index:",
+                    refreshError,
+                  );
+                }
+              });
+          })
+          .catch((permissionError) => {
+            if (active) {
+              setAppIsActive(false);
+              console.error(
+                "Failed to recheck audio library permission:",
+                permissionError,
+              );
+            }
+          });
+      },
+    );
+    return () => {
+      active = false;
+      appStateSubscription.remove();
+    };
+  }, [cachedIndexHasChanged, scanMusicLibrary]);
+
+  useEffect(() => {
+    if (Platform.OS !== "android" || !permissionGranted) return;
+    const subscription = MediaLibrary.addListener(() => {
+      if (mediaChangeTimeoutRef.current) {
+        clearTimeout(mediaChangeTimeoutRef.current);
+      }
+      mediaChangeTimeoutRef.current = setTimeout(() => {
+        mediaChangeTimeoutRef.current = null;
+        void scanMusicLibrary();
+      }, 500);
+    });
+    return () => subscription.remove();
+  }, [permissionGranted, scanMusicLibrary]);
+
+  const requestMusicPermission = async () => {
+    try {
+      const permission = await MediaLibrary.requestPermissionsAsync(false, [
+        "audio",
+      ]);
+      setPermissionGranted(permission.granted);
+      setCanAskPermission(permission.canAskAgain);
+      if (permission.granted) await scanMusicLibrary(true);
+      else {
+        scanIdRef.current += 1;
+        libraryTracksRef.current = [];
+        setLibraryTracks([]);
+        setLoading(false);
+        setRefreshing(false);
+        setScanning(false);
+      }
+    } catch (permissionError) {
+      console.error(
+        "Failed to request audio library permission:",
+        permissionError,
+      );
+    }
+  };
+
+  const tracks = useMemo(() => mergeTracks(libraryTracks), [libraryTracks]);
+  const favoriteUriSet = useMemo(
+    () => new Set(favoriteTrackUris),
+    [favoriteTrackUris],
+  );
+  const sortedTracks = useMemo(
+    () =>
+      [...tracks].sort((a, b) => {
+        if (
+          deferredSortMode === "name-asc" ||
+          deferredSortMode === "name-desc"
+        ) {
+          const nameOrder = (a.title || "").localeCompare(
+            b.title || "",
+            undefined,
+            {
+              numeric: true,
+              sensitivity: "base",
+            },
+          );
+          return deferredSortMode === "name-asc" ? nameOrder : -nameOrder;
+        }
+        const dateDifference =
+          Number(a.creationTime || 0) - Number(b.creationTime || 0);
+        return deferredSortMode === "newest" ? -dateDifference : dateDifference;
+      }),
+    [deferredSortMode, tracks],
+  );
+  const favoriteTracks = useMemo(
+    () => sortedTracks.filter((track) => favoriteUriSet.has(track.uri)),
+    [favoriteUriSet, sortedTracks],
+  );
+
+  const visibleTracks = useMemo(() => {
+    const query = deferredSearchText.trim().toLocaleLowerCase();
+    return sortedTracks.filter((track) => {
+      if (showFavoritesOnly && !favoriteUriSet.has(track.uri)) return false;
+      if (
+        hideShortTracks &&
+        typeof track.duration === "number" &&
+        track.duration > 0 &&
+        track.duration < SHORT_TRACK_FILTER_SECONDS
+      ) {
+        return false;
+      }
+      if (
+        hideTracksUnder30Seconds &&
+        typeof track.duration === "number" &&
+        track.duration > 0 &&
+        track.duration < THIRTY_SECOND_TRACK_FILTER_SECONDS
+      ) {
+        return false;
+      }
+      if (hideCallRecordings && isInRecordingFolder(track.uri)) {
+        return false;
+      }
+      return track.searchIndex.includes(query);
+    });
+  }, [
+    deferredSearchText,
+    favoriteUriSet,
+    hideCallRecordings,
+    hideShortTracks,
+    hideTracksUnder30Seconds,
+    showFavoritesOnly,
+    sortedTracks,
+  ]);
+
+  const displayedTracks = useMemo(
+    () => visibleTracks.slice(0, displayLimit),
+    [displayLimit, visibleTracks],
+  );
+
+  const lookupArtistForTrack = useCallback(
+    (track: AudioTrack) => {
+      if (!isUnknownArtist(track.artist) && track.artwork) return;
+      if (!appIsActive) {
+        console.info("Skipping artist lookup: app is not active.");
+        return;
+      }
+      if (permissionGranted !== true) {
+        console.info(
+          "Skipping artist lookup: music permission is unavailable.",
+        );
+        return;
+      }
+
+      console.info("Artist lookup requested from track playback.");
+      void lookupMusicArtist(track)
+        .then(({ artist, artwork }) => {
+          if (!artist) return;
+          const currentTrack = libraryTracksRef.current.find(
+            (item) => item.uri === track.uri,
+          );
+          if (!currentTrack) {
+            console.warn(
+              "Artist match was found, but the track is no longer in the library.",
+            );
+            return;
+          }
+          const currentArtistMatchesResult =
+            isUnknownArtist(currentTrack.artist) ||
+            currentTrack.artist?.trim().toLocaleLowerCase() ===
+              artist.trim().toLocaleLowerCase();
+          const nextArtist = isUnknownArtist(currentTrack.artist)
+            ? artist
+            : (currentTrack.artist ?? artist);
+          const nextArtwork =
+            currentTrack.artwork ||
+            (currentArtistMatchesResult ? artwork : undefined);
+          if (
+            nextArtist === currentTrack.artist &&
+            nextArtwork === currentTrack.artwork
+          ) {
+            return;
+          }
+
+          const updatedTracks = libraryTracksRef.current.map((item) =>
+            item.uri === track.uri
+              ? indexTrack({
+                  ...item,
+                  artist: nextArtist,
+                  artwork: nextArtwork,
+                })
+              : item,
+          );
+          libraryTracksRef.current = updatedTracks;
+          setLibraryTracks(updatedTracks);
+          persistLibraryCache();
+          console.info(
+            "Applying artist metadata and artwork to the music library and player.",
+          );
+          updateTrackArtist(track.uri, nextArtist, nextArtwork);
+        })
+        .catch((lookupError: unknown) => {
+          console.warn("Failed to apply music artist metadata:", lookupError);
+        });
+    },
+    [appIsActive, permissionGranted, persistLibraryCache, updateTrackArtist],
+  );
+
+  const sortOptions = useMemo(() => createMusicSortOptions(t), [t]);
+
+  const handleRefresh = () => {
+    if (Platform.OS !== "android") return;
+    void scanMusicLibrary(true);
+  };
+
+  const handleSearchChange: React.Dispatch<React.SetStateAction<string>> = (
+    value,
+  ) => {
+    setSearchText(value);
+    setDisplayLimit(INITIAL_TRACK_PAGE_SIZE);
+  };
+
+  const handleSortChange = (option: labelValuePair) => {
+    setSortMode(option.value as MusicSort);
+    setDisplayLimit(INITIAL_TRACK_PAGE_SIZE);
+  };
+
+  const handleLoadMore = () => {
+    if (displayLimit < visibleTracks.length || scanning) {
+      setDisplayLimit((currentLimit) => currentLimit + INITIAL_TRACK_PAGE_SIZE);
+    }
+  };
+
+  return {
+    libraryTracks,
+    tracks,
+    lookupArtistForTrack,
+    favoriteTracks,
+    favoriteTrackUris,
+    favoritesLoaded,
+    showFavoritesOnly,
+    visibleTracks,
+    displayedTracks,
+    searchText,
+    sortMode,
+    sortOptions,
+    hideShortTracks,
+    hideTracksUnder30Seconds,
+    hideCallRecordings,
+    displayLimit,
+    viewMode,
+    permissionGranted,
+    canAskPermission,
+    loading,
+    refreshing,
+    scanning,
+    error,
+    setHideShortTracks,
+    setHideTracksUnder30Seconds,
+    setHideCallRecordings,
+    setShowFavoritesOnly,
+    setViewMode,
+    toggleFavoriteTrack,
+    handleSearchChange,
+    handleSortChange,
+    handleLoadMore,
+    handleRefresh,
+    requestMusicPermission,
+    scanMusicLibrary,
+  };
+};

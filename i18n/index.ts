@@ -21,7 +21,7 @@ export const DEVICE_LANGUAGES: labelValuePair[] = [
 
 const supportedLanguages = Object.values(Languages);
 
-export function isLanguageSupported(lang: string) {
+export function isLanguageSupported(lang: string): lang is LanguageType {
   return supportedLanguages.includes(lang);
 }
 

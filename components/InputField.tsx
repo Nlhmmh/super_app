@@ -3,8 +3,9 @@ import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
+import PressedButton from "@/components/PressedButton";
 import React from "react";
-import { Platform, Pressable, TextInput } from "react-native";
+import { Platform, TextInput, TextInputInstance } from "react-native";
 
 export type InputFieldProps = {
   label?: string;
@@ -13,7 +14,7 @@ export type InputFieldProps = {
   onChangeText: (text: string) => void;
   icon?: string;
   errorMsg: string;
-  inputRef: React.RefObject<TextInput | null>;
+  inputRef: React.RefObject<TextInputInstance | null>;
   returnKeyType: "next" | "done";
   onSubmitEditing?: () => void;
   keyboardType?:
@@ -106,13 +107,13 @@ export default function InputField({
           secureTextEntry={secureTextEntry}
         />
         {onTogglePassword && (
-          <Pressable onPress={onTogglePassword}>
+          <PressedButton onPress={onTogglePassword}>
             <Ionicons
               name={showPassword ? "eye" : "eye-off"}
               size={20}
               color={theme.onBackground}
             />
-          </Pressable>
+          </PressedButton>
         )}
       </ThemedView>
       {errorMsg !== "" && (

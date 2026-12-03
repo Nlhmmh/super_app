@@ -1,5 +1,4 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
-import CustomButton from "@/components/CustomButton";
 import CustomScrollView from "@/components/CustomScrollView";
 import FilteredSelectionModal from "@/components/FilteredSelectionModal";
 import ImageUploader from "@/components/ImageUploader";
@@ -11,22 +10,22 @@ import { useCountryCode } from "@/contexts/CountryCodeContext";
 import { useLanguageCode } from "@/contexts/LanguageCodeContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useUser } from "@/contexts/UserContext";
-import { DEVICE_LANGUAGES } from "@/i18n";
+import { DEVICE_LANGUAGES, isLanguageSupported } from "@/i18n";
 import { useTheme } from "@/theme/ThemeContext";
 import { THEMES } from "@/utils/constants";
 import { labelValuePair } from "@/utils/models";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import i18next from "i18next";
-import { useEffect, useState } from "react";
+import { changeLanguage } from "i18next";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import TouchableOpacity from "@/components/PressedButton";
 import {
   Alert,
   ColorSchemeName,
   Keyboard,
   TextInput,
-  TouchableOpacity,
   TouchableWithoutFeedback,
 } from "react-native";
 
@@ -42,9 +41,6 @@ export default function SettingPage() {
   const [usernameEditable, setUsernameEditable] = useState(false);
   const [username, setUsername] = useState(user?.username || "");
   const [openDeviceLanguageModal, setOpenDeviceLanguageModal] = useState(false);
-  const [selDeviceLanguage, setSelDeviceLanguage] = useState<
-    labelValuePair | undefined
-  >(undefined);
 
   const changeTheme = (newTheme: ColorSchemeName) => {
     saveScheme(newTheme);
@@ -70,21 +66,22 @@ export default function SettingPage() {
             await clearScheme();
           },
         },
-      ]
+      ],
     );
   };
 
-  useEffect(() => {
-    setSelDeviceLanguage(
-      DEVICE_LANGUAGES.find((v) => v.value === language) || DEVICE_LANGUAGES[0]
-    );
-  }, [language]);
+  const selectedDeviceLanguage =
+    DEVICE_LANGUAGES.find((option) => option.value === language) ??
+    DEVICE_LANGUAGES[0];
 
-  useEffect(() => {
+  const handleDeviceLanguageSelect = async (
+    option: labelValuePair | undefined,
+  ) => {
+    if (!option || !isLanguageSupported(option.value)) return;
     setOpenDeviceLanguageModal(false);
-    i18next.changeLanguage(selDeviceLanguage?.value);
-    saveLanguage?.(selDeviceLanguage?.value);
-  }, [selDeviceLanguage, saveLanguage]);
+    await changeLanguage(option.value);
+    await saveLanguage(option.value);
+  };
 
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
@@ -96,80 +93,187 @@ export default function SettingPage() {
           Keyboard.dismiss();
         }}
       >
-        <CustomScrollView contentContainerStyle={{ padding: 12, gap: 12 }}>
-          <ImageUploader />
-
-          <SettingCard
-            title={t("general.username")}
-            icon="person"
-            onPress={() => setUsernameEditable(!usernameEditable)}
+        <CustomScrollView
+          contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 120 }}
+        >
+          <ThemedView
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              padding: 14,
+              borderRadius: 24,
+              backgroundColor: theme.secondaryContainer,
+              ...commonStyles.lightShadow,
+            }}
           >
-            <TouchableOpacity
+            <ThemedView
+              style={{
+                width: 92,
+                height: 92,
+                overflow: "hidden",
+                borderRadius: 20,
+                borderWidth: 2,
+                borderColor: theme.primary,
+              }}
+            >
+              <ImageUploader size={92} />
+            </ThemedView>
+            <ThemedView style={{ flex: 1, gap: 4 }}>
+              <Ionicons
+                name="sparkles"
+                size={22}
+                color={theme.primary}
+                style={{ marginBottom: 4 }}
+              />
+              <ThemedText
+                type={TextType.XL}
+                bold
+                style={{ color: theme.onSecondaryContainer }}
+              >
+                {user?.username || t("general.guest")}
+              </ThemedText>
+              <ThemedText
+                type={TextType.SM}
+                style={{ color: theme.onSecondaryContainer }}
+              >
+                {t("settings.profile-description")}
+              </ThemedText>
+            </ThemedView>
+          </ThemedView>
+
+          <SettingsSection title={t("settings.account-section")}>
+            <SettingCard
+              title={t("general.username")}
+              subtitle={t("settings.username-description")}
+              icon="person"
               onPress={() => setUsernameEditable(!usernameEditable)}
-              activeOpacity={0.8}
-              style={{ ...commonStyles.lightShadow }}
             >
-              {!usernameEditable && (
-                <ThemedText>{user?.username || t("general.guest")}</ThemedText>
-              )}
-              {usernameEditable && (
-                <TextInput
-                  autoFocus
-                  value={username}
-                  onChangeText={setUsername}
-                  onSubmitEditing={() => {
-                    saveUser({ ...user, username });
-                    setUsernameEditable(false);
-                  }}
-                  style={{
-                    color: theme.onSecondaryContainer,
-                    borderBottomWidth: 1,
-                    borderColor: theme.outline,
-                  }}
-                />
-              )}
-            </TouchableOpacity>
-          </SettingCard>
+              <TouchableOpacity
+                onPress={() => setUsernameEditable(!usernameEditable)}
+                activeOpacity={0.8}
+                style={{
+                  maxWidth: 120,
+                  ...commonStyles.lightShadow,
+                }}
+              >
+                {!usernameEditable && (
+                  <ThemedText oneLineMode>
+                    {user?.username || t("general.guest")}
+                  </ThemedText>
+                )}
+                {usernameEditable && (
+                  <TextInput
+                    autoFocus
+                    value={username}
+                    onChangeText={setUsername}
+                    numberOfLines={1}
+                    onSubmitEditing={() => {
+                      saveUser({ ...user, username });
+                      setUsernameEditable(false);
+                    }}
+                    placeholder={t("general.username")}
+                    placeholderTextColor={theme.textTint}
+                    style={{
+                      minWidth: 96,
+                      paddingVertical: 2,
+                      color: theme.onSecondaryContainer,
+                      borderBottomWidth: 1,
+                      borderColor: theme.outline,
+                    }}
+                  />
+                )}
+              </TouchableOpacity>
+            </SettingCard>
+          </SettingsSection>
 
-          <SettingCard title={t("general.theme")} icon="color-palette">
-            <Toggle
-              options={THEMES}
-              initSel={THEMES.find((t) => t.value === scheme) || THEMES[0]}
-              onChange={(value) => changeTheme(value.value as ColorSchemeName)}
-            />
-          </SettingCard>
+          <SettingsSection title={t("settings.appearance-section")}>
+            <SettingCard
+              title={t("general.theme")}
+              subtitle={t("settings.theme-description")}
+              icon="color-palette"
+            >
+              <Toggle
+                options={THEMES}
+                initSel={THEMES.find((t) => t.value === scheme) || THEMES[0]}
+                onChange={(value) =>
+                  changeTheme(value.value as ColorSchemeName)
+                }
+              />
+            </SettingCard>
 
-          <SettingCard
-            title={t("general.device-language")}
-            icon="language"
-            onPress={() => setOpenDeviceLanguageModal(true)}
-          >
-            <TouchableOpacity
+            <SettingCard
+              title={t("general.device-language")}
+              subtitle={t("settings.language-description")}
+              icon="language"
               onPress={() => setOpenDeviceLanguageModal(true)}
-              activeOpacity={0.8}
-              style={{ ...commonStyles.lightShadow }}
             >
-              <ThemedText>
-                <>
+              <TouchableOpacity
+                onPress={() => setOpenDeviceLanguageModal(true)}
+                activeOpacity={0.8}
+                style={{
+                  maxWidth: 120,
+                  ...commonStyles.lightShadow,
+                }}
+              >
+                <ThemedText
+                  subBold
+                  oneLineMode
+                  style={{
+                    color: theme.primary,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 14,
+                    backgroundColor: theme.primaryContainer,
+                  }}
+                >
                   {DEVICE_LANGUAGES.find((v) => v.value === language)?.label ||
                     DEVICE_LANGUAGES[0].label}
-                </>
-              </ThemedText>
-            </TouchableOpacity>
-          </SettingCard>
+                </ThemedText>
+              </TouchableOpacity>
+            </SettingCard>
 
-          <SettingCard
-            title={t("settings.about")}
-            icon="information-circle"
-            onPress={() => router.push("/about")}
-          />
+            <SettingCard
+              title={t("featurePreferences.editDashboard")}
+              subtitle={t("featurePreferences.editDashboardDescription")}
+              icon="grid"
+              onPress={() => router.push("/dashboard")}
+            />
+          </SettingsSection>
 
-          <CustomButton
-            title={t("settings.clear-settings-title")}
-            variant="tertiary"
-            large
+          <SettingsSection title={t("settings.more-section")}>
+            <SettingCard
+              title={t("settings.about")}
+              subtitle={t("settings.about-description")}
+              icon="information-circle"
+              onPress={() => router.push("/about")}
+            />
+          </SettingsSection>
+
+          <TouchableOpacity
+            activeOpacity={0.8}
             onPress={onClearSettings}
-          />
+            style={{
+              minHeight: 56,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              paddingHorizontal: 18,
+              borderRadius: 18,
+              backgroundColor: theme.errorContainer,
+              ...commonStyles.lightShadow,
+            }}
+          >
+            <Ionicons
+              name="trash-outline"
+              size={20}
+              color={theme.onErrorContainer}
+            />
+            <ThemedText bold style={{ color: theme.onErrorContainer }}>
+              {t("settings.clear-settings-title")}
+            </ThemedText>
+          </TouchableOpacity>
         </CustomScrollView>
       </TouchableWithoutFeedback>
 
@@ -179,9 +283,12 @@ export default function SettingPage() {
         title={t("general.select-device-language")}
         placeholder={t("general.search-device-language")}
         allOptions={DEVICE_LANGUAGES}
-        selectedValue={selDeviceLanguage}
-        onSelect={setSelDeviceLanguage}
+        selectedValue={selectedDeviceLanguage}
+        onSelect={handleDeviceLanguageSelect}
         defaultOption={DEVICE_LANGUAGES[0]}
+        showSearch={false}
+        clearOnReselect={false}
+        decorationText={t("general.language-selection-hint")}
       />
     </ThemedView>
   );
@@ -190,11 +297,13 @@ export default function SettingPage() {
 const SettingCard = ({
   icon,
   title,
+  subtitle,
   children,
   onPress,
 }: {
   icon?: keyof typeof Ionicons.glyphMap;
   title: string;
+  subtitle?: string;
   children?: React.ReactNode;
   onPress?: () => void;
 }) => {
@@ -204,11 +313,13 @@ const SettingCard = ({
     <TouchableOpacity
       activeOpacity={0.8}
       style={{
-        padding: 12,
-        borderRadius: 12,
-        backgroundColor: theme.secondaryContainer,
-        height: 60,
+        padding: 14,
+        borderRadius: 18,
+        backgroundColor: theme.surface,
+        minHeight: 76,
         justifyContent: "center",
+        borderWidth: 1,
+        borderColor: theme.outlineVariant,
         ...commonStyles.lightShadow,
       }}
       onPress={onPress}
@@ -222,25 +333,83 @@ const SettingCard = ({
         }}
       >
         <ThemedView
-          style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+          }}
         >
-          <Ionicons
-            name={
-              icon || ("settings-outline" as keyof typeof Ionicons.glyphMap)
-            }
-            size={20}
-            color={theme.onSecondaryContainer}
-          />
-          <ThemedText
-            type={TextType.M}
-            bold
-            style={{ color: theme.onSecondaryContainer }}
+          <ThemedView
+            style={{
+              width: 42,
+              height: 42,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 14,
+              backgroundColor: theme.primaryContainer,
+            }}
           >
-            {title}
-          </ThemedText>
+            <Ionicons
+              name={
+                icon || ("settings-outline" as keyof typeof Ionicons.glyphMap)
+              }
+              size={21}
+              color={theme.onPrimaryContainer}
+            />
+          </ThemedView>
+          <ThemedView style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <ThemedText type={TextType.M} bold style={{ color: theme.text }}>
+              {title}
+            </ThemedText>
+            {subtitle && (
+              <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+                {subtitle}
+              </ThemedText>
+            )}
+          </ThemedView>
         </ThemedView>
-        {children && <>{children}</>}
+        {children && (
+          <ThemedView
+            style={{
+              maxWidth: "48%",
+              alignItems: "flex-end",
+            }}
+          >
+            {children}
+          </ThemedView>
+        )}
+        {!children && onPress && (
+          <Ionicons name="chevron-forward" size={18} color={theme.textTint} />
+        )}
       </ThemedView>
     </TouchableOpacity>
+  );
+};
+
+const SettingsSection = ({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) => {
+  const { theme } = useTheme();
+  return (
+    <ThemedView style={{ gap: 10 }}>
+      <ThemedText
+        type={TextType.SM}
+        bold
+        style={{
+          color: theme.textTint,
+          paddingHorizontal: 4,
+          letterSpacing: 0.6,
+        }}
+      >
+        {title.toLocaleUpperCase()}
+      </ThemedText>
+      <ThemedView style={{ gap: 10 }}>{children}</ThemedView>
+    </ThemedView>
   );
 };

@@ -1,274 +1,212 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
-import CustomScrollView from "@/components/CustomScrollView";
-import FilteredSelectionModal from "@/components/FilteredSelectionModal";
-import Loading from "@/components/Loading";
-import NoData from "@/components/NoData";
-import Pad from "@/components/Pad";
-import StationCard from "@/components/radio/StationCard";
-import SearchBar from "@/components/SearchBar";
-import SelectBox from "@/components/SelectBox";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import { useCountryCode } from "@/contexts/CountryCodeContext";
-import { useLanguageCode } from "@/contexts/LanguageCodeContext";
-import { get, safeAPICall } from "@/utils/api";
-import {
-  COUNTRY_CODES,
-  LANGUAGES,
-  RADIO_API_BASE_URL,
-} from "@/utils/constants";
-import { labelValuePair, station } from "@/utils/models";
+import { useTheme } from "@/theme/ThemeContext";
 import { useCommonStyles } from "@/utils/useCommonStyles";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import TouchableOpacity from "@/components/PressedButton";
+import { useFeatureUsage } from "@/features/useFeatureUsage";
 
-const RadioPage = () => {
+type RadioMode = "burmese" | "international";
+
+const RadioModeSelectionPage = () => {
+  useFeatureUsage("radio");
   const { t } = useTranslation();
+  const { theme } = useTheme();
   const commonStyles = useCommonStyles();
-  const { countryCode, saveCountryCode } = useCountryCode();
-  const { languageCode, saveLanguageCode } = useLanguageCode();
-  const [searchTerm, setSearchTerm] = useState("");
-  const [stations, setStations] = useState<station[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [limit, setLimit] = useState(10);
-  const [offset, setOffset] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [tags, setTags] = useState<labelValuePair[]>([]);
-  const [selTag, setSelTag] = useState<labelValuePair | null>(null);
-  const [openCountryModal, setOpenCountryModal] = useState(false);
-  const [selCountry, setSelCountry] = useState<labelValuePair | undefined>(
-    undefined
-  );
-  const [openLanguageModal, setOpenLanguageModal] = useState(false);
-  const [selLanguage, setSelLanguage] = useState<labelValuePair | undefined>(
-    undefined
-  );
 
-  const fetchStations = useCallback(
-    async (reset: boolean = false) => {
-      if (!reset && loadingMore) return;
-      if (!reset && !hasMore) return;
-
-      safeAPICall({
-        fn: async () => {
-          setError(null);
-          if (reset) {
-            setLoading(true);
-            setStations([]);
-          } else {
-            setLoadingMore(true);
-          }
-
-          const currentOffset = reset ? 0 : offset;
-          const API_URL = `${RADIO_API_BASE_URL}/stations/search`;
-          let url = `${API_URL}?limit=${limit}&offset=${currentOffset}&hidebroken=true&order=votes&reverse=true`;
-          if (searchTerm.trim() !== "") url += `&name=${searchTerm}`;
-          if (selCountry && selCountry.value !== "unselected") {
-            url += `&countrycode=${selCountry.value}`;
-          }
-          if (selLanguage && selLanguage.value !== "unselected") {
-            const langs: any[] = await get(`${RADIO_API_BASE_URL}/languages`);
-            const langObj = langs.find((l) => l.iso_639! === selLanguage.value);
-            if (langObj) url += `&language=${langObj.name!}`;
-          }
-          if (selTag) {
-            url += `&tag=${selTag.value}`;
-          }
-          const newStations: station[] = await get(url);
-          if (!newStations) return;
-
-          if (reset) {
-            setStations(newStations);
-          } else {
-            setStations((prev) => [...prev, ...newStations]);
-          }
-
-          setHasMore(newStations.length === limit);
-          if (!reset) {
-            setOffset((prev) => prev + limit);
-          }
-        },
-        catchCb: (error) => {
-          setError(t("radio.api-error"));
-        },
-        finallyCb: () => {
-          setLoading(false);
-          setLoadingMore(false);
-        },
-      });
-    },
-    [
-      searchTerm,
-      selCountry,
-      selLanguage,
-      selTag,
-      offset,
-      limit,
-      hasMore,
-      loadingMore,
-    ]
-  );
-
-  const fetchTags = useCallback(async () => {
-    safeAPICall({
-      fn: async () => {
-        const tags: any[] = await get(
-          `${RADIO_API_BASE_URL}/tags?order=stationcount&hidebroken=true&limit=100`
-        );
-        if (tags) {
-          const tagNames: labelValuePair[] = tags.map((tag: any) => {
-            return { label: tag.name, value: tag.name } as labelValuePair;
-          });
-          setTags(tagNames);
-        }
-      },
-      catchCb: (error) => {
-        console.error("Error fetching tags:", error);
-      },
-    });
-  }, []);
-
-  const handleScroll = (event: any) => {
-    const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
-    const paddingToBottom = 200;
-    const isCloseToBottom =
-      Math.ceil(layoutMeasurement.height + contentOffset.y) >=
-      contentSize.height - (paddingToBottom * (offset || 20)) / limit;
-    if (isCloseToBottom && !loadingMore && hasMore) {
-      fetchStations(false);
-    }
+  const openStations = (mode: RadioMode) => {
+    router.push(`/radio/stations?mode=${mode}`);
   };
-
-  const onPressStation = (station: station) => {
-    router.push(`/radio/${station.stationuuid}`);
-  };
-
-  useEffect(() => {
-    fetchTags();
-  }, [fetchTags]);
-
-  useEffect(() => {
-    setOffset(0);
-    setHasMore(true);
-    const delayDebounceFn = setTimeout(() => {
-      fetchStations(true);
-    }, 300);
-    return () => clearTimeout(delayDebounceFn);
-  }, [searchTerm, selCountry, selLanguage, selTag]);
-
-  useEffect(() => {
-    if (!countryCode) return;
-    setSelCountry(COUNTRY_CODES.find((v) => v.value === countryCode));
-  }, [countryCode]);
-
-  useEffect(() => {
-    if (!languageCode) return;
-    setSelLanguage(LANGUAGES.find((v) => v.value === languageCode));
-  }, [languageCode]);
-
-  useEffect(() => {
-    setOpenCountryModal(false);
-    saveCountryCode(selCountry?.value || "");
-  }, [selCountry, saveCountryCode]);
-
-  useEffect(() => {
-    setOpenLanguageModal(false);
-    saveLanguageCode?.(selLanguage?.value || "");
-  }, [selLanguage, saveLanguageCode]);
 
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
       <BackBtnWithTitle title={t("home.radio")} />
-
-      <ThemedView style={{ flex: 1, padding: 12 }}>
-        <SearchBar
-          placeholder={t("radio.search-stations")}
-          searchText={searchTerm}
-          setSearchText={setSearchTerm}
-          onPressCountryOptions={() => setOpenCountryModal(true)}
-          onPressLanguageOptions={() => setOpenLanguageModal(true)}
-          onPressFavourites={() => router.push("/radio/favourites")}
-        />
-        <Pad height={16} />
+      <ThemedView
+        style={{
+          flex: 1,
+          padding: 16,
+          justifyContent: "flex-start",
+          gap: 18,
+        }}
+      >
         <ThemedView
           style={{
-            ...commonStyles.shadow,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 14,
+            padding: 18,
+            borderRadius: 24,
+            backgroundColor: theme.primaryContainer,
+            ...commonStyles.lightShadow,
           }}
-        >
-          <SelectBox
-            options={tags}
-            sel={selTag}
-            setSel={setSelTag}
-            isScrollable
-            isWrap
-          />
-        </ThemedView>
-        <Pad height={16} />
-
-        <CustomScrollView
-          childGrow
-          refreshing={refreshing}
-          onRefresh={() => fetchStations(true)}
-          onScroll={handleScroll}
-          scrollEventThrottle={400}
         >
           <ThemedView
             style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: 12,
+              width: 64,
+              height: 64,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 22,
+              backgroundColor: theme.background,
             }}
           >
-            {stations.length > 0 &&
-              stations.map((station, index) => {
-                return (
-                  <StationCard
-                    key={station.stationuuid + index}
-                    station={station}
-                    onPress={async () => onPressStation(station)}
-                  />
-                );
-              })}
+            <Ionicons name="radio" size={34} color={theme.onPrimaryContainer} />
           </ThemedView>
-          {loading && <Loading />}
-          {loadingMore && !loading && (
-            <ThemedText style={{ textAlign: "center", marginTop: 8 }}>
-              {t("radio.loading-more")}
+          <ThemedView style={{ flex: 1, gap: 4 }}>
+            <ThemedText
+              type={TextType.XL}
+              bold
+              style={{ color: theme.onPrimaryContainer }}
+            >
+              {t("radio.choose-mode")}
             </ThemedText>
-          )}
-          {error && <ThemedText type={TextType.ERROR}>{error}</ThemedText>}
-          {!loading && stations.length === 0 && !error && <NoData />}
-        </CustomScrollView>
+            <ThemedText style={{ color: theme.onPrimaryContainer }}>
+              {t("radio.collection-description")}
+            </ThemedText>
+          </ThemedView>
+        </ThemedView>
+        <ThemedView style={{ flexDirection: "row", gap: 12 }}>
+          <RadioModeCard
+            icon="radio-outline"
+            title={t("radio.burmese-only")}
+            description={t("radio.burmese-description")}
+            onPress={() => openStations("burmese")}
+            backgroundColor={theme.primaryContainer}
+            foregroundColor={theme.onPrimaryContainer}
+          />
+          <RadioModeCard
+            icon="globe-outline"
+            title={t("radio.international")}
+            description={t("radio.international-description")}
+            onPress={() => openStations("international")}
+            backgroundColor={theme.secondaryContainer}
+            foregroundColor={theme.onSecondaryContainer}
+          />
+        </ThemedView>
+        <TouchableOpacity
+          accessibilityRole="button"
+          activeOpacity={0.8}
+          onPress={() => router.push("/radio/favourites")}
+          style={[
+            {
+              minHeight: 84,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 14,
+              padding: 14,
+              borderRadius: 22,
+              borderWidth: 1,
+              borderColor: theme.outlineVariant,
+              backgroundColor: theme.surface,
+            },
+            commonStyles.lightShadow,
+          ]}
+        >
+          <ThemedView
+            style={{
+              width: 52,
+              height: 52,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 18,
+              backgroundColor: theme.errorContainer,
+            }}
+          >
+            <Ionicons name="heart" size={24} color={theme.onErrorContainer} />
+          </ThemedView>
+          <ThemedView style={{ flex: 1, gap: 2 }}>
+            <ThemedText type={TextType.L} bold style={{ color: theme.text }}>
+              {t("radio.radio-favorites")}
+            </ThemedText>
+            <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+              {t("radio.favorites-description")}
+            </ThemedText>
+          </ThemedView>
+          <Ionicons name="chevron-forward" size={20} color={theme.textTint} />
+        </TouchableOpacity>
       </ThemedView>
-      <Pad height={16} />
-
-      <FilteredSelectionModal
-        open={openCountryModal}
-        setOpen={setOpenCountryModal}
-        title={t("radio.select-country")}
-        placeholder={t("radio.search-country")}
-        allOptions={COUNTRY_CODES}
-        selectedValue={selCountry}
-        onSelect={setSelCountry}
-        defaultOption={COUNTRY_CODES[0]}
-      />
-
-      <FilteredSelectionModal
-        open={openLanguageModal}
-        setOpen={setOpenLanguageModal}
-        title={t("radio.select-language")}
-        placeholder={t("radio.search-language")}
-        allOptions={LANGUAGES}
-        selectedValue={selLanguage}
-        onSelect={setSelLanguage}
-        defaultOption={LANGUAGES[0]}
-      />
     </ThemedView>
   );
 };
 
-export default RadioPage;
+const RadioModeCard = ({
+  icon,
+  title,
+  description,
+  onPress,
+  backgroundColor,
+  foregroundColor,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  description: string;
+  onPress: () => void;
+  backgroundColor: string;
+  foregroundColor: string;
+}) => {
+  const { theme } = useTheme();
+  const commonStyles = useCommonStyles();
+  const [pressed, setPressed] = useState(false);
+
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${description}`}
+      activeOpacity={0.8}
+      onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[
+        {
+          flex: 1,
+          minWidth: 0,
+          minHeight: 184,
+          justifyContent: "space-between",
+          padding: 14,
+          borderRadius: 24,
+          borderWidth: 1,
+          borderColor: theme.outlineVariant,
+          backgroundColor,
+        },
+        !pressed ? commonStyles.lightShadow : undefined,
+      ]}
+    >
+      <ThemedView
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          backgroundColor: "transparent",
+        }}
+      >
+        <ThemedView
+          style={{
+            width: 48,
+            height: 48,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 17,
+            backgroundColor: theme.background,
+          }}
+        >
+          <Ionicons name={icon} size={26} color={foregroundColor} />
+        </ThemedView>
+        <Ionicons name="chevron-forward" size={20} color={foregroundColor} />
+      </ThemedView>
+      <ThemedView style={{ gap: 4, backgroundColor: "transparent" }}>
+        <ThemedText type={TextType.L} bold style={{ color: foregroundColor }}>
+          {title}
+        </ThemedText>
+        <ThemedText type={TextType.SM} style={{ color: foregroundColor }}>
+          {description}
+        </ThemedText>
+      </ThemedView>
+    </TouchableOpacity>
+  );
+};
+
+export default RadioModeSelectionPage;

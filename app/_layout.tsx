@@ -6,22 +6,37 @@ import { LanguageCodeProvider } from "@/contexts/LanguageCodeContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { UserProvider } from "@/contexts/UserContext";
 import { initI18n } from "@/i18n";
-import { DarkTheme, LightTheme } from "@/theme/theme";
-import { ThemeProvider } from "@/theme/ThemeContext";
+import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
 import { setAudioModeAsync } from "expo-audio";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { useColorScheme } from "react-native";
+import { View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import MusicPlaybackOverlayContainer from "@/components/music/MusicPlaybackOverlayContainer";
+import { FeaturePreferencesProvider } from "@/contexts/FeaturePreferencesContext";
+import { WeatherAstronomyProvider } from "@/contexts/WeatherAstronomyContext";
+import { DownloadManagerProvider } from "@/contexts/DownloadManagerContext";
 
 export default function StackLayout() {
-  const colorScheme = useColorScheme();
-  const theme = colorScheme === "dark" ? DarkTheme : LightTheme;
-
   useEffect(() => {
     initI18n();
   }, []);
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <AppContent />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function AppContent() {
+  const { theme, scheme } = useTheme();
 
   useEffect(() => {
     setAudioModeAsync({
@@ -29,33 +44,45 @@ export default function StackLayout() {
       shouldPlayInBackground: true,
       interruptionMode: "duckOthers",
       interruptionModeAndroid: "duckOthers",
+    }).catch((error) => {
+      console.error("Failed to configure audio mode:", error);
     });
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <ThemeProvider currentTheme={theme}>
-        <UserProvider>
-          <LanguageProvider>
-            <CountryCodeProvider>
-              <LanguageCodeProvider>
-                <FavouriteStationsProvider>
-                  <AudioPlayerProvider>
-                    <SafeAreaView
-                      edges={["top", "bottom"]}
-                      style={{ flex: 1, backgroundColor: theme.background }}
-                    >
-                      <StatusBar />
-                      <Pad height={5} />
-                      <Stack screenOptions={{ headerShown: false }} />
-                    </SafeAreaView>
-                  </AudioPlayerProvider>
-                </FavouriteStationsProvider>
-              </LanguageCodeProvider>
-            </CountryCodeProvider>
-          </LanguageProvider>
-        </UserProvider>
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <UserProvider>
+      <LanguageProvider>
+        <CountryCodeProvider>
+          <LanguageCodeProvider>
+            <FavouriteStationsProvider>
+              <AudioPlayerProvider>
+                <FeaturePreferencesProvider>
+                <WeatherAstronomyProvider>
+                <View style={{ flex: 1 }}>
+                  <SafeAreaView
+                    edges={["top", "bottom"]}
+                    style={{ flex: 1, backgroundColor: theme.background }}
+                  >
+                    <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+                    <Pad height={5} />
+                    <DownloadManagerProvider>
+                      <Stack
+                        screenOptions={{
+                          headerShown: false,
+                          contentStyle: { backgroundColor: theme.background },
+                        }}
+                      />
+                    </DownloadManagerProvider>
+                  </SafeAreaView>
+                  <MusicPlaybackOverlayContainer />
+                </View>
+                </WeatherAstronomyProvider>
+                </FeaturePreferencesProvider>
+              </AudioPlayerProvider>
+            </FavouriteStationsProvider>
+          </LanguageCodeProvider>
+        </CountryCodeProvider>
+      </LanguageProvider>
+    </UserProvider>
   );
 }

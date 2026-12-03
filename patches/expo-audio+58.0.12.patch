@@ -1,0 +1,16 @@
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+index fb2d0b5..5604624 100644
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+@@ -229,7 +229,10 @@ class AudioPlayer(
+     // It must only be created once, otherwise the app will crash
+     if (visualizer == null) {
+       visualizer = Visualizer(ref.audioSessionId).apply {
+-        captureSize = Visualizer.getCaptureSizeRange()[1]
++        captureSize = 256.coerceIn(
++          Visualizer.getCaptureSizeRange()[0],
++          Visualizer.getCaptureSizeRange()[1]
++        )
+         setDataCaptureListener(
+           object : Visualizer.OnDataCaptureListener {
+             override fun onWaveFormDataCapture(visualizer: Visualizer?, waveform: ByteArray?, samplingRate: Int) {

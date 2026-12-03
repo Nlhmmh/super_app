@@ -68,7 +68,7 @@ const constraintHoursTo12 = (hoursStr: string): number => {
   if (hours > 12) {
     let firstDigit = hoursStr.slice(0, 1);
     let secondDigit = hoursStr.slice(1, 2);
-    if (secondDigit == "0") {
+    if (secondDigit === "0") {
       hours = parseInt("0" + firstDigit);
     } else {
       hours = 12;
@@ -77,12 +77,41 @@ const constraintHoursTo12 = (hoursStr: string): number => {
   return hours;
 };
 
-export const formatMillisecondsToTime = (milliseconds: number): string => {
-  if (!milliseconds || milliseconds === 0) return "0:00";
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
+export const formatMillisecondsToTime = (
+  milliseconds: number,
+  formatUnit: (unit: "hour" | "minute" | "second", value: number) => string,
+): string => {
+  const totalSeconds =
+    Number.isFinite(milliseconds) && milliseconds > 0
+      ? Math.floor(milliseconds / 1000)
+      : 0;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+  const parts: string[] = [];
+
+  if (hours > 0) parts.push(formatUnit("hour", hours));
+  if (minutes > 0) parts.push(formatUnit("minute", minutes));
+  if (seconds > 0 || parts.length === 0) {
+    parts.push(formatUnit("second", seconds));
+  }
+
+  return parts.join(" ");
+};
+
+export const formatMillisecondsToClockTime = (milliseconds: number): string => {
+  const totalSeconds =
+    Number.isFinite(milliseconds) && milliseconds > 0
+      ? Math.floor(milliseconds / 1000)
+      : 0;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return `${hours}:${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
+  }
+  return `${Math.floor(totalSeconds / 60)}:${seconds.toString().padStart(2, "0")}`;
 };
 
 export const formatDisplayNumber = (num: number): string => {

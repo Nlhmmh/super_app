@@ -1,8 +1,7 @@
+import PressedButton from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
-import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
-import { TouchableOpacity, TouchableOpacityProps } from "react-native";
+import type { TouchableOpacityProps } from "react-native";
 import Loading from "./Loading";
 import { ThemedView } from "./ThemedView";
 
@@ -15,6 +14,7 @@ const IconButton = ({
   style,
   loading,
   onPress,
+  touchTargetSize = size,
 }: TouchableOpacityProps & {
   isOn?: boolean;
   onIcon: keyof typeof Ionicons.glyphMap;
@@ -23,19 +23,20 @@ const IconButton = ({
   color?: string;
   loading?: boolean;
   onPress: () => void;
+  touchTargetSize?: number;
 }) => {
   const { theme } = useTheme();
-  const commonStyles = useCommonStyles();
-  const [pressed, setPressed] = useState(false);
   return (
-    <TouchableOpacity
+    <PressedButton
       onPress={() => onPress()}
-      onPressIn={() => setPressed(true)}
-      onPressOut={() => setPressed(false)}
       style={[
         style,
-        { height: size, alignItems: "center", justifyContent: "center" },
-        !pressed && commonStyles.shadow,
+        {
+          minWidth: touchTargetSize,
+          minHeight: touchTargetSize,
+          alignItems: "center",
+          justifyContent: "center",
+        },
       ]}
       activeOpacity={0.9}
     >
@@ -59,7 +60,7 @@ const IconButton = ({
           color={color ? color : theme.onPrimaryContainer}
         />
       )}
-    </TouchableOpacity>
+    </PressedButton>
   );
 };
 

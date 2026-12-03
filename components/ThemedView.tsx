@@ -14,18 +14,17 @@ export function ThemedView({
   useTheme = false,
   ...otherProps
 }: ThemedViewProps) {
-  let themedColor;
-  if (useTheme) {
-    const backgroundColor = useThemeColor(
-      { light: lightColor, dark: darkColor },
-      "background"
-    );
-    themedColor = backgroundColor;
-  }
+  const backgroundColor = useThemeColor(
+    { light: lightColor, dark: darkColor },
+    "background",
+  );
+  const themedColor = useTheme ? backgroundColor : undefined;
   return (
     <View
       style={[
-        themedColor ? { backgroundColor: themedColor } : undefined,
+        typeof themedColor === "string"
+          ? { backgroundColor: themedColor }
+          : undefined,
         style,
       ]}
       {...otherProps}

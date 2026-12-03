@@ -1,13 +1,11 @@
+import PressedButton from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
-import { useCommonStyles } from "@/utils/useCommonStyles";
-import React, { useState } from "react";
+import React from "react";
 import {
   ActivityIndicator,
   DimensionValue,
   GestureResponderEvent,
   StyleSheet,
-  TouchableOpacity,
-  View,
 } from "react-native";
 import { TextType, ThemedText } from "./ThemedText";
 
@@ -20,27 +18,22 @@ type Props = {
   loading?: boolean;
   disabled?: boolean;
   stretch?: boolean;
-  width?: DimensionValue | undefined;
-} & React.ComponentProps<typeof TouchableOpacity>;
+  width?: DimensionValue;
+} & React.ComponentProps<typeof PressedButton>;
 
-const CustomButton = React.forwardRef<View, Props>(function CustomButton(
-  {
-    title,
-    onPress,
-    variant = "primary",
-    large = false,
-    textType = TextType.M,
-    loading = false,
-    disabled = false,
-    stretch = false,
-    width,
-    ...otherProps
-  }: Props,
-  ref
-) {
+function CustomButton({
+  title,
+  onPress,
+  variant = "primary",
+  large = false,
+  textType = TextType.M,
+  loading = false,
+  disabled = false,
+  stretch = false,
+  width,
+  ...otherProps
+}: Props) {
   const { theme } = useTheme();
-  const commonStyle = useCommonStyles();
-  const [pressed, setPressed] = useState(false);
 
   const styles = StyleSheet.create({
     container: {
@@ -81,21 +74,17 @@ const CustomButton = React.forwardRef<View, Props>(function CustomButton(
   });
 
   return (
-    <TouchableOpacity
-      ref={ref}
+    <PressedButton
       style={[
         styles.container,
         variant === "primary" ? styles.primaryContainer : undefined,
         variant === "secondary" ? styles.secondaryContainer : undefined,
         variant === "tertiary" ? styles.tertiaryContainer : undefined,
         disabled && styles.disabledContainer,
-        stretch ? { width: "100%" } : width ? { width: width } : undefined,
-        !pressed && commonStyle.lightShadow,
+        stretch ? { width: "100%" } : width ? { width } : undefined,
       ]}
       activeOpacity={0.8}
       onPress={onPress}
-      onPressIn={() => setPressed(true)}
-      onPressOut={() => setPressed(false)}
       disabled={disabled}
       accessibilityRole="button"
       focusable
@@ -107,16 +96,16 @@ const CustomButton = React.forwardRef<View, Props>(function CustomButton(
             textType === TextType.XSM
               ? 20
               : textType === TextType.SM
-              ? 22
-              : textType === TextType.L
-              ? 30
-              : textType === TextType.XL
-              ? 38
-              : textType === TextType.XXL
-              ? 38
-              : textType === TextType.LINK
-              ? 30
-              : 24
+                ? 22
+                : textType === TextType.L
+                  ? 30
+                  : textType === TextType.XL
+                    ? 38
+                    : textType === TextType.XXL
+                      ? 38
+                      : textType === TextType.LINK
+                        ? 30
+                        : 24
           }
           color={variant === "primary" ? theme.text : theme.textTint}
         />
@@ -127,15 +116,15 @@ const CustomButton = React.forwardRef<View, Props>(function CustomButton(
             variant === "secondary"
               ? styles.secondaryText
               : variant === "tertiary"
-              ? styles.tertiaryText
-              : styles.primaryText,
+                ? styles.tertiaryText
+                : styles.primaryText,
           ]}
         >
           {title}
         </ThemedText>
       )}
-    </TouchableOpacity>
+    </PressedButton>
   );
-});
+}
 
 export default CustomButton;

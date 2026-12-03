@@ -8,7 +8,6 @@ import React, {
 } from "react";
 
 const SECURE_USER_KEY = "secure_user";
-const SECURE_PROFILE_IMAGE_KEY = "secure_profile_image";
 
 export type StoredUser = {
   id?: number;

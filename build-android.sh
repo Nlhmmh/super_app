@@ -2,28 +2,39 @@
 
 # Get the current working directory
 PROJECT_DIR="$(pwd)"
+APK_OUTPUT_NAME="${APK_OUTPUT_NAME:-super_app.apk}"
 
-# Run eas build and capture output
-echo "Building APK..."
-output=$(eas build --clear-cache -p android --local --profile production 2>&1)
+set -o pipefail
+output_file="$(mktemp)"
+trap 'rm -f "$output_file"' EXIT
+
+build_command=(eas build --clear-cache -p android --local --profile production)
+printf 'Running command:'
+printf ' %q' "${build_command[@]}"
+printf '\n'
+
+"${build_command[@]}" 2>&1 | tee "$output_file"
+build_status=$?
+if [ "$build_status" -ne 0 ]; then
+    echo "Build command failed with exit code $build_status"
+    exit "$build_status"
+fi
 
 # Extract the APK path from the output
-apk_path=$(echo "$output" | grep -oE '/[^ ]+/build-[0-9]+\.apk' | head -1)
+apk_path=$(grep -oE '/[^ ]+/build-[0-9]+\.apk' "$output_file" | head -1)
 
 if [ -n "$apk_path" ]; then
     echo "Build successful!"
     echo "APK found at: $apk_path"
     
-    # Rename the APK to super_app.apk
-    mv "$apk_path" "${PROJECT_DIR}/super_app.apk"
-    echo "Renamed APK to super_app.apk"
+    # Rename the APK to the configured output name
+    mv "$apk_path" "${PROJECT_DIR}/${APK_OUTPUT_NAME}"
+    echo "Renamed APK to ${APK_OUTPUT_NAME}"
     
     # Open the folder
     open "$PROJECT_DIR"
     echo "Opened folder"
 else
     echo "Failed to find APK path in build output"
-    echo "Build output:"
-    echo "$output"
     exit 1
 fi

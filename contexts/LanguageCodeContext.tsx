@@ -18,7 +18,7 @@ type LanguageCodeContextValue = {
 };
 
 const LanguageCodeContext = createContext<LanguageCodeContextValue | null>(
-  null
+  null,
 );
 
 export function LanguageCodeProvider({

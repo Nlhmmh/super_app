@@ -1,0 +1,62 @@
+diff --git a/node_modules/mycal/dist/browser/index.js b/node_modules/mycal/dist/browser/index.js
+index ecff6d3..af4d148 100644
+--- a/node_modules/mycal/dist/browser/index.js
++++ b/node_modules/mycal/dist/browser/index.js
+@@ -1,6 +1,9 @@
+ // src/utils/julian.ts
+ function gregorianToJulian(year, month, day) {
+-  return Math.floor(1461 * (year + 4800 + Math.floor((month - 14) / 12)) / 4 + Math.floor(367 * (month - 2 - 12 * Math.floor((month - 14) / 12)) / 12) - Math.floor(3 * Math.floor((year + 4900 + Math.floor((month - 14) / 12)) / 100) / 4) + day - 32075);
++  const a = Math.floor((14 - month) / 12);
++  const y = year + 4800 - a;
++  const m = month + 12 * a - 3;
++  return day + Math.floor((153 * m + 2) / 5) + 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) - 32045;
+ }
+ function julianToGregorian(jd) {
+   const L = jd + 68569;
+@@ -1044,10 +1047,11 @@ class Mycal {
+   mdValue;
+   mmlValue;
+   constructor(dateString, _options) {
+-    this.gDate = dateString ? new Date(dateString) : new Date;
+-    this.gDate.setHours(12, 0);
+-    const utcTime = Date.UTC(this.gDate.getUTCFullYear(), this.gDate.getUTCMonth(), this.gDate.getUTCDate());
+-    this.gDate = new Date(utcTime + 5.5 * 60 * 60 * 1000);
++    const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString ?? "");
++    this.gDate = isoDate
++      ? new Date(Number(isoDate[1]), Number(isoDate[2]) - 1, Number(isoDate[3]), 12)
++      : dateString ? new Date(dateString) : new Date;
++    this.gDate.setHours(12, 0, 0, 0);
+   }
+   get year() {
+     return myYear(this.gDate);
+diff --git a/node_modules/mycal/dist/node/index.js b/node_modules/mycal/dist/node/index.js
+index ecff6d3..af4d148 100644
+--- a/node_modules/mycal/dist/node/index.js
++++ b/node_modules/mycal/dist/node/index.js
+@@ -1,6 +1,9 @@
+ // src/utils/julian.ts
+ function gregorianToJulian(year, month, day) {
+-  return Math.floor(1461 * (year + 4800 + Math.floor((month - 14) / 12)) / 4 + Math.floor(367 * (month - 2 - 12 * Math.floor((month - 14) / 12)) / 12) - Math.floor(3 * Math.floor((year + 4900 + Math.floor((month - 14) / 12)) / 100) / 4) + day - 32075);
++  const a = Math.floor((14 - month) / 12);
++  const y = year + 4800 - a;
++  const m = month + 12 * a - 3;
++  return day + Math.floor((153 * m + 2) / 5) + 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) - 32045;
+ }
+ function julianToGregorian(jd) {
+   const L = jd + 68569;
+@@ -1044,10 +1047,11 @@ class Mycal {
+   mdValue;
+   mmlValue;
+   constructor(dateString, _options) {
+-    this.gDate = dateString ? new Date(dateString) : new Date;
+-    this.gDate.setHours(12, 0);
+-    const utcTime = Date.UTC(this.gDate.getUTCFullYear(), this.gDate.getUTCMonth(), this.gDate.getUTCDate());
+-    this.gDate = new Date(utcTime + 5.5 * 60 * 60 * 1000);
++    const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateString ?? "");
++    this.gDate = isoDate
++      ? new Date(Number(isoDate[1]), Number(isoDate[2]) - 1, Number(isoDate[3]), 12)
++      : dateString ? new Date(dateString) : new Date;
++    this.gDate.setHours(12, 0, 0, 0);
+   }
+   get year() {
+     return myYear(this.gDate);

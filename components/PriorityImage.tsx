@@ -5,10 +5,12 @@ import { ThemedView } from "./ThemedView";
 
 const PriorityImage = ({
   source,
+  fallbackSource,
   style,
   ...props
 }: ImageProps & {
-  source: { uri: string };
+  source: ImageProps["source"];
+  fallbackSource?: ImageProps["source"];
   style?: object;
 }) => {
   const [error, setError] = useState<boolean>(false);
@@ -16,19 +18,32 @@ const PriorityImage = ({
     <ThemedView
       style={[style, { alignItems: "center", justifyContent: "center" }]}
     >
-      {!error && (
+      {!error ? (
         <Image
           source={source}
           style={style}
           cachePolicy="memory-disk"
           contentFit="cover"
-          recyclingKey={`${source.uri}`}
+          recyclingKey={
+            typeof source === "object" &&
+            source !== null &&
+            "uri" in source
+              ? String(source.uri)
+              : "radio-fallback"
+          }
           priority="high"
           onError={() => setError(true)}
           {...props}
         />
-      )}
-      {error && (
+      ) : fallbackSource ? (
+        <Image
+          source={fallbackSource}
+          style={style}
+          cachePolicy="memory"
+          contentFit="cover"
+          {...props}
+        />
+      ) : (
         <ThemedText type={TextType.ERROR}>No Image</ThemedText>
       )}
     </ThemedView>

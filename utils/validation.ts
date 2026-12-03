@@ -2,7 +2,7 @@ import {
   EMAIL_REGEX,
   MIN_PASSWORD_LENGTH,
   PHONE_REGEX,
-  URL_REGEX
+  URL_REGEX,
 } from "@/utils/constants";
 
 /**
@@ -10,7 +10,7 @@ import {
  */
 export const validateField = (
   value: string,
-  fieldName: string
+  fieldName: string,
 ): { isValid: boolean; error: string } => {
   if (!value.trim()) {
     return { isValid: false, error: `${fieldName} is required` };
@@ -23,7 +23,7 @@ export const validateField = (
  */
 export const validateEmail = (
   email: string,
-  errorMessages?: Record<string, string>
+  errorMessages?: Record<string, string>,
 ): { isValid: boolean; error: string } => {
   if (!email) {
     return {
@@ -41,7 +41,7 @@ export const validateEmail = (
  * Validates phone number format
  */
 export const validatePhone = (
-  phone: string
+  phone: string,
 ): { isValid: boolean; error: string } => {
   const validation = validateField(phone, "Phone");
   if (!validation.isValid) return validation;
@@ -56,7 +56,7 @@ export const validatePhone = (
  */
 export const validatePassword = (
   password: string,
-  errorMessages?: Record<string, string>
+  errorMessages?: Record<string, string>,
 ): { isValid: boolean; error: string } => {
   if (!password) {
     return {
@@ -78,7 +78,7 @@ export const validatePassword = (
  */
 export const validateConfirmPassword = (
   confirmPassword: string,
-  password: string
+  password: string,
 ): { isValid: boolean; error: string } => {
   if (!confirmPassword) {
     return { isValid: false, error: "Confirm your password" };
@@ -94,7 +94,7 @@ export const validateConfirmPassword = (
  */
 export const validateURL = (
   url: string,
-  fieldName?: string
+  fieldName?: string,
 ): { isValid: boolean; error: string } => {
   if (url.trim() && !URL_REGEX.test(url.trim())) {
     return { isValid: false, error: "Enter a valid URL" };
@@ -107,7 +107,7 @@ export const validateURL = (
  */
 export const validateRequiredURL = (
   url: string,
-  fieldName: string
+  fieldName: string,
 ): { isValid: boolean; error: string } => {
   const validation = validateField(url, fieldName);
   if (!validation.isValid) return validation;

@@ -3,16 +3,16 @@ import { labelValuePair } from "@/utils/models";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import Pressable from "@/components/PressedButton";
 import {
   Animated,
   LayoutChangeEvent,
-  Pressable,
   StyleProp,
   StyleSheet,
+  Text,
   TextStyle,
   ViewStyle,
 } from "react-native";
-import { ThemedText } from "./ThemedText";
 
 const Toggle = ({
   options,
@@ -31,15 +31,11 @@ const Toggle = ({
 
   const pillAnimation = useRef(new Animated.Value(0)).current;
   const textAnimation = useRef(
-    new Animated.Value(initSel === options[0] ? 0 : 1)
+    new Animated.Value(initSel.value === options[0].value ? 0 : 1),
   ).current;
   const innerPadding = 8;
   const containerPadding = 4;
   const pillWidth = (componentWidth - innerPadding) / 2;
-
-  useEffect(() => {
-    handlePress(initSel);
-  }, [initSel]);
 
   const handlePress = useCallback(
     (v: labelValuePair) => {
@@ -47,8 +43,9 @@ const Toggle = ({
       setSel(v);
       onChange && onChange(v);
 
-      const toPillValue = v === options[0] ? 0 : pillWidth;
-      const toTextValue = v === options[0] ? 0 : 1;
+      const isFirstOption = v.value === options[0].value;
+      const toPillValue = isFirstOption ? 0 : pillWidth;
+      const toTextValue = isFirstOption ? 0 : 1;
       Animated.parallel([
         Animated.timing(pillAnimation, {
           toValue: toPillValue,
@@ -62,13 +59,18 @@ const Toggle = ({
         }),
       ]).start();
     },
-    [sel, pillAnimation, textAnimation, pillWidth]
+    [sel, pillAnimation, textAnimation, pillWidth, options, onChange],
   );
+
+  useEffect(() => {
+    handlePress(initSel);
+  }, [handlePress, initSel]);
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width } = event.nativeEvent.layout;
     setComponentWidth(width);
-    const initialPos = initSel === options[0] ? 0 : (width - innerPadding) / 2;
+    const initialPos =
+      sel.value === options[0].value ? 0 : (width - innerPadding) / 2;
     pillAnimation.setValue(initialPos);
   };
 
@@ -114,14 +116,14 @@ const Toggle = ({
 
   const leftColor = textAnimation.interpolate({
     inputRange: [0, 1],
-    outputRange: [theme.onPrimary, theme.onPrimaryContainer],
+    outputRange: [theme.onPrimaryContainer, theme.onPrimary],
   });
   const rightColor = textAnimation.interpolate({
     inputRange: [0, 1],
-    outputRange: [theme.onPrimaryContainer, theme.onPrimary],
+    outputRange: [theme.onPrimary, theme.onPrimaryContainer],
   });
 
-  const AnimatedThemedText = Animated.createAnimatedComponent(ThemedText);
+  const AnimatedText = Animated.createAnimatedComponent(Text);
 
   return (
     <Animated.View
@@ -136,18 +138,18 @@ const Toggle = ({
         style={styles.optionWrapper}
         onPress={() => handlePress(options[0])}
       >
-        <AnimatedThemedText style={[styles.baseText, { color: leftColor }]}>
+        <AnimatedText style={[styles.baseText, { color: leftColor }]}>
           {t(`general.${options[0].label}`) || options[0].label}
-        </AnimatedThemedText>
+        </AnimatedText>
       </Pressable>
 
       <Pressable
         style={styles.optionWrapper}
         onPress={() => handlePress(options[1])}
       >
-        <AnimatedThemedText style={[styles.baseText, { color: rightColor }]}>
+        <AnimatedText style={[styles.baseText, { color: rightColor }]}>
           {t(`general.${options[1].label}`) || options[1].label}
-        </AnimatedThemedText>
+        </AnimatedText>
       </Pressable>
     </Animated.View>
   );

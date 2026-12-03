@@ -1,7 +1,6 @@
 import InfoCard from "@/components/info/InfoCard";
-import { ThemedView } from "@/components/ThemedView";
-import { useTheme } from "@/theme/ThemeContext";
-import { useCommonStyles } from "@/utils/useCommonStyles";
+import InfoSection from "@/components/info/InfoSection";
+import { askCellularPermission } from "@/utils/permission";
 import {
   CellularGeneration,
   getCarrierNameAsync,
@@ -12,21 +11,18 @@ import {
 } from "expo-cellular";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TextType, ThemedText } from "../ThemedText";
 
 const CellularInfo = () => {
   const { t } = useTranslation();
-  const { theme } = useTheme();
-  const commonStyles = useCommonStyles();
   const [carrierName, setCarrierName] = useState<string | null>(null);
   const [cellularGeneration, setCellularGeneration] =
     useState<CellularGeneration | null>(null);
   const [isoCountryCode, setIsoCountryCode] = useState<string | null>(null);
   const [mobileCountryCode, setMobileCountryCode] = useState<string | null>(
-    null
+    null,
   );
   const [mobileNetworkCode, setMobileNetworkCode] = useState<string | null>(
-    null
+    null,
   );
 
   useEffect(() => {
@@ -41,7 +37,7 @@ const CellularInfo = () => {
       setMobileCountryCode(await getMobileCountryCodeAsync());
       setMobileNetworkCode(await getMobileNetworkCodeAsync());
     })();
-  }, []);
+  }, [t]);
 
   const formatCellularGeneration = (gen: CellularGeneration) => {
     switch (gen) {
@@ -59,31 +55,7 @@ const CellularInfo = () => {
   };
 
   return (
-    <ThemedView
-      style={{
-        borderWidth: 1,
-        borderColor: theme.outline,
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 16,
-        gap: 4,
-        backgroundColor: theme.background,
-        ...commonStyles.lightShadow,
-      }}
-    >
-      <ThemedView
-        style={{
-          position: "absolute",
-          top: -16,
-          left: 8,
-          paddingHorizontal: 4,
-          backgroundColor: theme.background,
-        }}
-      >
-        <ThemedText bold type={TextType.L}>
-          {t("info.cellular-info")}
-        </ThemedText>
-      </ThemedView>
+    <InfoSection title={t("info.cellular-info")} icon="radio-outline">
       <InfoCard
         title={t("info.carrier-name")}
         info={carrierName || t("info.unknown")}
@@ -108,7 +80,7 @@ const CellularInfo = () => {
         title={t("info.mobile-network-code")}
         info={mobileNetworkCode || t("info.unknown")}
       />
-    </ThemedView>
+    </InfoSection>
   );
 };
 

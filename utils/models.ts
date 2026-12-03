@@ -11,7 +11,8 @@ export type idNamePair = {
 };
 
 export type station = {
-  player: AudioPlayer;
+  player?: AudioPlayer;
+  fallbackImage?: number;
   stationuuid: string;
   name: string;
   url: string;

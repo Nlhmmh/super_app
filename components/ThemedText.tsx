@@ -97,7 +97,7 @@ export function ThemedText({
               if (supported) {
                 await Linking.openURL(link);
               }
-            } catch (e) {
+            } catch {
               // ignore
             }
           }

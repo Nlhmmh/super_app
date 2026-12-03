@@ -1,18 +1,13 @@
 import InfoCard from "@/components/info/InfoCard";
-import { ThemedView } from "@/components/ThemedView";
-import { useTheme } from "@/theme/ThemeContext";
-import { useCommonStyles } from "@/utils/useCommonStyles";
+import InfoSection from "@/components/info/InfoSection";
 import { NetworkStateType, useNetworkState } from "expo-network";
 import { useTranslation } from "react-i18next";
-import { TextType, ThemedText } from "../ThemedText";
 
 const NetworkInfo = () => {
   const { t } = useTranslation();
-  const { theme } = useTheme();
-  const commonStyles = useCommonStyles();
   const networkState = useNetworkState();
 
-  const formatNetworkType = (type: NetworkStateType) => {
+  const formatNetworkType = (type: NetworkStateType | undefined) => {
     switch (type) {
       case NetworkStateType.NONE:
         return t("info.none");
@@ -32,52 +27,32 @@ const NetworkInfo = () => {
   };
 
   return (
-    <ThemedView
-      style={{
-        borderWidth: 1,
-        borderColor: theme.outline,
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 16,
-        gap: 4,
-        backgroundColor: theme.background,
-        ...commonStyles.lightShadow,
-      }}
-    >
-      <ThemedView
-        style={{
-          position: "absolute",
-          top: -16,
-          left: 8,
-          paddingHorizontal: 4,
-          backgroundColor: theme.background,
-        }}
-      >
-        <ThemedText bold type={TextType.L}>
-          {t("info.network-info")}
-        </ThemedText>
-      </ThemedView>
+    <InfoSection title={t("info.network-info")} icon="globe-outline">
       <InfoCard
         title={t("info.network-status")}
         info={
-          networkState.isConnected
+          networkState.isConnected === true
             ? t("info.connected")
-            : t("info.disconnected")
+            : networkState.isConnected === false
+              ? t("info.disconnected")
+              : t("info.unknown")
         }
       />
       <InfoCard
         title={t("info.network-reachability")}
         info={
-          networkState.isInternetReachable
+          networkState.isInternetReachable === true
             ? t("info.internet-reachable")
-            : t("info.internet-unreachable")
+            : networkState.isInternetReachable === false
+              ? t("info.internet-unreachable")
+              : t("info.unknown")
         }
       />
       <InfoCard
         title={t("info.network-type")}
         info={formatNetworkType(networkState.type)}
       />
-    </ThemedView>
+    </InfoSection>
   );
 };
 

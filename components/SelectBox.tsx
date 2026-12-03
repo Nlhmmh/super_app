@@ -1,8 +1,9 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { labelValuePair } from "@/utils/models";
 import { useCommonStyles } from "@/utils/useCommonStyles";
-import Checkbox from "expo-checkbox";
-import { ScrollView, TouchableOpacity } from "react-native";
+import { Checkbox } from "expo-checkbox";
+import { ScrollView } from "react-native";
+import TouchableOpacity from "@/components/PressedButton";
 import Pad from "./Pad";
 import { ThemedText } from "./ThemedText";
 import { ThemedView } from "./ThemedView";

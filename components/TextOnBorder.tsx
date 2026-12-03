@@ -1,5 +1,4 @@
 import { useTheme } from "@/theme/ThemeContext";
-import { useCommonStyles } from "@/utils/useCommonStyles";
 import { useTranslation } from "react-i18next";
 import { TextType, ThemedText } from "./ThemedText";
 import { ThemedView } from "./ThemedView";
@@ -7,7 +6,6 @@ import { ThemedView } from "./ThemedView";
 const TextOnBorder = ({ text }: { text: string }) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const commonStyles = useCommonStyles();
   return (
     <ThemedView
       style={{
