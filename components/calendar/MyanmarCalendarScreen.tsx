@@ -350,7 +350,7 @@ export default function MyanmarCalendarScreen() {
       {tab === "month" && (
         <View
           pointerEvents="box-none"
-          style={[styles.todayFabArea, { bottom: insets.bottom + 16 }]}
+          style={[styles.todayFabArea, { bottom: insets.bottom + 4 }]}
         >
           <CommonButton
             iconName="today-outline"
@@ -365,12 +365,14 @@ export default function MyanmarCalendarScreen() {
             }}
             variant="primary"
             size="medium"
-            style={[
-              styles.todayFab,
-              { backgroundColor: palette.primary, flexDirection: "row" },
-            ]}
-            iconColor={palette.gold}
+            bold
+            iconColor={palette.selectedText}
             textColor={palette.selectedText}
+            style={{
+              flexDirection: "row",
+              backgroundColor: palette.primary,
+              borderRadius: 24,
+            }}
           />
         </View>
       )}
@@ -1671,7 +1673,7 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
   },
   contentWithTodayFab: {
-    paddingBottom: 100,
+    paddingBottom: 80,
   },
   tabRow: {
     flexDirection: "row",
@@ -1726,24 +1728,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  todayFab: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderRadius: 24,
-    paddingHorizontal: 16,
-  },
   todayFabArea: {
     position: "absolute",
     right: 16,
     alignItems: "flex-end",
     justifyContent: "center",
-  },
-  todayFabText: {
-    fontSize: 14,
-    fontWeight: "700",
   },
   monthInfoCard: {
     minHeight: 78,

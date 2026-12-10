@@ -216,9 +216,10 @@ export default function FeatureSearchScreen() {
                     title={t("featurePreferences.clear")}
                     accessibilityLabel={t("featurePreferences.clear")}
                     onPress={preferences.clearSearchHistory}
-                    variant="subtle"
+                    variant="secondary"
                     size="small"
                     textType={TextType.SM}
+                    showShadow={false}
                   />
                 </ThemedView>
                 {preferences.preferences.searchHistory.map(

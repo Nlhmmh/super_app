@@ -1,0 +1,48 @@
+diff --git a/node_modules/react-native-draggable-flatlist/lib/module/components/CellRendererComponent.js b/node_modules/react-native-draggable-flatlist/lib/module/components/CellRendererComponent.js
+index 7e32214..933681a 100644
+--- a/node_modules/react-native-draggable-flatlist/lib/module/components/CellRendererComponent.js
++++ b/node_modules/react-native-draggable-flatlist/lib/module/components/CellRendererComponent.js
+@@ -133,14 +133,16 @@ function CellRendererComponent(props) {
+       "worklet";
+ 
+       if (!t) return;
+-      const config = global.LayoutAnimationRepository.configs[t];
++      const repository = global.LayoutAnimationRepository;
++      if (!repository) return;
++      const config = repository.configs?.[t];
+       if (config) stashConfig(t, config);
+       const stashedConfig = getStashedConfig(t);
+ 
+       if (_layoutDisabled) {
+-        global.LayoutAnimationRepository.removeConfig(t);
++        repository.removeConfig?.(t);
+       } else if (stashedConfig) {
+-        global.LayoutAnimationRepository.registerConfig(t, stashedConfig);
++        repository.registerConfig?.(t, stashedConfig);
+       }
+     })(tag, layoutAnimationDisabled);
+   }, [layoutAnimationDisabled]);
+diff --git a/node_modules/react-native-draggable-flatlist/src/components/CellRendererComponent.tsx b/node_modules/react-native-draggable-flatlist/src/components/CellRendererComponent.tsx
+index e4e861a..a731667 100644
+--- a/node_modules/react-native-draggable-flatlist/src/components/CellRendererComponent.tsx
++++ b/node_modules/react-native-draggable-flatlist/src/components/CellRendererComponent.tsx
+@@ -139,13 +139,16 @@ function CellRendererComponent<T>(props: Props<T>) {
+     runOnUI((t: number | null, _layoutDisabled) => {
+       "worklet";
+       if (!t) return;
+-      const config = global.LayoutAnimationRepository.configs[t];
++      const repository = global.LayoutAnimationRepository;
++      if (!repository) return;
++      const config = repository.configs?.[t];
+       if (config) stashConfig(t, config);
+       const stashedConfig = getStashedConfig(t);
++
+       if (_layoutDisabled) {
+-        global.LayoutAnimationRepository.removeConfig(t);
++        repository.removeConfig?.(t);
+       } else if (stashedConfig) {
+-        global.LayoutAnimationRepository.registerConfig(t, stashedConfig);
++        repository.registerConfig?.(t, stashedConfig);
+       }
+     })(tag, layoutAnimationDisabled);
+   }, [layoutAnimationDisabled]);

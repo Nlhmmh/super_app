@@ -1,10 +1,12 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
+import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import CustomScrollView from "@/components/CustomScrollView";
 import HeaderActionButton from "@/components/HeaderActionButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,33 +31,71 @@ export function HealthPage({
   showHelp?: boolean;
 }) {
   const { t } = useTranslation();
+  const { theme } = useTheme();
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
       <BackBtnWithTitle
         title={title}
         rightElement={
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            {showSettings && (
-              <HeaderActionButton
-                icon="settings-outline"
-                accessibilityLabel={t("healthLifestyle.settingsTitle")}
-                onPress={() => router.push("/health-lifestyle/settings")}
-                variant="primary"
-              />
-            )}
-            {showHelp && (
-              <HeaderActionButton
-                icon="help-circle-outline"
-                accessibilityLabel={t("healthLifestyle.helpTitle")}
-                onPress={() => router.push("/health-lifestyle/help")}
-                variant="primary"
-              />
-            )}
-          </View>
+          showHelp ? (
+            <HeaderActionButton
+              icon="help-circle-outline"
+              accessibilityLabel={t("healthLifestyle.helpTitle")}
+              onPress={() => router.push("/health-lifestyle/help")}
+              variant="primary"
+            />
+          ) : undefined
         }
       />
       <CustomScrollView avoidKeyboard>
-        <View style={{ padding: 16, gap: 14 }}>{children}</View>
+        <View style={{ padding: 16, gap: 14 }}>
+          {children}
+          {showSettings && (
+            <HealthCard style={{ marginTop: 8 }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                }}
+              >
+                <View
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 16,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: theme.primaryContainer,
+                  }}
+                >
+                  <Ionicons
+                    name="settings-outline"
+                    size={24}
+                    color={theme.onPrimaryContainer}
+                  />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <HealthHeading>
+                    {t("healthLifestyle.settingsTitle")}
+                  </HealthHeading>
+                  <ThemedText
+                    type={TextType.SM}
+                    style={{ color: theme.textTint }}
+                  >
+                    {t("healthLifestyle.settingsDescription")}
+                  </ThemedText>
+                </View>
+              </View>
+              <CommonButton
+                text={t("healthLifestyle.settingsTitle")}
+                onPress={() => router.push("/health-lifestyle/settings")}
+                variant="secondary"
+                style={{ width: "100%", minHeight: 52 }}
+              />
+            </HealthCard>
+          )}
+        </View>
       </CustomScrollView>
     </ThemedView>
   );

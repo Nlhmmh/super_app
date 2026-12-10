@@ -8,8 +8,9 @@ import type {
   BmiHistoryEntry,
   CalorieHistoryEntry,
 } from "@/utils/health-lifestyle/healthTypes";
+import { Ionicons } from "@expo/vector-icons";
 import CommonButton from "@/components/CommonButton";
-import type { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "@/theme/ThemeContext";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +31,56 @@ type LatestHealth = {
   hasProfile: boolean;
 };
 
+function ModuleCard({
+  title,
+  description,
+  icon,
+  route,
+}: {
+  title: string;
+  description: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  route: string;
+}) {
+  const { theme } = useTheme();
+  return (
+    <HealthCard
+      style={{
+        borderWidth: 2,
+        borderColor: theme.primary,
+        gap: 14,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View
+          style={{
+            width: 52,
+            height: 52,
+            borderRadius: 16,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.primaryContainer,
+          }}
+        >
+          <Ionicons
+            name={icon}
+            size={28}
+            color={theme.onPrimaryContainer}
+          />
+        </View>
+        <HealthHeading>{title}</HealthHeading>
+      </View>
+      <ThemedText type={TextType.SM}>{description}</ThemedText>
+      <CommonButton
+        text={title}
+        variant="primary"
+        onPress={() => router.push(route as never)}
+        style={{ width: "100%", minHeight: 52 }}
+      />
+    </HealthCard>
+  );
+}
+
 function moduleCard(
   title: string,
   description: string,
@@ -37,18 +88,13 @@ function moduleCard(
   route: string,
 ) {
   return (
-    <HealthCard key={route} style={{ flex: 1 }}>
-      <CommonButton
-        iconName={icon}
-        text={title}
-        variant="secondary"
-        onPress={() => router.push(route as never)}
-        style={{ minHeight: 72 }}
-      />
-      <ThemedText type={TextType.SM} style={{ textAlign: "center" }}>
-        {description}
-      </ThemedText>
-    </HealthCard>
+    <ModuleCard
+      key={route}
+      title={title}
+      description={description}
+      icon={icon}
+      route={route}
+    />
   );
 }
 

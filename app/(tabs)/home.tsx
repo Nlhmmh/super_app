@@ -394,7 +394,11 @@ export default function HomePage() {
             {withEntrance(
               "favourites-heading",
               <ThemedView style={styles.sectionHeader}>
-                <ThemedText type={TextType.L} bold>
+                <ThemedText
+                  type={TextType.L}
+                  bold
+                  style={styles.sectionHeaderTitle}
+                >
                   {t("featurePreferences.favouriteTools")}
                 </ThemedText>
                 <CustomButton
@@ -446,7 +450,11 @@ export default function HomePage() {
             {withEntrance(
               "recent-heading",
               <ThemedView style={styles.sectionHeader}>
-                <ThemedText type={TextType.L} bold>
+                <ThemedText
+                  type={TextType.L}
+                  bold
+                  style={styles.sectionHeaderTitle}
+                >
                   {t("featurePreferences.recentTools")}
                 </ThemedText>
                 <CustomButton
@@ -631,6 +639,7 @@ const AppCard = ({
       size="medium"
       iconSize={25}
       textType={TextType.SM}
+      oneLineMode
       iconColor={theme.onSecondaryContainer}
       textColor={theme.onSecondaryContainer}
       animatePress
@@ -641,7 +650,8 @@ const AppCard = ({
       style={[
         {
           minHeight: 72,
-          padding: 8,
+          paddingHorizontal: 4,
+          paddingVertical: 8,
           borderRadius: 14,
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: theme.outlineVariant,
@@ -735,8 +745,15 @@ const styles = StyleSheet.create({
   sectionHeader: {
     minHeight: 36,
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
+    columnGap: 8,
+    rowGap: 8,
+  },
+  sectionHeaderTitle: {
+    flexGrow: 1,
+    flexShrink: 1,
   },
   horizontalList: {
     gap: 10,

@@ -1849,6 +1849,7 @@
     "historyTitle": "Calculation history",
     "helpTitle": "Health help and references",
     "settingsTitle": "Health settings",
+    "settingsDescription": "Manage history saving, units, profile storage, and saved records.",
     "disclaimer": "This tool provides general health estimates for educational purposes. Results are not medical diagnoses or personalized dietary recommendations.",
     "loading": "Loading saved profile…",
     "profileLoadError": "The saved profile could not be loaded.",

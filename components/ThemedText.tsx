@@ -133,7 +133,6 @@ export function ThemedText({
         type === TextType.ERROR ? styles.error : undefined,
         bold ? styles.bold : undefined,
         subBold ? styles.subBold : undefined,
-        style,
         type !== TextType.ERROR
           ? {
               color: theme.onBackground,
@@ -141,6 +140,7 @@ export function ThemedText({
           : {
               color: styles.error.color,
             },
+        style,
       ]}
       numberOfLines={oneLineMode ? 1 : undefined}
       ellipsizeMode={oneLineMode ? "tail" : undefined}

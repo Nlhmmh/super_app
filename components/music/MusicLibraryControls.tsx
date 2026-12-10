@@ -273,7 +273,6 @@ const MusicLibraryControls = ({
                 })}
                 textType={TextType.SM}
                 variant="subtle"
-                selected={hideShortTracks}
                 showShadow={false}
                 pressedBackgroundColor={theme.primaryContainer}
                 accessibilityLabel={t("music.filter-short-tracks", {
@@ -319,7 +318,6 @@ const MusicLibraryControls = ({
                 })}
                 textType={TextType.SM}
                 variant="subtle"
-                selected={hideTracksUnder30Seconds}
                 showShadow={false}
                 pressedBackgroundColor={theme.primaryContainer}
                 accessibilityLabel={t("music.filter-short-tracks", {
@@ -363,7 +361,6 @@ const MusicLibraryControls = ({
                 title={t("music.filter-call-recordings")}
                 textType={TextType.SM}
                 variant="subtle"
-                selected={hideCallRecordings}
                 showShadow={false}
                 pressedBackgroundColor={theme.primaryContainer}
                 accessibilityLabel={t("music.filter-call-recordings")}

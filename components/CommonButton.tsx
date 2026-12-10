@@ -40,6 +40,7 @@ type Props = {
   textColor?: string;
   iconColor?: string;
   bold?: boolean;
+  oneLineMode?: boolean;
   animatePress?: boolean;
   animateIcon?: boolean;
   featureId?: string;
@@ -65,6 +66,7 @@ const CommonButton = ({
   textColor,
   iconColor,
   bold = false,
+  oneLineMode = false,
   animatePress = false,
   animateIcon = false,
   featureId,
@@ -136,6 +138,7 @@ const CommonButton = ({
           <ThemedText
             type={textType}
             bold={bold}
+            oneLineMode={oneLineMode}
             style={{
               textAlign: "center",
               color: textColor ?? palette.foregroundColor,
