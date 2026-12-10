@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, AppState, Switch } from "react-native";
 import TouchableOpacity from "@/components/PressedButton";
+import CustomButton from "@/components/CustomButton";
 
 const KEEP_AWAKE_TAG = "device-utilities-screen-light";
 const MIN_BRIGHTNESS = 0.1;
@@ -305,10 +306,14 @@ export default function ScreenLightScreen() {
                   {DURATION_OPTIONS.map((minutes) => (
                     <TouchableOpacity
                       key={minutes}
-                      accessibilityRole="button"
+                      accessibilityRole="radio"
+                      accessibilityLabel={t("utilities.screen-light.minutes", {
+                        count: minutes,
+                      })}
                       accessibilityState={{
                         selected: durationMinutes === minutes,
-                        disabled: active,
+                        disabled: active || starting,
+                        checked: durationMinutes === minutes,
                       }}
                       disabled={active || starting}
                       onPress={() => setDurationMinutes(minutes)}
@@ -369,35 +374,19 @@ export default function ScreenLightScreen() {
             <ThemedText type={TextType.ERROR}>{error}</ThemedText>
           )}
 
-          <TouchableOpacity
-            accessibilityRole="button"
-            disabled={loading || starting || stopping || available === false}
+          <CustomButton
+            title={stopping
+              ? t("utilities.screen-light.restoring")
+              : active
+                ? t("utilities.screen-light.stop")
+                : t("utilities.screen-light.start")}
             onPress={() => void (active ? stopLight() : startLight())}
-            style={{
-              minHeight: 54,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-              borderRadius: 16,
-              backgroundColor: theme.primaryContainer,
-              opacity:
-                loading || starting || stopping || available === false
-                  ? 0.6
-                  : 1,
-            }}
-          >
-            {(starting || stopping) && (
-              <ActivityIndicator color={theme.onPrimaryContainer} />
-            )}
-            <ThemedText bold style={{ color: theme.onPrimaryContainer }}>
-              {stopping
-                ? t("utilities.screen-light.restoring")
-                : active
-                  ? t("utilities.screen-light.stop")
-                  : t("utilities.screen-light.start")}
-            </ThemedText>
-          </TouchableOpacity>
+            variant={active ? "destructive" : "primary"}
+            size="large"
+            loading={starting || stopping}
+            disabled={loading || available === false}
+            selected={active}
+          />
         </ThemedView>
       </CustomScrollView>
     </ThemedView>

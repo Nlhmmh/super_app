@@ -11,7 +11,10 @@ import React, {
   useState,
 } from "react";
 import { AppState, Platform } from "react-native";
-import { downloadYoutubeVideo } from "@/modules/media-downloader/src";
+import {
+  downloadYoutubeVideo,
+  type YoutubeDownloadProgress,
+} from "@/modules/media-downloader/src";
 import {
   clearMediaDownloadHistory,
   getMediaDatabase,
@@ -254,9 +257,40 @@ export function DownloadManagerProvider({
               downloadedBytes: 0,
               expectedBytes: null,
             });
+            let lastProgressUpdate = 0;
+            let previousProgress: { at: number; bytes: number } | null = null;
             const result = await downloadYoutubeVideo(
               item.downloadUrl,
               item.formatId,
+              item.id,
+              (progress: YoutubeDownloadProgress) => {
+                const now = Date.now();
+                if (now - lastProgressUpdate < PROGRESS_INTERVAL_MS) return;
+                lastProgressUpdate = now;
+                if (previousProgress && now > previousProgress.at) {
+                  const rate = Math.max(
+                    0,
+                    ((progress.downloadedBytes - previousProgress.bytes) *
+                      1000) /
+                      (now - previousProgress.at),
+                  );
+                  setSpeeds((current) => ({ ...current, [item.id]: rate }));
+                }
+                previousProgress = {
+                  at: now,
+                  bytes: progress.downloadedBytes,
+                };
+                void updateItem(item.id, {
+                  status: "downloading",
+                  downloadedBytes: progress.downloadedBytes,
+                  expectedBytes: progress.expectedBytes,
+                }).catch((error: unknown) => {
+                  console.error(
+                    "Could not save YouTube download progress:",
+                    error,
+                  );
+                });
+              },
             );
             nativeFile = new File(result.fileUri);
             if (

@@ -1,6 +1,7 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomScrollView from "@/components/CustomScrollView";
 import CustomButton from "@/components/CustomButton";
+import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useWeatherAstronomy } from "@/contexts/WeatherAstronomyContext";
@@ -78,11 +79,23 @@ export default function SunScreen() {
       <CustomScrollView>
         <ThemedView style={{ padding: 16, gap: 12 }}>
           <ThemedView style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <CustomButton title="‹" onPress={() => shiftDate(-1)} variant="secondary" />
+            <IconButton
+              onIcon="chevron-back"
+              offIcon="chevron-back"
+              accessibilityLabel={t("everydayTools.worldClock.previousDay")}
+              onPress={() => shiftDate(-1)}
+              variant="subtle"
+            />
             <ThemedView style={{ flex: 1, alignItems: "center" }}>
               <ThemedText bold>{selectedDate.toLocaleDateString()}</ThemedText>
             </ThemedView>
-            <CustomButton title="›" onPress={() => shiftDate(1)} variant="secondary" />
+            <IconButton
+              onIcon="chevron-forward"
+              offIcon="chevron-forward"
+              accessibilityLabel={t("everydayTools.worldClock.nextDay")}
+              onPress={() => shiftDate(1)}
+              variant="subtle"
+            />
           </ThemedView>
           <CustomButton title={t("weatherAstronomy.today")} onPress={() => setSelectedDate(new Date())} variant="secondary" stretch />
 

@@ -97,16 +97,6 @@ export function useHomePage() {
     locationLoaded,
   ]);
 
-  const visibleSections = useMemo(
-    () =>
-      new Map(
-        preferences.preferences.dashboard.map((section) => [
-          section.id,
-          section.visible,
-        ]),
-      ),
-    [preferences.preferences.dashboard],
-  );
   const favourites = useMemo(
     () =>
       preferences.favouriteIds
@@ -139,6 +129,7 @@ export function useHomePage() {
             "weather",
             "everyday-tools",
             "media-tools",
+            "health-lifestyle",
           ].includes(feature.category) && !feature.parentId,
       ),
     [],
@@ -173,10 +164,7 @@ export function useHomePage() {
     [],
   );
   const openSearch = useCallback(() => router.push("/search"), []);
-  const manageFavourites = useCallback(
-    () => router.push("/favourites"),
-    [],
-  );
+  const manageFavourites = useCallback(() => router.push("/favourites"), []);
   const openUsefulApp = useCallback((shortcut: UsefulAppShortcut) => {
     void Linking.openURL(USEFUL_APP_URLS[shortcut]);
   }, []);
@@ -184,7 +172,8 @@ export function useHomePage() {
   return {
     username: user?.username,
     currentTrack,
-    visibleSections,
+    dashboard: preferences.preferences.dashboard,
+    preferencesLoaded: preferences.loaded,
     favourites,
     recent,
     modules,

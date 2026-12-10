@@ -38,9 +38,13 @@ const StationCard = ({
 
   return (
     <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={station.name}
+      accessibilityState={{ disabled: Boolean(disabled) }}
       style={[
         {
           width: layout === "grid" ? "48%" : "100%",
+          minHeight: 44,
           borderWidth: 1,
           borderRadius: 22,
           borderColor: theme.outlineVariant,

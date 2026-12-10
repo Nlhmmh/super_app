@@ -1,6 +1,7 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomScrollView from "@/components/CustomScrollView";
 import CustomButton from "@/components/CustomButton";
+import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import TouchableOpacity from "@/components/PressedButton";
@@ -15,7 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 
 export default function WeatherDashboard() {
   useFeatureUsage("weather-dashboard");
@@ -96,9 +97,16 @@ export default function WeatherDashboard() {
       <BackBtnWithTitle
         title={t("weatherAstronomy.weatherTitle")}
         rightElement={
-          <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/weather-astronomy/locations")} style={{ width: 42, height: 42, alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name="location-outline" size={22} color={theme.primary} />
-          </TouchableOpacity>
+          <IconButton
+            onIcon="location-outline"
+            offIcon="location-outline"
+            accessibilityLabel={t("weatherAstronomy.locations")}
+            onPress={() => router.push("/weather-astronomy/locations")}
+            variant="subtle"
+            size={22}
+            touchTargetSize={44}
+            color={theme.primary}
+          />
         }
       />
       <CustomScrollView>
@@ -163,14 +171,12 @@ export default function WeatherDashboard() {
                     {hourly.slice(0, 24).map((item) => {
                       const value = convertTemperature(item.temperature, units.temperature) ?? 0;
                       return (
-                        <TouchableOpacity
+                        <View
                           key={item.time}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${item.time.slice(11, 16)} ${temperature(item.temperature)}`}
                           style={{ width: 22, height: 104, alignItems: "center", justifyContent: "flex-end" }}
                         >
                           <ThemedView style={{ width: 14, height: Math.max(8, Math.min(92, 40 + value)), borderRadius: 7, backgroundColor: theme.primary }} />
-                        </TouchableOpacity>
+                        </View>
                       );
                     })}
                   </ThemedView>
@@ -181,6 +187,9 @@ export default function WeatherDashboard() {
               {daily.map((item, index) => (
                 <TouchableOpacity
                   key={item.date}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${t("weatherAstronomy.dailyForecast")} ${item.date}`}
+                  accessibilityState={{ selected: selectedDay === index, checked: selectedDay === index }}
                   onPress={() => setSelectedDay(index)}
                   style={[styles.dayRow, { borderColor: selectedDay === index ? theme.primary : theme.outlineVariant, backgroundColor: theme.surface }]}
                 >

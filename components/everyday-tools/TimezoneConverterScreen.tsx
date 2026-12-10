@@ -252,6 +252,7 @@ export default function TimezoneConverterScreen() {
                     },
                   )}
                   variant={fold === index ? "primary" : "secondary"}
+                  selected={fold === index}
                   onPress={() => {
                     setFold(index);
                     setComputedAt(instant);

@@ -1,7 +1,22 @@
-const { withGradleProperties } = require("@expo/config-plugins");
+const fs = require("node:fs");
+const path = require("node:path");
+const {
+  withDangerousMod,
+  withGradleProperties,
+} = require("@expo/config-plugins");
+
+const PROGUARD_RULES = [
+  "# youtubedl-android creates Jackson's ObjectMapper and relies on runtime inspection.",
+  "-keep class com.fasterxml.jackson.** { *; }",
+  "-dontwarn java.beans.ConstructorProperties",
+  "-dontwarn java.beans.Transient",
+  "-dontwarn org.w3c.dom.bootstrap.DOMImplementationRegistry",
+  "# Commons Compress instantiates ZIP extra-field types by reflection.",
+  "-keep class org.apache.commons.compress.archivers.zip.** { *; }",
+];
 
 module.exports = function withMediaDownloader(config) {
-  return withGradleProperties(config, (config) => {
+  config = withGradleProperties(config, (config) => {
     const key = "expo.useLegacyPackaging";
     const property = config.modResults.find(
       (item) => item.type === "property" && item.key === key,
@@ -15,4 +30,30 @@ module.exports = function withMediaDownloader(config) {
 
     return config;
   });
+
+  return withDangerousMod(config, [
+    "android",
+    (config) => {
+      const proguardPath = path.join(
+        config.modRequest.platformProjectRoot,
+        "app",
+        "proguard-rules.pro",
+      );
+      const contents = fs.readFileSync(proguardPath, "utf8");
+      const existingRules = new Set(contents.split(/\r?\n/));
+      const missingRules = PROGUARD_RULES.filter(
+        (rule) => !existingRules.has(rule),
+      );
+
+      if (missingRules.length > 0) {
+        const separator = contents.endsWith("\n") ? "\n" : "\n\n";
+        fs.appendFileSync(
+          proguardPath,
+          `${separator}${missingRules.join("\n")}\n`,
+        );
+      }
+
+      return config;
+    },
+  ]);
 };

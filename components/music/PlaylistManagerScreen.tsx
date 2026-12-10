@@ -1,6 +1,9 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
+import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
+import HeaderActionButton from "@/components/HeaderActionButton";
+import IconButton from "@/components/IconButton";
 import MusicLibraryControls from "@/components/music/MusicLibraryControls";
 import MusicPageNav from "@/components/music/MusicPageNav";
 import SmartPlaylistsPanel from "@/components/music/SmartPlaylistsPanel";
@@ -11,6 +14,13 @@ import { useMusicLibrary } from "@/components/music/useMusicLibrary";
 import type { AudioTrack } from "@/contexts";
 import { useAudioPlayer } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
+import {
+  getStaggerDelay,
+  motion,
+  resolveMusicMotionPreferences,
+} from "@/theme/motion";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { File, Paths } from "expo-file-system";
@@ -28,6 +38,7 @@ import * as Sharing from "expo-sharing";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, TextInput } from "react-native";
 import { useTranslation } from "react-i18next";
+import Animated, { FadeInDown } from "react-native-reanimated";
 import { askNotificationPermission } from "@/utils/permission";
 import {
   addTracksToPlaylist,
@@ -77,6 +88,16 @@ const asAudioTrack = (track: PlaylistTrack): AudioTrack => ({
 export default function PlaylistManagerScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const {
+    hapticsEnabled,
+    hapticsReady,
+    motionPreferences,
+    reducedMotion,
+  } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const library = useMusicLibrary();
   const player = useAudioPlayer();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -217,6 +238,7 @@ export default function PlaylistManagerScreen() {
         await renamePlaylist(nameDialog.playlistId, name);
       } else {
         await createPlaylist(name);
+        triggerHapticFeedback("success", hapticsReady && hapticsEnabled);
       }
       setNameDialog(null);
       setNameInput("");
@@ -297,6 +319,7 @@ export default function PlaylistManagerScreen() {
     );
     await perform(async () => {
       await addTracksToPlaylist(selectedPlaylistId, selected);
+      triggerHapticFeedback("success", hapticsReady && hapticsEnabled);
       setAddTracksOpen(false);
       setSelectedTrackUris([]);
       library.handleSearchChange("");
@@ -441,8 +464,21 @@ export default function PlaylistManagerScreen() {
     await exportSelectedPlaylist();
   };
 
-  const renderPlaylist = ({ item }: { item: Playlist }) => (
-    <ThemedView
+  const renderPlaylist = ({
+    item,
+    index,
+  }: {
+    item: Playlist;
+    index: number;
+  }) => (
+    <Animated.View
+      entering={
+        index < 8 && motionSettings.entranceAnimations
+          ? FadeInDown.duration(motion.music.playlistTransitionDuration).delay(
+              getStaggerDelay(index),
+            )
+          : undefined
+      }
       style={{
         width: layout === "grid" ? "48%" : "100%",
         padding: 10,
@@ -455,6 +491,13 @@ export default function PlaylistManagerScreen() {
     >
       <PressedButton
         accessibilityRole="button"
+        accessibilityLabel={`${item.name}, ${t("music.playlist-summary", {
+          count: item.trackCount,
+          duration: formatDuration(item.duration),
+        })}`}
+        accessibilityState={{ selected: item.id === selectedPlaylistId }}
+        animatePress
+        hapticFeedback="light"
         onPress={() => setSelectedPlaylistId(item.id)}
         style={{ gap: 8 }}
       >
@@ -505,7 +548,7 @@ export default function PlaylistManagerScreen() {
           onPress={() => setMenuPlaylistId(item.id)}
         />
       </ThemedView>
-    </ThemedView>
+    </Animated.View>
   );
 
   const renderPlaylistTrack = ({
@@ -532,9 +575,11 @@ export default function PlaylistManagerScreen() {
           <PressedButton
             accessibilityRole="button"
             accessibilityLabel={t("music.reorder-track")}
+            hapticFeedback="medium"
             onLongPress={drag}
             style={{
-              width: 28,
+              minWidth: 44,
+              minHeight: 44,
               alignItems: "center",
               justifyContent: "center",
             }}
@@ -567,8 +612,12 @@ export default function PlaylistManagerScreen() {
             )}
           </ThemedView>
           <PressedButton
+            accessibilityRole="button"
+            accessibilityLabel={`${item.title}, ${item.artist || t("music.unknown-artist")}`}
+            animatePress
+            hapticFeedback="light"
             onPress={() => void playTrack(item)}
-            style={{ flex: 1, minWidth: 0, gap: 3 }}
+            style={{ flex: 1, minWidth: 0, minHeight: 44, gap: 3 }}
           >
             <ThemedText bold numberOfLines={1}>
               {item.title}
@@ -621,14 +670,14 @@ export default function PlaylistManagerScreen() {
         title={selectedPlaylist?.name || t("music.playlists")}
         rightElement={
           selectedPlaylistId ? (
-            <PlaylistIconAction
-              label={t("music.playlist-actions")}
+            <HeaderActionButton
+              accessibilityLabel={t("music.playlist-actions")}
               icon="ellipsis-horizontal"
               onPress={() => setMenuPlaylistId(selectedPlaylistId)}
             />
           ) : (
-            <PlaylistIconAction
-              label={t("music.create-playlist")}
+            <HeaderActionButton
+              accessibilityLabel={t("music.create-playlist")}
               icon="add"
               onPress={() => openNameDialog("create")}
             />
@@ -744,6 +793,9 @@ export default function PlaylistManagerScreen() {
               keyExtractor={(track) => track.uri}
               renderItem={renderPlaylistTrack}
               onDragEnd={handleDragEnd}
+              onDragBegin={() =>
+                triggerHapticFeedback("selection", hapticsReady && hapticsEnabled)
+              }
               activationDistance={8}
               contentContainerStyle={{ paddingBottom: 160, flexGrow: 1 }}
               ListEmptyComponent={
@@ -959,8 +1011,12 @@ export default function PlaylistManagerScreen() {
                   const selected = selectedTrackUris.includes(item.uri);
                   return (
                     <PressedButton
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.title}, ${item.artist || t("music.unknown-artist")}`}
+                      accessibilityState={{ selected }}
                       onPress={() => toggleTrackSelection(item.uri)}
                       style={{
+                        minHeight: 44,
                         flexDirection: "row",
                         alignItems: "center",
                         gap: 10,
@@ -1084,11 +1140,19 @@ export default function PlaylistManagerScreen() {
 }
 
 function PlaylistCover({ uri }: { uri: string }) {
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   return (
     <Image
       source={{ uri }}
       style={{ width: "100%", height: "100%" }}
       contentFit="cover"
+      transition={
+        motionSettings.enabled ? motion.music.artworkCrossfadeDuration : 0
+      }
     />
   );
 }
@@ -1104,22 +1168,19 @@ function PlaylistIconAction({
 }) {
   const { theme } = useTheme();
   return (
-    <PressedButton
-      accessibilityRole="button"
+    <IconButton
+      onIcon={icon}
+      offIcon={icon}
+      size={19}
+      color={theme.onPrimaryContainer}
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={8}
-      style={{
-        width: 36,
-        height: 36,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 18,
-        backgroundColor: theme.primaryContainer,
-      }}
-    >
-      <Ionicons name={icon} size={19} color={theme.onPrimaryContainer} />
-    </PressedButton>
+      animatePress
+      hapticFeedback="selection"
+      showShadow={false}
+      variant="primary"
+      touchTargetSize={44}
+    />
   );
 }
 
@@ -1136,24 +1197,25 @@ function ActionMenuItem({
 }) {
   const { theme } = useTheme();
   return (
-    <PressedButton
+    <CommonButton
+      iconName={icon}
+      iconSize={20}
+      text={label}
+      variant="secondary"
+      accessibilityLabel={label}
       onPress={onPress}
+      animatePress
+      hapticFeedback="selection"
       style={{
         flexDirection: "row",
         alignItems: "center",
+        justifyContent: "flex-start",
         gap: 12,
         padding: 12,
-        borderRadius: 12,
-        backgroundColor: theme.secondaryContainer,
       }}
-    >
-      <Ionicons
-        name={icon}
-        size={20}
-        color={color ?? theme.onSecondaryContainer}
-      />
-      <ThemedText style={color ? { color } : undefined}>{label}</ThemedText>
-    </PressedButton>
+      iconColor={color ?? theme.onSecondaryContainer}
+      textColor={color ?? theme.onSecondaryContainer}
+    />
   );
 }
 
@@ -1164,8 +1226,35 @@ function EmptyMessage({
   title: string;
   description: string;
 }) {
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
+  const { theme } = useTheme();
   return (
     <ThemedView style={{ alignItems: "center", gap: 8, padding: 32 }}>
+      <Animated.View
+        entering={
+          motionSettings.entranceAnimations
+            ? FadeInDown.duration(motion.music.emptyStateDuration)
+            : undefined
+        }
+        style={{
+          width: 64,
+          height: 64,
+          borderRadius: 32,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: theme.primaryContainer,
+        }}
+      >
+        <Ionicons
+          name="musical-notes"
+          size={30}
+          color={theme.onPrimaryContainer}
+        />
+      </Animated.View>
       <ThemedText bold>{title}</ThemedText>
       <ThemedText type={TextType.SM} style={{ textAlign: "center" }}>
         {description}

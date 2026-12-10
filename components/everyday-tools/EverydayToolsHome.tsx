@@ -3,7 +3,7 @@ import CustomScrollView from "@/components/CustomScrollView";
 import HeaderActionButton from "@/components/HeaderActionButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import TouchableOpacity from "@/components/PressedButton";
+import PressedButton from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
 import { useFeaturePreferences } from "@/contexts/FeaturePreferencesContext";
 import { useFeatureUsage } from "@/features/useFeatureUsage";
@@ -64,7 +64,7 @@ export default function EverydayToolsHome() {
             {t("everydayTools.description")}
           </ThemedText>
           {tools.map((tool) => (
-            <TouchableOpacity
+            <PressedButton
               key={tool.featureId}
               accessibilityRole="button"
               accessibilityLabel={`${t(tool.title)}. ${t(tool.description)}`}
@@ -112,9 +112,9 @@ export default function EverydayToolsHome() {
                 size={20}
                 color={theme.onSurfaceVariant}
               />
-            </TouchableOpacity>
+            </PressedButton>
           ))}
-          <TouchableOpacity
+          <PressedButton
             accessibilityRole="button"
             accessibilityLabel={t("everydayTools.settingsTitle")}
             onPress={() => router.push("/everyday-tools/settings")}
@@ -143,7 +143,7 @@ export default function EverydayToolsHome() {
               size={20}
               color={theme.onSurfaceVariant}
             />
-          </TouchableOpacity>
+          </PressedButton>
         </ThemedView>
       </CustomScrollView>
     </ThemedView>

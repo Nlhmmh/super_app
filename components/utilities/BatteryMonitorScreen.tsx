@@ -10,7 +10,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, Alert, AppState, View } from "react-native";
-import TouchableOpacity from "@/components/PressedButton";
+import CustomButton from "@/components/CustomButton";
 
 const HISTORY_KEY = "battery-monitor-history-v1";
 const SAMPLE_INTERVAL_MS = 60_000;
@@ -376,16 +376,13 @@ export default function BatteryMonitorScreen() {
             <ThemedText type={TextType.L} bold>
               {t("utilities.battery.history")}
             </ThemedText>
-            <TouchableOpacity
-              accessibilityRole="button"
-              disabled={samples.length === 0}
+            <CustomButton
+              title={t("utilities.battery.clear")}
               onPress={clearHistory}
-              style={{ padding: 8, opacity: samples.length === 0 ? 0.5 : 1 }}
-            >
-              <ThemedText type={TextType.SM}>
-                {t("utilities.battery.clear")}
-              </ThemedText>
-            </TouchableOpacity>
+              variant="destructive"
+              size="small"
+              disabled={samples.length === 0}
+            />
           </ThemedView>
           {historyLoading ? (
             <ActivityIndicator color={theme.primary} />

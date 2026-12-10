@@ -1,6 +1,6 @@
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import TouchableOpacity from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
 import { useTheme } from "@/theme/ThemeContext";
 import { getCalendarPalette } from "@/theme/calendarTheme";
 import { Ionicons } from "@expo/vector-icons";
@@ -73,12 +73,16 @@ export default function MyanmarCalendarHelp() {
 
   return (
     <>
-      <TouchableOpacity
-        accessibilityRole="button"
+      <IconButton
+        onIcon="help-circle-outline"
+        offIcon="help-circle-outline"
         accessibilityLabel={t("calendar.help-open")}
         accessibilityHint={t("calendar.help-open-hint")}
-        hitSlop={8}
         onPress={() => setVisible(true)}
+        variant="subtle"
+        size={24}
+        touchTargetSize={44}
+        color={palette.primaryDeep}
         style={{
           width: 44,
           height: 44,
@@ -87,13 +91,7 @@ export default function MyanmarCalendarHelp() {
           borderRadius: 21,
           backgroundColor: palette.gold,
         }}
-      >
-        <Ionicons
-          name="help-circle-outline"
-          size={24}
-          color={palette.primaryDeep}
-        />
-      </TouchableOpacity>
+      />
 
       <Modal
         visible={visible}
@@ -158,21 +156,24 @@ export default function MyanmarCalendarHelp() {
                   {t("calendar.help")}
                 </ThemedText>
               </ThemedView>
-              <TouchableOpacity
-                accessibilityRole="button"
+              <IconButton
+                onIcon="close"
+                offIcon="close"
                 accessibilityLabel={t("calendar.help-close")}
                 onPress={close}
+                variant="subtle"
+                size={24}
+                touchTargetSize={44}
+                color={palette.text}
                 style={{
-                  width: 42,
-                  height: 42,
+                  width: 44,
+                  height: 44,
                   alignItems: "center",
                   justifyContent: "center",
                   borderRadius: 21,
                   backgroundColor: palette.surfaceRaised,
                 }}
-              >
-                <Ionicons name="close" size={24} color={palette.text} />
-              </TouchableOpacity>
+              />
             </ThemedView>
 
             <ScrollView

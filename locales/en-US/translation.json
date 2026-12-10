@@ -3,6 +3,8 @@
     "app-name": "Super App",
     "ok": "OK",
     "cancel": "Cancel",
+    "close": "Close",
+    "select-option": "Select an option",
     "guest": "Guest",
     "username": "Username",
     "theme": "Theme",
@@ -38,7 +40,8 @@
     "google": "Google",
     "myanmar-calendar": "Myanmar Calendar",
     "system-utilities": "Device & System",
-    "media-tools": "Media Tools"
+    "media-tools": "Media Tools",
+    "scrollToTop": "Scroll to top"
   },
   "featurePreferences": {
     "editDashboardDescription": "Reorder and show or hide Home sections.",
@@ -90,6 +93,7 @@
       "utilities": "Device & System",
       "weather": "Weather & Astronomy",
       "media-tools": "Media Tools",
+      "health-lifestyle": "Health & Lifestyle",
       "navigation": "Navigation"
     }
   },
@@ -700,6 +704,7 @@
       "amount": "Amount",
       "from": "From",
       "to": "To",
+      "convertedAmounts": "Converted amounts",
       "selectCurrency": "Select currency",
       "searchCurrency": "Search name, code, country",
       "noCurrencyResults": "No matching currencies found.",
@@ -1027,6 +1032,7 @@
     "repeat-all": "Repeat all",
     "repeat-one": "Repeat current track",
     "volume": "Volume",
+    "playback-progress": "Playback progress",
     "playback-queue": "Playback queue",
     "play": "Play",
     "pause": "Pause",
@@ -1046,6 +1052,13 @@
     "queue-action-error": "Could not update the playback queue. Please try again.",
     "player-settings": "Player settings",
     "copy-detail": "Copy detail",
+    "artwork-presentation": "Artwork presentation",
+    "artwork-style-static": "Static",
+    "artwork-style-breathing": "Breathing",
+    "artwork-style-vinyl": "Vinyl Record",
+    "artwork-style-floating": "Floating",
+    "artwork-style-ripple": "Sound Ripple",
+    "artwork-preference-error": "Could not save the artwork presentation setting.",
     "visualizer-style": "Visualizer style",
     "visualizer-style-spectrum": "Spectrum Bars",
     "visualizer-style-symmetric": "Symmetric Spectrum",
@@ -1221,6 +1234,32 @@
     "username-description": "Set the name shown in the app.",
     "theme-description": "Choose light or dark appearance.",
     "language-description": "Choose the app display language.",
+    "hapticsTitle": "Haptic feedback",
+    "hapticsDescription": "Use subtle vibration for Home actions and tab changes.",
+    "hapticsSaveError": "Could not save the haptic feedback setting. Please try again.",
+    "motionSection": "Motion & Animation",
+    "motionMode": "Animation mode",
+    "motionModeDescription": "Choose how much motion the app uses. System reduced-motion settings always take priority.",
+    "motionModes": {
+      "performance": "Performance",
+      "balanced": "Balanced",
+      "expressive": "Expressive",
+      "none": "None"
+    },
+    "entranceAnimations": "Entrance animations",
+    "entranceAnimationsDescription": "Stagger Home content as it first appears.",
+    "featureIconAnimations": "Feature icon animations",
+    "featureIconAnimationsDescription": "Animate feature icons when you press their cards.",
+    "scrollRevealAnimations": "Scroll reveal animations",
+    "scrollRevealAnimationsDescription": "Fade sections in the first time they enter view.",
+    "collapsingHeader": "Collapsing Home header",
+    "collapsingHeaderDescription": "Compact the Home header while scrolling down.",
+    "autoHideBottomNavigation": "Auto-hide bottom navigation",
+    "autoHideBottomNavigationDescription": "Hide the floating navigation while scrolling down.",
+    "playbackIndicator": "Playback indicator animation",
+    "playbackIndicatorDescription": "Show a lightweight animated indicator during playback.",
+    "resetMotionPreferences": "Reset motion preferences",
+    "motionSaveError": "Could not save motion preferences. Please try again.",
     "about-description": "App information and version details."
   },
   "sensor": {
@@ -1796,5 +1835,244 @@
     "help-events": "Personal events are stored only on this device. Enable reminders to request notification permission and schedule a local reminder.",
     "help-colors": "The primary date indicator is today's date. The secondary colour marks dates with a holiday or cultural occasion.",
     "help-source": "Calculations use the maintained, MIT-licensed mycal package based on Myanmar calendar algorithms. Government holiday announcements can change; tentative festival entries are not guaranteed public holidays."
+  },
+  "healthLifestyle": {
+    "title": "Health & Lifestyle",
+    "description": "Offline BMI and daily energy estimates with optional private profile and history.",
+    "loadError": "Health data could not be loaded. Try again.",
+    "noProfile": "A health profile is optional. You can calculate without saving profile details.",
+    "latestResults": "Latest saved estimates",
+    "calorieTarget": "Daily calorie target",
+    "noHistory": "No saved calculations yet.",
+    "personalData": "Profile and records",
+    "profileTitle": "Health profile",
+    "historyTitle": "Calculation history",
+    "helpTitle": "Health help and references",
+    "settingsTitle": "Health settings",
+    "disclaimer": "This tool provides general health estimates for educational purposes. Results are not medical diagnoses or personalized dietary recommendations.",
+    "loading": "Loading saved profile…",
+    "profileLoadError": "The saved profile could not be loaded.",
+    "profileSaveError": "The profile could not be saved.",
+    "profileDeleteError": "The profile could not be deleted.",
+    "profileSaved": "Profile saved securely on this device.",
+    "profilePrivacy": "Saving a profile is optional. The profile is stored with the operating system's secure storage and is never sent to a service by this module.",
+    "profileFields": "Optional shared profile",
+    "age": "Age",
+    "formulaSex": "Equation selection",
+    "formulaSexExplanation": "This selection chooses the coefficient in the Mifflin–St Jeor equation; it is not required for BMI.",
+    "measurementSystem": "Measurement system",
+    "height": "Height",
+    "inches": "Inches",
+    "weight": "Weight",
+    "activityLevel": "Activity level",
+    "saveProfile": "Save profile",
+    "deleteProfileTitle": "Delete profile",
+    "deleteProfileConfirm": "Delete the saved profile? Existing calculation history will not be changed.",
+    "settingsError": "Health settings could not be saved or loaded.",
+    "historySaving": "Save calculation history",
+    "historySavingDescription": "When enabled, calculations are saved only after you choose Save to history.",
+    "historyStorageNotice": "History is stored in this app's local SQLite database. This database is not encrypted by the app. Use your device lock and delete records if you share this device.",
+    "energyUnit": "Energy display unit",
+    "privacyTitle": "Local data and deletion",
+    "profileStorageNotice": "The optional profile uses operating-system secure storage. Calculation history is separate and is not encrypted by SQLite itself. No health values are sent to external APIs or included in module logs.",
+    "historyDeleteError": "The calculation history could not be deleted.",
+    "clearHistory": "Clear all history",
+    "clearHistoryConfirm": "Delete all BMI and calorie calculation records? The saved profile will remain.",
+    "deleteRecord": "Delete calculation",
+    "deleteRecordConfirm": "Delete this calculation record?",
+    "historyLoadError": "Calculation history could not be loaded or updated.",
+    "historyNeedMorePoints": "Save at least two calculations in this date range to see a trend.",
+    "dateRange": "Date range",
+    "dateRanges": {
+      "week": "7 days",
+      "month": "30 days",
+      "threeMonths": "90 days",
+      "all": "All"
+    },
+    "trends": "Trends",
+    "trendLabels": {
+      "bmi": "BMI trend",
+      "weight": "Weight trend",
+      "bmr": "BMR trend",
+      "tdee": "TDEE trend"
+    },
+    "historyEmptyDescription": "Calculate a result, then choose Save to history. History saving can be disabled in settings.",
+    "reuseInputs": "Reuse these inputs",
+    "calculatorInputs": "Your inputs",
+    "validation": {
+      "ageRequired": "Enter your age.",
+      "ageWholeNumber": "Age must be a whole number.",
+      "adultOnly": "These standard adult calculations are for ages 18 and over.",
+      "ageTooHigh": "Enter an age of 120 or younger.",
+      "heightOutOfRange": "Enter a height from 80 to 250 cm, or the equivalent.",
+      "weightOutOfRange": "Enter a weight from 20 to 400 kg, or the equivalent.",
+      "adjustment": "Choose an adjustment from 0 to 500 kcal."
+    },
+    "calculationError": "These inputs could not produce a valid estimate.",
+    "historySaveError": "The calculation could not be saved.",
+    "saved": "Saved",
+    "saveCalculation": "Save to history",
+    "historyDisabled": "History saving is disabled. Your result has not been stored.",
+    "sex": {
+      "male": "Male equation",
+      "female": "Female equation",
+      "unspecified": "Prefer not to say"
+    },
+    "units": {
+      "metric": "Metric",
+      "imperial": "Imperial",
+      "cm": "cm",
+      "ft": "ft",
+      "in": "in",
+      "kg": "kg",
+      "lb": "lb",
+      "years": "years",
+      "kcal": "kcal",
+      "kJ": "kJ"
+    },
+    "calculatedAt": "Calculated: {{date}}",
+    "bmr": "Basal metabolic rate (BMR)",
+    "tdee": "Total daily energy expenditure (TDEE)",
+    "weightGoal": "Goal",
+    "adjustment": "Daily adjustment: {{sign}}{{value}} kcal (maximum 500 kcal).",
+    "adjustmentInput": "Daily calorie adjustment",
+    "specialCircumstances": "Pregnant or breastfeeding",
+    "specialCircumstancesDescription": "Suppress calorie targets because standard estimates may not apply.",
+    "goals": {
+      "maintain": "Maintain",
+      "lose": "Lose weight",
+      "gain": "Gain weight",
+      "moderateLoss": "Moderate loss (−500)",
+      "gradualLoss": "Gradual loss (−250)",
+      "gradualGain": "Gradual gain (+250)",
+      "moderateGain": "Moderate gain (+500)"
+    },
+    "suppression": {
+      "specialCircumstances": "Calorie targets are not shown for pregnancy or breastfeeding. Ask a qualified health professional for guidance.",
+      "belowDisplayFloor": "This estimate is below the app's 1,500 kcal/day display threshold, so the target is hidden. This threshold is a cautious display rule, not a medical safety limit."
+    },
+    "suppressed": "Not shown",
+    "goalComparison": "Illustrative target comparison",
+    "macros": {
+      "title": "Macronutrient estimate",
+      "presets": {
+        "balanced": "Balanced 50/20/30",
+        "highProtein": "Higher protein 40/30/30",
+        "lowerCarb": "Lower carbohydrate 35/30/35",
+        "custom": "Custom"
+      },
+      "carbohydrates": "Carbohydrates",
+      "protein": "Protein",
+      "fat": "Fat",
+      "distribution": "Illustrative macronutrient distribution",
+      "illustrative": "Presets are examples for generally healthy adults, not personalized nutrition advice."
+    },
+    "invalidMacroPercentages": "Enter valid percentages that add up to exactly 100%.",
+    "bmi": {
+      "title": "BMI calculator",
+      "description": "Calculate adult body mass index and its standard reference range.",
+      "optionalSex": "Sex (optional)",
+      "sexNotUsed": "Sex is not used in the standard BMI formula.",
+      "calculate": "Calculate BMI",
+      "result": "BMI estimate",
+      "scale": "Adult BMI scale",
+      "classification": "Classification",
+      "classifications": {
+        "underweight": "Underweight",
+        "healthy": "Healthy weight",
+        "overweight": "Overweight",
+        "obesityClassI": "Obesity Class I",
+        "obesityClassII": "Obesity Class II",
+        "obesityClassIII": "Obesity Class III"
+      },
+      "explanations": {
+        "underweight": "This BMI falls below the standard adult reference range. BMI alone cannot explain the cause or assess health.",
+        "healthy": "This BMI falls within the standard adult reference range. It does not confirm overall health.",
+        "overweight": "This BMI falls above the standard adult reference range. BMI is a screening measure, not a diagnosis.",
+        "obesityClassI": "This BMI is within adult obesity class I. BMI is a screening measure and does not diagnose a condition.",
+        "obesityClassII": "This BMI is within adult obesity class II. BMI is a screening measure and does not diagnose a condition.",
+        "obesityClassIII": "This BMI is within adult obesity class III. BMI is a screening measure and does not diagnose a condition."
+      },
+      "referenceWeight": "Adult reference weight range for this height: {{min}}–{{max}} {{unit}}.",
+      "weightPosition": {
+        "below": "Current weight is below the adult reference range.",
+        "within": "Current weight is {{percent}}% of the way through the adult reference range.",
+        "above": "Current weight is above the adult reference range."
+      },
+      "formula": "Formula: weight in kilograms ÷ height in metres squared. Classification uses the unrounded result.",
+      "youngAdultNote": "Some clinical references use age-specific charts for ages 18–19. This standard adult category may not apply to everyone in this age group."
+    },
+    "calories": {
+      "title": "Calories calculator",
+      "description": "Estimate resting and daily energy needs with an illustrative macro split.",
+      "calculate": "Calculate energy estimate",
+      "result": "Estimated daily energy",
+      "formula": {
+        "male": "Mifflin–St Jeor: (10 × kg) + (6.25 × cm) − (5 × age) + 5.",
+        "female": "Mifflin–St Jeor: (10 × kg) + (6.25 × cm) − (5 × age) − 161."
+      },
+      "bmrExplanation": "BMR estimates energy used at rest; it is not a daily calorie target.",
+      "tdeeExplanation": "TDEE estimates daily energy by multiplying BMR by an activity factor of {{multiplier}}. Actual needs vary."
+    },
+    "activity": {
+      "sedentary": {
+        "title": "Sedentary",
+        "description": "Little or no planned exercise."
+      },
+      "light": {
+        "title": "Lightly active",
+        "description": "Light exercise or activity about 1–3 days per week."
+      },
+      "moderate": {
+        "title": "Moderately active",
+        "description": "Moderate exercise or activity about 3–5 days per week."
+      },
+      "very": {
+        "title": "Very active",
+        "description": "Hard exercise or activity about 6–7 days per week."
+      },
+      "extra": {
+        "title": "Extra active",
+        "description": "Very demanding physical activity or training."
+      }
+    },
+    "help": {
+      "bmi": {
+        "title": "What BMI measures",
+        "body": "BMI is weight in kilograms divided by height in metres squared. Adult reference categories are underweight below 18.5, healthy weight 18.5–24.9, overweight 25.0–29.9, obesity class I 30.0–34.9, class II 35.0–39.9, and class III 40.0 or above."
+      },
+      "bmiLimitations": {
+        "title": "BMI limitations",
+        "body": "BMI does not directly measure body fat or diagnose illness. It may not reflect muscularity, age-related changes, or differences in health risk across populations. A result is one screening measure, not a judgment about a person."
+      },
+      "bmiReferences": {
+        "title": "BMI reference guidance",
+        "body": "The adult categories follow commonly used World Health Organization adult BMI classification. Children and teens use age- and sex-specific charts. Some clinical systems also use age-specific references for ages 18–19."
+      },
+      "bmr": {
+        "title": "What BMR means",
+        "body": "Basal metabolic rate estimates energy used at rest to support basic body functions. The Mifflin–St Jeor equations are estimates and are not a measurement of metabolism."
+      },
+      "tdee": {
+        "title": "What TDEE means",
+        "body": "Total daily energy expenditure estimates BMR multiplied by an activity factor. It is an approximation; daily movement, body composition, health and other factors can change actual needs."
+      },
+      "activity": {
+        "title": "Activity multipliers",
+        "body": "The activity factors are 1.2 sedentary, 1.375 lightly active, 1.55 moderately active, 1.725 very active and 1.9 extra active. Choose the closest description; the categories are broad estimates."
+      },
+      "calorieTargets": {
+        "title": "Calorie targets and limitations",
+        "body": "Targets apply an optional adjustment of at most 500 kcal to estimated TDEE. The app hides results below 1,500 kcal/day. This conservative display threshold is not a universal safe-intake limit. These estimates do not predict a specific amount or rate of weight change. Targets are suppressed for pregnancy or breastfeeding; other health circumstances may also make standard equations unsuitable."
+      },
+      "macros": {
+        "title": "Macronutrient estimates",
+        "body": "The illustrative presets allocate energy among carbohydrates, protein and fat. Calculations use 4 kcal/g for carbohydrates and protein and 9 kcal/g for fat. Presets are not personalized dietary recommendations."
+      },
+      "privacy": {
+        "title": "Privacy and sources",
+        "body": "Calculations run offline and this module sends no health information to external services. An optional profile is stored using operating-system secure storage. Calculation history uses local SQLite, which is not encrypted by this app; history saving is configurable and profile/history can be deleted separately. The BMI categories follow WHO adult guidance. BMR uses Mifflin et al., American Journal of Clinical Nutrition, 1990; 51(2):241–247, doi:10.1093/ajcn/51.2.241."
+      }
+    }
   }
 }

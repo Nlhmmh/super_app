@@ -1,16 +1,30 @@
 import MarqueeText from "@/components/MarqueeText";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
+import IconButton from "@/components/IconButton";
 import type { AudioTrack } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
 import { formatMillisecondsToTime } from "@/utils/utils";
-import { Ionicons } from "@expo/vector-icons";
-import { useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import TouchableOpacity from "@/components/PressedButton";
 import { ActivityIndicator } from "react-native";
 import { formatMusicTrackTitle } from "./musicLibraryUtils";
 import MusicTrackArtwork from "./MusicTrackArtwork";
+import AnimatedFavouriteIcon from "@/components/animations/AnimatedFavouriteIcon";
+import PlaybackIndicator from "@/components/animations/PlaybackIndicator";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import {
+  motion,
+  resolveMusicMotionPreferences,
+} from "@/theme/motion";
+import Animated, {
+  FadeInDown,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
 type MusicTrackCardProps = {
   track: AudioTrack;
@@ -20,31 +34,73 @@ type MusicTrackCardProps = {
   isLoading: boolean;
   isFavorite: boolean;
   favoritesLoaded: boolean;
-  onPress: () => void;
-  onToggleFavorite: () => void;
-  onMoreActions: () => void;
+  isVisible: boolean;
+  animateEntrance: boolean;
+  entranceDelay: number;
+  onPressTrack: (track: AudioTrack) => void;
+  onToggleFavoriteTrack: (uri: string) => void;
+  onMoreActions: (track: AudioTrack) => void;
 };
 
-const MusicTrackCard = ({
-  track,
-  layout,
-  isCurrent,
-  isPlaying,
-  isLoading,
-  isFavorite,
-  favoritesLoaded,
-  onPress,
-  onToggleFavorite,
-  onMoreActions,
-}: MusicTrackCardProps) => {
+function MusicTrackCard(props: MusicTrackCardProps) {
+  const {
+    track,
+    layout,
+    isCurrent,
+    isPlaying,
+    isLoading,
+    isFavorite,
+    favoritesLoaded,
+    isVisible,
+    animateEntrance,
+    entranceDelay,
+    onPressTrack,
+    onToggleFavoriteTrack,
+    onMoreActions,
+  } = props;
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const playRequestActiveRef = useRef(false);
   const [pressedLoading, setPressedLoading] = useState(false);
   const showLoading = isLoading || pressedLoading;
   const isHighlighted = isCurrent && (isPlaying || isLoading);
+  const highlightProgress = useSharedValue(isHighlighted ? 1 : 0);
+  const cardAnimatedStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      highlightProgress.value,
+      [0, 1],
+      [theme.secondaryContainer, theme.primaryContainer],
+    ),
+  }), [theme.primaryContainer, theme.secondaryContainer]);
+  const onPress = useCallback(
+    () => onPressTrack(track),
+    [onPressTrack, track],
+  );
+  const onToggleFavorite = useCallback(
+    () => onToggleFavoriteTrack(track.uri),
+    [onToggleFavoriteTrack, track.uri],
+  );
+  const onOpenActions = useCallback(
+    () => onMoreActions(track),
+    [onMoreActions, track],
+  );
   const displayTitle = formatMusicTrackTitle(track.title);
   const artistName = !track.artist ? t("music.unknown-artist") : track.artist;
+
+  useEffect(() => {
+    highlightProgress.value = motionSettings.activeTrackTransitions
+      ? withTiming(isHighlighted ? 1 : 0, {
+          duration: motion.music.trackHighlightDuration,
+        })
+      : isHighlighted
+        ? 1
+        : 0;
+  }, [highlightProgress, isHighlighted, motionSettings.activeTrackTransitions]);
 
   const handlePress = async () => {
     if (isCurrent && isPlaying) {
@@ -66,16 +122,22 @@ const MusicTrackCard = ({
   };
 
   return (
-    <ThemedView
+    <Animated.View
+      entering={
+        animateEntrance && motionSettings.entranceAnimations
+          ? FadeInDown.duration(motion.music.playlistTransitionDuration).delay(
+              entranceDelay,
+            )
+          : undefined
+      }
       style={[
+        cardAnimatedStyle,
         {
           width: layout === "grid" ? "48%" : "100%",
-          borderWidth: 0,
+          minWidth: 0,
+          borderWidth: isCurrent && !isHighlighted ? 1 : 0,
           borderRadius: 14,
-          borderColor: "transparent",
-          backgroundColor: isHighlighted
-            ? theme.primaryContainer
-            : "transparent",
+          borderColor: theme.outlineVariant,
           paddingHorizontal: layout === "grid" ? 6 : 4,
           paddingVertical: layout === "grid" ? 6 : 8,
           flexDirection: layout === "grid" ? "column" : "row",
@@ -86,6 +148,7 @@ const MusicTrackCard = ({
     >
       <TouchableOpacity
         accessibilityRole="button"
+        accessibilityLabel={`${displayTitle}, ${artistName}`}
         accessibilityState={{ selected: isCurrent, busy: showLoading }}
         onPressIn={() => {
           if (!isCurrent || !isPlaying) setPressedLoading(true);
@@ -96,54 +159,96 @@ const MusicTrackCard = ({
           });
         }}
         onPress={() => void handlePress()}
+        animatePress
+        hapticFeedback="light"
+        showShadow={false}
+        pressedBackgroundColor={theme.primaryContainer}
         activeOpacity={0.8}
         style={{
-          flex: 1,
+          flex: layout === "list" ? 1 : undefined,
+          width: layout === "grid" ? "100%" : undefined,
+          minHeight: 44,
           minWidth: 0,
           flexDirection: layout === "grid" ? "column" : "row",
           gap: 8,
           alignItems: "center",
         }}
       >
-        <MusicTrackArtwork
-          uri={track.uri}
-          artwork={track.artwork}
-          size={layout === "grid" ? "100%" : 64}
-          borderRadius={layout === "grid" ? 12 : 10}
-          recyclingKey={track.uri}
-          active={isCurrent && isPlaying}
-        />
-        <ThemedView
-          style={{ flex: 1, width: layout === "grid" ? "100%" : undefined }}
-        >
-          {isCurrent && isPlaying ? (
-            <MarqueeText
-              text={displayTitle}
-              resetKey={track.uri}
-              containerStyle={{ width: "100%" }}
-              style={{
-                fontSize: 14,
-                fontWeight: "700",
-                lineHeight: 24,
-                color: isHighlighted
-                  ? theme.onPrimaryContainer
-                  : theme.onBackground,
-              }}
+        {layout === "grid" ? (
+          <ThemedView style={{ width: "100%", aspectRatio: 1 }}>
+            <MusicTrackArtwork
+              uri={track.uri}
+              artwork={track.artwork}
+              size="100%"
+              borderRadius={12}
+              recyclingKey={track.uri}
+              active={isCurrent && isPlaying}
             />
-          ) : (
-            <ThemedText
-              type={TextType.M}
-              bold={isCurrent}
-              oneLineMode
-              style={{
-                color: isHighlighted
-                  ? theme.onPrimaryContainer
-                  : theme.onBackground,
-              }}
-            >
-              {displayTitle}
-            </ThemedText>
-          )}
+          </ThemedView>
+        ) : (
+          <MusicTrackArtwork
+            uri={track.uri}
+            artwork={track.artwork}
+            size={64}
+            borderRadius={10}
+            recyclingKey={track.uri}
+            active={isCurrent && isPlaying}
+          />
+        )}
+        <ThemedView
+          style={{
+            flex: layout === "list" ? 1 : undefined,
+            width: layout === "grid" ? "100%" : undefined,
+            minWidth: 0,
+          }}
+        >
+          <ThemedView
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              backgroundColor: "transparent",
+            }}
+          >
+            <ThemedView style={{ flex: 1, minWidth: 0, backgroundColor: "transparent" }}>
+              {isCurrent && isPlaying ? (
+                <MarqueeText
+                  text={displayTitle}
+                  resetKey={track.uri}
+                  containerStyle={{ width: "100%" }}
+                  style={{
+                    fontSize: 14,
+                    fontWeight: "700",
+                    lineHeight: 24,
+                    color: isHighlighted
+                      ? theme.onPrimaryContainer
+                      : theme.onBackground,
+                  }}
+                />
+              ) : (
+                <ThemedText
+                  type={TextType.M}
+                  bold={isCurrent}
+                  oneLineMode
+                  style={{
+                    color: isHighlighted
+                      ? theme.onPrimaryContainer
+                      : theme.onBackground,
+                  }}
+                >
+                  {displayTitle}
+                </ThemedText>
+              )}
+            </ThemedView>
+            {isCurrent && isPlaying && (
+              <PlaybackIndicator
+                playing={isPlaying}
+                visible={isVisible}
+                enabled={motionSettings.playbackIndicator}
+                color={theme.primary}
+              />
+            )}
+          </ThemedView>
           <ThemedText
             type={TextType.SM}
             oneLineMode
@@ -162,9 +267,9 @@ const MusicTrackCard = ({
       <ThemedView
         style={{
           flexDirection: "row",
-          alignSelf: layout === "grid" ? "flex-end" : undefined,
+          alignSelf: layout === "grid" ? "stretch" : undefined,
           alignItems: "center",
-          justifyContent: "center",
+          justifyContent: layout === "grid" ? "flex-end" : "center",
           gap: 0,
         }}
       >
@@ -182,42 +287,41 @@ const MusicTrackCard = ({
           }}
           disabled={!favoritesLoaded}
           onPress={() => void onToggleFavorite()}
+          animatePress
+          hapticFeedback="light"
+          showShadow={false}
+          pressedBackgroundColor={theme.primaryContainer}
           hitSlop={8}
           style={{
             width: 44,
             height: 44,
-            alignItems: "flex-end",
+            borderRadius: 22,
+            alignItems: "center",
             justifyContent: "center",
-            paddingRight: 4,
           }}
         >
-          <Ionicons
-            name={isFavorite ? "heart" : "heart-outline"}
+          <AnimatedFavouriteIcon
+            favourite={isFavorite}
             size={22}
             color={isFavorite ? theme.error : theme.onBackground}
           />
         </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole="button"
+        <IconButton
+          onIcon="ellipsis-vertical"
+          offIcon="ellipsis-vertical"
+          size={20}
           accessibilityLabel={t("music.track-actions")}
-          onPress={onMoreActions}
-          style={{
-            width: 44,
-            height: 44,
-            alignItems: "flex-start",
-            justifyContent: "center",
-            paddingLeft: 4,
-          }}
-        >
-          <Ionicons
-            name="ellipsis-vertical"
-            size={20}
-            color={theme.onBackground}
-          />
-        </TouchableOpacity>
+          onPress={onOpenActions}
+          animatePress
+          hapticFeedback="light"
+          showShadow={false}
+          pressedBackgroundColor={theme.primaryContainer}
+          color={theme.onBackground}
+          touchTargetSize={44}
+        />
       </ThemedView>
-    </ThemedView>
+    </Animated.View>
   );
-};
+}
 
-export default MusicTrackCard;
+export default memo(MusicTrackCard);

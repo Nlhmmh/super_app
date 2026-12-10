@@ -1,4 +1,6 @@
 import CustomModal from "@/components/CustomModal";
+import CommonButton from "@/components/CommonButton";
+import CustomButton from "@/components/CustomButton";
 import IconButton from "@/components/IconButton";
 import MarqueeText from "@/components/MarqueeText";
 import { TextType, ThemedText } from "@/components/ThemedText";
@@ -6,6 +8,11 @@ import { ThemedView } from "@/components/ThemedView";
 import MusicVisualizerPanel from "@/components/music/MusicVisualizerPanel";
 import MusicTrackArtwork from "@/components/music/MusicTrackArtwork";
 import MusicTrackDetailsSheet from "@/components/music/MusicTrackDetailsSheet";
+import {
+  getMusicPlayerHeightAfterGesture,
+  getMusicProgressRatio,
+  shouldExpandMusicPlayerAfterGesture,
+} from "@/components/music/musicMotionUtils";
 import {
   VISUALIZER_QUALITY_MODES,
   type VisualizerQualityMode,
@@ -20,8 +27,11 @@ import {
   useAudioPosition,
   type AudioTrack,
 } from "@/contexts/AudioPlayerContext";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { useTheme } from "@/theme/ThemeContext";
+import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
 import { useCommonStyles } from "@/utils/useCommonStyles";
+import { triggerHapticFeedback } from "@/utils/haptics";
 import { formatMillisecondsToClockTime } from "@/utils/utils";
 import Slider from "@react-native-community/slider";
 import { Ionicons } from "@expo/vector-icons";
@@ -30,6 +40,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   BackHandler,
   FlatList,
@@ -42,8 +53,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TouchableOpacity from "@/components/PressedButton";
 import Animated, {
   Easing,
+  FadeInDown,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 
@@ -73,12 +87,19 @@ type MusicPlayerOverlayProps = {
 };
 
 const MINI_PLAYER_HEIGHT = 80;
-const EXPANSION_THRESHOLD = 48;
 const VISUALIZER_SCROLL_LIMIT = 240;
 const QUEUE_ROW_HEIGHT = 64;
 const DISPLAY_MODE_KEY = "music.player.displayMode";
 const VISUALIZER_STYLE_KEY = "music.player.visualizerStyle";
 const VISUALIZER_QUALITY_KEY = "music.visualizer.quality";
+const ARTWORK_PRESENTATION_KEY = "music.player.artworkPresentation";
+
+type ArtworkPresentationStyle =
+  | "static"
+  | "breathing"
+  | "vinyl"
+  | "floating"
+  | "ripple";
 
 const isVisualizerQualityMode = (
   value: string | null,
@@ -87,26 +108,89 @@ const isVisualizerQualityMode = (
 
 const MusicProgressBar = memo(function MusicProgressBar({
   duration,
+  trackId,
   onSeek,
 }: {
   duration: number;
+  trackId: string;
   onSeek: (position: number) => void;
 }) {
   const position = useAudioPosition();
   const { theme } = useTheme();
+  const { t } = useTranslation();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const sliderMotion = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
+  const [seeking, setSeeking] = useState(false);
+  const [previewPosition, setPreviewPosition] = useState(position);
+  const thumbScale = useSharedValue(1);
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: thumbScale.value }],
+  }));
+
+  useEffect(() => {
+    setSeeking(false);
+    setPreviewPosition(0);
+    thumbScale.value = 1;
+  }, [thumbScale, trackId]);
 
   return (
     <ThemedView style={{ width: "100%", gap: 2 }}>
-      <Slider
-        minimumValue={0}
-        maximumValue={duration || 1}
-        value={Math.min(position, duration || position)}
-        disabled={!duration}
-        onSlidingComplete={onSeek}
-        minimumTrackTintColor={theme.primary}
-        maximumTrackTintColor={theme.outline}
-        thumbTintColor={theme.primary}
-      />
+      <ThemedView style={{ width: "100%", position: "relative" }}>
+        {seeking && (
+          <Animated.View
+            style={[
+              {
+                position: "absolute",
+                top: -20,
+                alignSelf: "center",
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+                borderRadius: 10,
+                backgroundColor: theme.primaryContainer,
+              },
+              thumbStyle,
+            ]}
+          >
+            <ThemedText
+              type={TextType.XSM}
+              style={{ color: theme.onPrimaryContainer }}
+            >
+              {formatMillisecondsToClockTime(previewPosition)}
+            </ThemedText>
+          </Animated.View>
+        )}
+        <Slider
+          minimumValue={0}
+          maximumValue={duration || 1}
+          value={Math.min(
+            seeking ? previewPosition : position,
+            duration || position,
+          )}
+          disabled={!duration}
+          onSlidingStart={() => {
+            setPreviewPosition(position);
+            setSeeking(true);
+            thumbScale.value = withTiming(1.3, {
+              duration: motion.music.sliderTooltipDuration,
+            });
+          }}
+          onValueChange={setPreviewPosition}
+          onSlidingComplete={(value) => {
+            onSeek(value);
+            setSeeking(false);
+            thumbScale.value = sliderMotion.enabled
+              ? withTiming(1, { duration: motion.music.sliderTooltipDuration })
+              : 1;
+          }}
+          minimumTrackTintColor={theme.primary}
+          maximumTrackTintColor={theme.outline}
+          thumbTintColor={theme.primary}
+          accessibilityLabel={t("music.playback-progress")}
+        />
+      </ThemedView>
       <ThemedView
         style={{
           width: "100%",
@@ -118,7 +202,7 @@ const MusicProgressBar = memo(function MusicProgressBar({
           type={TextType.SM}
           style={{ color: theme.onSecondaryContainer }}
         >
-          {formatMillisecondsToClockTime(position)}
+          {formatMillisecondsToClockTime(seeking ? previewPosition : position)}
         </ThemedText>
         <ThemedText
           type={TextType.SM}
@@ -128,6 +212,71 @@ const MusicProgressBar = memo(function MusicProgressBar({
         </ThemedText>
       </ThemedView>
     </ThemedView>
+  );
+});
+
+const MusicMiniProgress = memo(function MusicMiniProgress({
+  duration,
+  playing,
+  color,
+  trackId,
+}: {
+  duration: number;
+  playing: boolean;
+  color: string;
+  trackId: string;
+}) {
+  const position = useAudioPosition();
+  const previousTrackId = useRef(trackId);
+  const progress = useSharedValue(0);
+  const motionStyle = useAnimatedStyle(() => ({
+    width: `${progress.value * 100}%`,
+  }));
+
+  useEffect(() => {
+    const target = getMusicProgressRatio(position, duration);
+    const trackChanged = previousTrackId.current !== trackId;
+    previousTrackId.current = trackId;
+    progress.value = trackChanged
+      ? 0
+      : !playing
+        ? target
+        : withTiming(target, {
+            duration: 450,
+            easing: Easing.linear,
+          });
+  }, [duration, playing, position, progress, trackId]);
+
+  if (duration <= 0) return null;
+
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={[
+        {
+          position: "absolute",
+          left: 8,
+          right: 8,
+          bottom: 0,
+          height: 2,
+          borderRadius: 1,
+          overflow: "hidden",
+          backgroundColor: "transparent",
+        },
+      ]}
+    >
+      <Animated.View
+        style={[
+          {
+            height: "100%",
+            borderRadius: 1,
+            backgroundColor: color,
+          },
+          motionStyle,
+        ]}
+      />
+    </View>
   );
 });
 
@@ -159,7 +308,20 @@ const MusicPlayerOverlay = ({
   const insets = useSafeAreaInsets();
   const commonStyles = useCommonStyles();
   const { t } = useTranslation();
+  const {
+    hapticsEnabled,
+    hapticsReady,
+    motionPreferences,
+    reducedMotion,
+  } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const [expanded, setExpanded] = useState(false);
+  const [appActive, setAppActive] = useState(
+    AppState.currentState === "active",
+  );
   const [queueOpen, setQueueOpen] = useState(false);
   const queueListRef = useRef<FlatList<AudioTrack>>(null);
   const [playlistPickerOpen, setPlaylistPickerOpen] = useState(false);
@@ -174,6 +336,10 @@ const MusicPlayerOverlay = ({
   const [trackDetailsOpen, setTrackDetailsOpen] = useState(false);
   const [playerSettingsOpen, setPlayerSettingsOpen] = useState(false);
   const [displayMode, setDisplayMode] = useState<"artwork" | "visualizer">("artwork");
+  const [displaySegmentWidth, setDisplaySegmentWidth] = useState(0);
+  const [artworkPresentation, setArtworkPresentation] =
+    useState<ArtworkPresentationStyle>("vinyl");
+  const [artworkPreferenceError, setArtworkPreferenceError] = useState(false);
   const [visualizerStyle, setVisualizerStyle] = useState<
     "spectrum" | "symmetric" | "circular" | "minimal"
   >("circular");
@@ -192,10 +358,10 @@ const MusicPlayerOverlay = ({
   );
   const scrollOffsetRef = useRef(0);
   const visualizerInViewportRef = useRef(true);
+  const gestureStartHeight = useRef(MINI_PLAYER_HEIGHT);
+  const isDraggingPlayer = useRef(false);
   const sheetHeight = useSharedValue(MINI_PLAYER_HEIGHT);
-  const miniOpacity = useSharedValue(1);
-  const expandedOpacity = useSharedValue(0);
-  const backdropOpacity = useSharedValue(0);
+  const displayModeProgress = useSharedValue(0);
   const maxExpandedHeight = Math.max(
     MINI_PLAYER_HEIGHT,
     Math.min(containerHeight * 0.9, 760),
@@ -208,14 +374,42 @@ const MusicPlayerOverlay = ({
     height: sheetHeight.value,
   }));
   const miniStyle = useAnimatedStyle(() => ({
-    opacity: miniOpacity.value,
+    opacity: interpolate(sheetHeight.value, [
+      MINI_PLAYER_HEIGHT,
+      expandedHeight,
+    ], [1, 0]),
   }));
   const expandedStyle = useAnimatedStyle(() => ({
-    opacity: expandedOpacity.value,
+    opacity: interpolate(sheetHeight.value, [
+      MINI_PLAYER_HEIGHT,
+      expandedHeight,
+    ], [0, 1]),
   }));
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
+    opacity: interpolate(sheetHeight.value, [
+      MINI_PLAYER_HEIGHT,
+      expandedHeight,
+    ], [0, 0.3]),
   }));
+  const displayModeIndicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: displayModeProgress.value * displaySegmentWidth }],
+  }));
+
+  useEffect(() => {
+    displayModeProgress.value = motionSettings.enabled
+      ? withTiming(displayMode === "artwork" ? 0 : 1, {
+          duration: motionSettings.transitionDuration,
+          easing: Easing.out(Easing.quad),
+        })
+      : displayMode === "artwork"
+        ? 0
+        : 1;
+  }, [
+    displayMode,
+    displayModeProgress,
+    motionSettings.enabled,
+    motionSettings.transitionDuration,
+  ]);
 
   useEffect(() => {
     if (!queueOpen || currentQueueIndex < 0) return;
@@ -238,35 +432,46 @@ const MusicPlayerOverlay = ({
   }, [currentQueueIndex, queueOpen]);
 
   useEffect(() => {
-    const config = { duration: 320, easing: Easing.out(Easing.cubic) };
-    sheetHeight.value = withTiming(
-      expanded ? expandedHeight : MINI_PLAYER_HEIGHT,
-      config,
-    );
-    miniOpacity.value = withTiming(expanded ? 0 : 1, {
-      duration: expanded ? 180 : 240,
-      easing: Easing.out(Easing.quad),
-    });
-    expandedOpacity.value = withTiming(expanded ? 1 : 0, {
-      duration: expanded ? 240 : 160,
-      easing: Easing.out(Easing.quad),
-    });
-    backdropOpacity.value = withTiming(expanded ? 0.48 : 0, {
-      duration: 280,
-      easing: Easing.out(Easing.quad),
-    });
+    if (isDraggingPlayer.current) return;
+    const targetHeight = expanded ? expandedHeight : MINI_PLAYER_HEIGHT;
+    if (!motionSettings.enabled) {
+      sheetHeight.value = targetHeight;
+      return;
+    }
+    sheetHeight.value = withSpring(targetHeight, motion.music.playerSpring);
   }, [
-    backdropOpacity,
     expanded,
     expandedHeight,
-    expandedOpacity,
-    miniOpacity,
+    motionSettings.enabled,
     sheetHeight,
   ]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      setAppActive(state === "active");
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const requestArtworkPresentation = (style: ArtworkPresentationStyle) => {
+    setArtworkPresentation(style);
+    setArtworkPreferenceError(false);
+    void AsyncStorage.setItem(ARTWORK_PRESENTATION_KEY, style).catch(
+      (error: unknown) => {
+        console.error("Could not save artwork presentation preference:", error);
+        setArtworkPreferenceError(true);
+      },
+    );
+    triggerHapticFeedback("selection", hapticsReady && hapticsEnabled);
+  };
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
+        onPanResponderGrant: () => {
+          isDraggingPlayer.current = true;
+          gestureStartHeight.current = sheetHeight.value;
+        },
         onMoveShouldSetPanResponderCapture: (_event, gestureState) => {
           const vertical =
             Math.abs(gestureState.dy) > 8 &&
@@ -285,20 +490,62 @@ const MusicPlayerOverlay = ({
             ? gestureState.dy > 8 && scrollOffsetRef.current <= 1
             : gestureState.dy < -8;
         },
+        onPanResponderMove: (_event, gestureState) => {
+          sheetHeight.value = getMusicPlayerHeightAfterGesture(
+            gestureStartHeight.current,
+            gestureState.dy,
+            MINI_PLAYER_HEIGHT,
+            expandedHeight,
+          );
+        },
         onPanResponderRelease: (_event, gestureState) => {
-          if (!expanded && gestureState.dy < -EXPANSION_THRESHOLD) {
+          isDraggingPlayer.current = false;
+          const releaseHeight = getMusicPlayerHeightAfterGesture(
+            gestureStartHeight.current,
+            gestureState.dy,
+            MINI_PLAYER_HEIGHT,
+            expandedHeight,
+          );
+          const draggedDistance = releaseHeight - MINI_PLAYER_HEIGHT;
+          const shouldExpand = shouldExpandMusicPlayerAfterGesture(
+            draggedDistance,
+            expandedHeight - MINI_PLAYER_HEIGHT,
+            gestureState.vy,
+          );
+          if (expanded && scrollOffsetRef.current > 1) {
             setExpanded(true);
+            return;
           }
-          if (
-            expanded &&
-            gestureState.dy > EXPANSION_THRESHOLD &&
-            scrollOffsetRef.current <= 1
-          ) {
-            setExpanded(false);
+          if (shouldExpand !== expanded) {
+            triggerHapticFeedback("light", hapticsReady && hapticsEnabled);
+          } else {
+            sheetHeight.value = motionSettings.enabled
+              ? withSpring(
+                  expanded ? expandedHeight : MINI_PLAYER_HEIGHT,
+                  motion.music.playerSpring,
+                )
+              : expanded
+                ? expandedHeight
+                : MINI_PLAYER_HEIGHT;
           }
+          setExpanded(shouldExpand);
+        },
+        onPanResponderTerminate: () => {
+          isDraggingPlayer.current = false;
+          sheetHeight.value = withSpring(
+            expanded ? expandedHeight : MINI_PLAYER_HEIGHT,
+            motion.music.playerSpring,
+          );
         },
       }),
-    [expanded],
+    [
+      expanded,
+      expandedHeight,
+      hapticsEnabled,
+      hapticsReady,
+      motionSettings.enabled,
+      sheetHeight,
+    ],
   );
 
   useEffect(() => {
@@ -307,8 +554,9 @@ const MusicPlayerOverlay = ({
       AsyncStorage.getItem(DISPLAY_MODE_KEY),
       AsyncStorage.getItem(VISUALIZER_STYLE_KEY),
       AsyncStorage.getItem(VISUALIZER_QUALITY_KEY),
+      AsyncStorage.getItem(ARTWORK_PRESENTATION_KEY),
     ])
-      .then(([savedDisplayMode, savedVisualizerStyle, savedVisualizerQuality]) => {
+      .then(([savedDisplayMode, savedVisualizerStyle, savedVisualizerQuality, savedArtworkPresentation]) => {
         if (!active) return;
         if (savedDisplayMode === "artwork" || savedDisplayMode === "visualizer") {
           setDisplayMode(savedDisplayMode);
@@ -333,6 +581,15 @@ const MusicPlayerOverlay = ({
           visualizerQualityWasChangedRef.current = true;
           setVisualizerQuality("highQuality");
         }
+        if (
+          savedArtworkPresentation === "static" ||
+          savedArtworkPresentation === "breathing" ||
+          savedArtworkPresentation === "vinyl" ||
+          savedArtworkPresentation === "floating" ||
+          savedArtworkPresentation === "ripple"
+        ) {
+          setArtworkPresentation(savedArtworkPresentation);
+        }
       })
       .catch((error: unknown) => {
         console.error("Could not load music player appearance:", error);
@@ -345,6 +602,25 @@ const MusicPlayerOverlay = ({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!visualizerQualityLoaded || artworkPresentation === "static") return;
+    let active = true;
+    void AsyncStorage.setItem(
+      ARTWORK_PRESENTATION_KEY,
+      artworkPresentation,
+    )
+      .then(() => {
+        if (active) setArtworkPreferenceError(false);
+      })
+      .catch((error: unknown) => {
+        console.error("Could not save artwork presentation preference:", error);
+        if (active) setArtworkPreferenceError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [artworkPresentation, visualizerQualityLoaded]);
 
   useEffect(() => {
     if (
@@ -439,6 +715,7 @@ const MusicPlayerOverlay = ({
     setAddingToPlaylistId(playlist.id);
     try {
       await addTracksToPlaylist(playlist.id, [track]);
+      triggerHapticFeedback("success", hapticsReady && hapticsEnabled);
       setPlaylistPickerOpen(false);
       Alert.alert(
         t("music.playlist-add-success-title"),
@@ -482,7 +759,15 @@ const MusicPlayerOverlay = ({
           backdropStyle,
         ]}
       >
-        <Pressable style={{ flex: 1 }} onPress={() => setExpanded(false)} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("music.collapse-player")}
+          style={{ flex: 1 }}
+          onPress={() => {
+            triggerHapticFeedback("light", hapticsReady && hapticsEnabled);
+            setExpanded(false);
+          }}
+        />
       </Animated.View>
 
       <Animated.View
@@ -528,6 +813,7 @@ const MusicPlayerOverlay = ({
               padding: 8,
               borderRadius: 18,
               backgroundColor: theme.secondaryContainer,
+              overflow: "hidden",
             }}
           >
             <MusicTrackArtwork
@@ -536,25 +822,41 @@ const MusicPlayerOverlay = ({
               size={48}
               borderRadius={10}
               active={!expanded && isPlaying}
+              motionActive={false}
+              presentationStyle={artworkPresentation}
             />
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("music.expand-player")}
               onPress={() => setExpanded(true)}
-              style={{ flex: 1, minWidth: 0, justifyContent: "center" }}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 44,
+                justifyContent: "center",
+              }}
             >
-              <TitleText
-                title={track.title ?? ""}
-                trackId={track.uri}
-                active={!expanded && isPlaying}
-                color={theme.onSecondaryContainer}
-                fontSize={14}
-              />
-              <ThemedText
-                type={TextType.SM}
-                oneLineMode
-                style={{ color: theme.onSecondaryContainer }}
+              <Animated.View
+                key={track.uri}
+                entering={FadeInDown.duration(
+                  motionSettings.transitionDuration,
+                )}
               >
-                {artist}
-              </ThemedText>
+                <TitleText
+                  title={track.title ?? ""}
+                  trackId={track.uri}
+                  active={!expanded && isPlaying}
+                  color={theme.onSecondaryContainer}
+                  fontSize={14}
+                />
+                <ThemedText
+                  type={TextType.SM}
+                  oneLineMode
+                  style={{ color: theme.onSecondaryContainer }}
+                >
+                  {artist}
+                </ThemedText>
+              </Animated.View>
             </TouchableOpacity>
             <IconButton
               isOn={isPlaying}
@@ -564,6 +866,8 @@ const MusicPlayerOverlay = ({
               size={32}
               color={theme.onSecondaryContainer}
               onPress={onPlayPause}
+              animatePress
+              hapticFeedback="light"
               accessibilityRole="button"
               accessibilityLabel={
                 isPlaying ? t("music.pause") : t("music.play")
@@ -575,9 +879,19 @@ const MusicPlayerOverlay = ({
               size={24}
               color={theme.onSecondaryContainer}
               onPress={onNext}
+              animatePress
+              hapticFeedback="light"
               accessibilityRole="button"
               accessibilityLabel={t("music.next")}
             />
+            {!expanded && track.kind !== "radio" && !track.station && (
+              <MusicMiniProgress
+                duration={duration}
+                playing={isPlaying}
+                color={theme.primary}
+                trackId={track.uri}
+              />
+            )}
           </ThemedView>
         </Animated.View>
 
@@ -619,16 +933,6 @@ const MusicPlayerOverlay = ({
                   borderRadius: 2,
                   backgroundColor: theme.outline,
                 }}
-              />
-              <IconButton
-                onIcon="chevron-down"
-                offIcon="chevron-down"
-                size={26}
-                color={theme.onSecondaryContainer}
-                onPress={() => setExpanded(false)}
-                accessibilityRole="button"
-                accessibilityLabel={t("music.collapse-player")}
-                style={{ position: "absolute", right: 0, width: 36 }}
               />
             </View>
             <ScrollView
@@ -679,20 +983,48 @@ const MusicPlayerOverlay = ({
 
               <ThemedView style={{ width: "100%", alignItems: "center", gap: 8 }}>
                 <ThemedView
+                  onLayout={(event) =>
+                    setDisplaySegmentWidth(
+                      Math.max(0, (event.nativeEvent.layout.width - 6) / 2),
+                    )
+                  }
                   style={{
                     flexDirection: "row",
                     padding: 3,
                     borderRadius: 18,
                     backgroundColor: theme.surface,
                     width: 220,
+                    position: "relative",
                   }}
                 >
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      {
+                        position: "absolute",
+                        top: 3,
+                        bottom: 3,
+                        left: 3,
+                        borderRadius: 15,
+                        backgroundColor: theme.primaryContainer,
+                        width: displaySegmentWidth,
+                      },
+                      displayModeIndicatorStyle,
+                    ]}
+                  />
                   {(["artwork", "visualizer"] as const).map((mode) => (
                     <Pressable
                       key={mode}
                       accessibilityRole="radio"
+                      accessibilityLabel={t(
+                        mode === "artwork" ? "music.artwork" : "music.visualizer",
+                      )}
                       accessibilityState={{ checked: displayMode === mode }}
                       onPress={() => {
+                        triggerHapticFeedback(
+                          "selection",
+                          hapticsReady && hapticsEnabled,
+                        );
                         setDisplayMode(mode);
                         void AsyncStorage.setItem(DISPLAY_MODE_KEY, mode).catch(
                           (error: unknown) =>
@@ -701,14 +1033,12 @@ const MusicPlayerOverlay = ({
                       }}
                       style={{
                         flex: 1,
-                        minHeight: 36,
+                        minHeight: 44,
                         alignItems: "center",
                         justifyContent: "center",
                         borderRadius: 15,
-                        backgroundColor:
-                          displayMode === mode
-                            ? theme.primaryContainer
-                            : "transparent",
+                        backgroundColor: "transparent",
+                        zIndex: 1,
                       }}
                     >
                       <ThemedText
@@ -733,6 +1063,13 @@ const MusicPlayerOverlay = ({
                     size={visualizerDisplaySize}
                     borderRadius={20}
                     active={isPlaying}
+                    motionActive={
+                      expanded &&
+                      appActive &&
+                      isPlaying &&
+                      displayMode === "artwork"
+                    }
+                    presentationStyle={artworkPresentation}
                   />
                 ) : (
                   <MusicVisualizerPanel
@@ -749,7 +1086,11 @@ const MusicPlayerOverlay = ({
               </ThemedView>
 
               {expanded ? (
-                <MusicProgressBar duration={duration} onSeek={onSeek} />
+                <MusicProgressBar
+                  duration={duration}
+                  trackId={track.uri}
+                  onSeek={onSeek}
+                />
               ) : null}
 
               <ThemedView
@@ -769,6 +1110,8 @@ const MusicPlayerOverlay = ({
                     shuffleEnabled ? theme.primary : theme.onSecondaryContainer
                   }
                   onPress={() => void onShuffleChange(!shuffleEnabled)}
+                  animatePress
+                  hapticFeedback="selection"
                   accessibilityRole="button"
                   accessibilityLabel={
                     shuffleEnabled
@@ -782,6 +1125,8 @@ const MusicPlayerOverlay = ({
                   size={28}
                   color={theme.onSecondaryContainer}
                   onPress={onPrevious}
+                  animatePress
+                  hapticFeedback="light"
                   accessibilityRole="button"
                   accessibilityLabel={t("music.previous")}
                 />
@@ -793,6 +1138,8 @@ const MusicPlayerOverlay = ({
                   color={theme.primary}
                   loading={isLoading}
                   onPress={onPlayPause}
+                  animatePress
+                  hapticFeedback="light"
                   accessibilityRole="button"
                   accessibilityLabel={
                     isPlaying ? t("music.pause") : t("music.play")
@@ -804,6 +1151,8 @@ const MusicPlayerOverlay = ({
                   size={28}
                   color={theme.onSecondaryContainer}
                   onPress={onNext}
+                  animatePress
+                  hapticFeedback="light"
                   accessibilityRole="button"
                   accessibilityLabel={t("music.next")}
                 />
@@ -819,6 +1168,8 @@ const MusicPlayerOverlay = ({
                         : theme.onSecondaryContainer
                     }
                     onPress={() => onRepeatModeChange(nextRepeatMode)}
+                    animatePress
+                    hapticFeedback="selection"
                     accessibilityRole="button"
                     accessibilityLabel={repeatLabel}
                   />
@@ -889,16 +1240,24 @@ const MusicPlayerOverlay = ({
                   color={theme.onSurface}
                   accessibilityLabel={t("music.track-details")}
                   onPress={() => setTrackDetailsOpen(true)}
+                  animatePress
+                  hapticFeedback="light"
                   style={{ width: 44 }}
                 />
 
-                <TouchableOpacity
-                  accessibilityRole="button"
+                <CommonButton
+                  iconName="add-circle-outline"
+                  iconSize={20}
+                  text={t("music.add-to-playlist")}
+                  textType={TextType.SM}
+                  variant="primary"
                   accessibilityLabel={t("music.add-to-playlist")}
                   onPress={() => {
                     setPlaylistActionFailed(false);
                     setPlaylistPickerOpen(true);
                   }}
+                  animatePress
+                  hapticFeedback="light"
                   style={{
                     minHeight: 44,
                     flexDirection: "row",
@@ -906,19 +1265,10 @@ const MusicPlayerOverlay = ({
                     justifyContent: "center",
                     gap: 8,
                     paddingHorizontal: 16,
-                    borderRadius: 22,
-                    backgroundColor: theme.primaryContainer,
                   }}
-                >
-                  <Ionicons
-                    name="add-circle-outline"
-                    size={20}
-                    color={theme.onPrimaryContainer}
-                  />
-                  <ThemedText subBold style={{ color: theme.onPrimaryContainer }}>
-                    {t("music.add-to-playlist")}
-                  </ThemedText>
-                </TouchableOpacity>
+                  iconColor={theme.onPrimaryContainer}
+                  bold
+                />
 
                 <IconButton
                   touchTargetSize={44}
@@ -928,35 +1278,34 @@ const MusicPlayerOverlay = ({
                   color={theme.onSurface}
                   accessibilityLabel={t("music.player-settings")}
                   onPress={() => setPlayerSettingsOpen(true)}
+                  animatePress
+                  hapticFeedback="light"
                   style={{ width: 44 }}
                 />
               </ThemedView>
 
               {queue.length > 1 && (
-                <TouchableOpacity
+                <CommonButton
+                  iconName="list-outline"
+                  iconSize={20}
+                  text={t("music.playback-queue")}
+                  textType={TextType.SM}
+                  variant="primary"
+                  accessibilityLabel={t("music.playback-queue")}
                   onPress={() => setQueueOpen(true)}
+                  animatePress
+                  hapticFeedback="light"
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 8,
                     paddingHorizontal: 16,
-                    paddingVertical: 8,
-                    borderRadius: 20,
-                    backgroundColor: theme.primaryContainer,
+                    minHeight: 44,
                   }}
-                >
-                  <Ionicons
-                    name="list-outline"
-                    size={20}
-                    color={theme.onPrimaryContainer}
-                  />
-                  <ThemedText
-                    subBold
-                    style={{ color: theme.onPrimaryContainer }}
-                  >
-                    {t("music.playback-queue")}
-                  </ThemedText>
-                </TouchableOpacity>
+                  iconColor={theme.onPrimaryContainer}
+                  textColor={theme.onPrimaryContainer}
+                  bold
+                />
               )}
             </ScrollView>
           </ThemedView>
@@ -977,14 +1326,74 @@ const MusicPlayerOverlay = ({
         flexStart
         body={
           <ThemedView style={{ gap: 16 }}>
+            <ThemedText type={TextType.SM} bold>
+              {t("music.artwork-presentation")}
+            </ThemedText>
+            <ThemedView
+              style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+            >
+              {(
+                [
+                  "static",
+                  "breathing",
+                  "vinyl",
+                  "floating",
+                  "ripple",
+                ] as const
+              ).map((styleMode) => (
+                <Pressable
+                  key={styleMode}
+                  accessibilityRole="radio"
+                  accessibilityLabel={t(`music.artwork-style-${styleMode}`)}
+                  accessibilityState={{
+                    checked: artworkPresentation === styleMode,
+                  }}
+                  onPress={() => requestArtworkPresentation(styleMode)}
+                  style={{
+                    minHeight: 44,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 16,
+                    paddingHorizontal: 12,
+                    backgroundColor:
+                      artworkPresentation === styleMode
+                        ? theme.primaryContainer
+                        : theme.surface,
+                  }}
+                >
+                  <ThemedText
+                    type={TextType.XSM}
+                    bold={artworkPresentation === styleMode}
+                    style={{
+                      color:
+                        artworkPresentation === styleMode
+                          ? theme.onPrimaryContainer
+                          : theme.onSurface,
+                    }}
+                  >
+                    {t(`music.artwork-style-${styleMode}`)}
+                  </ThemedText>
+                </Pressable>
+              ))}
+            </ThemedView>
+            {artworkPreferenceError && (
+              <ThemedText type={TextType.ERROR}>
+                {t("music.artwork-preference-error")}
+              </ThemedText>
+            )}
             <ThemedText type={TextType.SM} bold>{t("music.visualizer-style")}</ThemedText>
             <ThemedView style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {(["spectrum", "symmetric", "circular", "minimal"] as const).map((styleMode) => (
                 <TouchableOpacity
                   key={styleMode}
                   accessibilityRole="radio"
+                  accessibilityLabel={t(`music.visualizer-style-${styleMode}`)}
                   accessibilityState={{ checked: visualizerStyle === styleMode }}
                   onPress={() => {
+                    triggerHapticFeedback(
+                      "selection",
+                      hapticsReady && hapticsEnabled,
+                    );
                     setVisualizerStyle(styleMode);
                     void AsyncStorage.setItem(VISUALIZER_STYLE_KEY, styleMode).catch(
                       (error: unknown) =>
@@ -1025,10 +1434,19 @@ const MusicPlayerOverlay = ({
                 <Pressable
                   key={qualityMode}
                   accessibilityRole="radio"
+                  accessibilityLabel={t(
+                    qualityMode === "batterySaver"
+                      ? "music.visualizer-quality-battery"
+                      : "music.visualizer-quality-high",
+                  )}
                   accessibilityState={{
                     checked: visualizerQuality === qualityMode,
                   }}
                   onPress={() => {
+                    triggerHapticFeedback(
+                      "selection",
+                      hapticsReady && hapticsEnabled,
+                    );
                     visualizerQualityWasChangedRef.current = true;
                     setVisualizerQuality(qualityMode);
                     setVisualizerQualityPreferenceError(false);
@@ -1082,15 +1500,16 @@ const MusicPlayerOverlay = ({
         body={
           <ThemedView style={{ width: "100%" }}>
             {queue.length > 1 && (
-              <TouchableOpacity
-                accessibilityRole="button"
+              <CustomButton
+                title={t("music.clear-upcoming")}
+                variant="destructive"
+                size="small"
+                textType={TextType.SM}
+                accessibilityLabel={t("music.clear-upcoming")}
                 onPress={() => void onClearUpcomingQueue()}
-                style={{ alignSelf: "flex-end", minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}
-              >
-                <ThemedText type={TextType.SM} bold style={{ color: theme.error }}>
-                  {t("music.clear-upcoming")}
-                </ThemedText>
-              </TouchableOpacity>
+                hapticFeedback="medium"
+                style={{ alignSelf: "flex-end", minHeight: 44 }}
+              />
             )}
           <FlatList
             ref={queueListRef}
@@ -1123,11 +1542,20 @@ const MusicPlayerOverlay = ({
                   }}
                 >
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.title || item.uri}, ${item.artist ?? ""}`}
+                    accessibilityState={{ selected: isCurrent }}
                     onPress={() => {
                       setQueueOpen(false);
                       onSelectQueueTrack(item);
                     }}
-                    style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}
+                    style={{
+                      flex: 1,
+                      minHeight: 44,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
                   >
                     <MusicTrackArtwork uri={item.uri} artwork={item.artwork} size={44} borderRadius={8} active={isCurrent} />
                     <ThemedView style={{ flex: 1, minWidth: 0 }}>
@@ -1143,36 +1571,39 @@ const MusicPlayerOverlay = ({
                   </TouchableOpacity>
                   {!isCurrent && (
                     <ThemedView style={{ flexDirection: "row", alignItems: "center" }}>
-                      <TouchableOpacity
-                        accessibilityRole="button"
+                      <IconButton
+                        onIcon="chevron-up"
+                        offIcon="chevron-up"
+                        size={22}
+                        color={index === 0 ? theme.outline : theme.onBackground}
                         accessibilityLabel={t("music.move-up")}
                         disabled={index === 0}
                         onPress={() => void onMoveQueueTrack(item.uri, index - 1)}
-                        style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-                      >
-                        <Ionicons name="chevron-up" size={22} color={index === 0 ? theme.outline : theme.onBackground} />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        accessibilityRole="button"
+                        touchTargetSize={44}
+                      />
+                      <IconButton
+                        onIcon="chevron-down"
+                        offIcon="chevron-down"
+                        size={22}
+                        color={
+                          index >= queue.length - 1
+                            ? theme.outline
+                            : theme.onBackground
+                        }
                         accessibilityLabel={t("music.move-down")}
                         disabled={index >= queue.length - 1}
                         onPress={() => void onMoveQueueTrack(item.uri, index + 1)}
-                        style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-                      >
-                        <Ionicons
-                          name="chevron-down"
-                          size={22}
-                          color={index >= queue.length - 1 ? theme.outline : theme.onBackground}
-                        />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        accessibilityRole="button"
+                        touchTargetSize={44}
+                      />
+                      <IconButton
+                        onIcon="close-circle-outline"
+                        offIcon="close-circle-outline"
+                        size={22}
+                        color={theme.error}
                         accessibilityLabel={t("music.remove-from-queue")}
                         onPress={() => void onRemoveFromQueue(item.uri)}
-                        style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-                      >
-                        <Ionicons name="close-circle-outline" size={22} color={theme.error} />
-                      </TouchableOpacity>
+                        touchTargetSize={44}
+                      />
                     </ThemedView>
                   )}
                 </ThemedView>
@@ -1203,15 +1634,14 @@ const MusicPlayerOverlay = ({
               style={{ paddingVertical: 24 }}
             />
           ) : playlistLoadFailed ? (
-            <TouchableOpacity
-              accessibilityRole="button"
+            <CustomButton
+              title={t("music.retry")}
+              variant="secondary"
+              size="small"
+              textType={TextType.SM}
               onPress={() => setPlaylistLoadAttempt((attempt) => attempt + 1)}
-              style={{ alignSelf: "flex-end", padding: 12 }}
-            >
-              <ThemedText type={TextType.SM} bold>
-                {t("music.retry")}
-              </ThemedText>
-            </TouchableOpacity>
+              style={{ alignSelf: "flex-end", minHeight: 44 }}
+            />
           ) : playlists.length === 0 ? (
             <ThemedText style={{ paddingVertical: 16 }}>
               {t("music.no-playlists-to-add")}
@@ -1224,12 +1654,18 @@ const MusicPlayerOverlay = ({
               renderItem={({ item }) => (
                 <TouchableOpacity
                   accessibilityRole="button"
+                  accessibilityLabel={item.name}
                   disabled={addingToPlaylistId !== null}
+                  accessibilityState={{
+                    disabled: addingToPlaylistId !== null,
+                    busy: addingToPlaylistId === item.id,
+                  }}
                   onPress={() => void addCurrentTrackToPlaylist(item)}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 12,
+                    minHeight: 44,
                     paddingVertical: 12,
                   }}
                 >

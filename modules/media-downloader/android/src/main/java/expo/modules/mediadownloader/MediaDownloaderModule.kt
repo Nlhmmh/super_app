@@ -15,6 +15,7 @@ class MediaDownloaderModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("MediaDownloader")
+    Events("downloadProgress")
 
     AsyncFunction("getEngineInfo") {
       engine.getEngineInfo()
@@ -24,8 +25,17 @@ class MediaDownloaderModule : Module() {
       engine.analyze(url)
     }
 
-    AsyncFunction("download") { url: String, formatId: String? ->
-      engine.download(url, formatId)
+    AsyncFunction("download") { url: String, formatId: String?, downloadId: String ->
+      engine.download(url, formatId) { downloadedBytes, expectedBytes ->
+        sendEvent(
+          "downloadProgress",
+          mapOf(
+            "downloadId" to downloadId,
+            "downloadedBytes" to downloadedBytes,
+            "expectedBytes" to expectedBytes
+          )
+        )
+      }
     }
 
     AsyncFunction("publishToDownloads") { sourceUri: String, filename: String, mimeType: String ->

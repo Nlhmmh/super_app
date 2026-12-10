@@ -1,7 +1,7 @@
 import PressedButton from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
 import { getCalendarPalette } from "@/theme/calendarTheme";
 import { useTheme } from "@/theme/ThemeContext";
-import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import {
   Modal,
@@ -81,17 +81,17 @@ export default function CalendarSettingsModal({
                 {t("calendar.settings-caption")}
               </Text>
             </View>
-            <PressedButton
-              accessibilityRole="button"
+            <IconButton
+              onIcon="close"
+              offIcon="close"
               accessibilityLabel={t("calendar.settings-close")}
               onPress={onClose}
-              style={[
-                styles.closeButton,
-                { backgroundColor: palette.surfaceRaised },
-              ]}
-            >
-              <Ionicons name="close" size={22} color={palette.text} />
-            </PressedButton>
+              variant="subtle"
+              size={22}
+              touchTargetSize={44}
+              color={palette.text}
+              style={styles.closeButton}
+            />
           </View>
           <ScrollView contentContainerStyle={styles.options}>
             <Text style={[styles.label, { color: palette.text }]}>
@@ -103,8 +103,13 @@ export default function CalendarSettingsModal({
                 return (
                   <PressedButton
                     key={day}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
+                    accessibilityRole="radio"
+                    accessibilityLabel={t(
+                      day === 1
+                        ? "calendar.first-monday"
+                        : "calendar.first-sunday",
+                    )}
+                    accessibilityState={{ selected, checked: selected }}
                     onPress={() => onFirstDayChange(day)}
                     style={[
                       styles.weekChoice,

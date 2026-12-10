@@ -1,18 +1,32 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomButton from "@/components/CustomButton";
+import IconButton from "@/components/IconButton";
 import MusicPageNav from "@/components/music/MusicPageNav";
-import PressedButton from "@/components/PressedButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useAudioPlayer } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
+import {
+  getStaggerDelay,
+  motion,
+  resolveMusicMotionPreferences,
+} from "@/theme/motion";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { usePathname } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList } from "react-native";
+import Animated, {
+  FadeInDown,
+  FadeInUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import { useTranslation } from "react-i18next";
 import {
   getDailyListening,
@@ -79,6 +93,11 @@ const monthLabels = [
 export default function MusicWrappedScreen() {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const player = useAudioPlayer();
   const pathname = usePathname();
   const [year, setYear] = useState(new Date().getFullYear());
@@ -199,7 +218,15 @@ export default function MusicWrappedScreen() {
       <BackBtnWithTitle title={t("music.music-wrapped")} />
       <ThemedView style={{ flex: 1, padding: 12 }}>
         <MusicPageNav />
-        <ThemedView
+        <Animated.View
+          key={`summary-${year}`}
+          entering={
+            motionSettings.entranceAnimations
+              ? FadeInDown.duration(
+                  motion.music.statisticRevealDuration,
+                )
+              : undefined
+          }
           style={{
             flexDirection: "row",
             justifyContent: "space-between",
@@ -226,7 +253,7 @@ export default function MusicWrappedScreen() {
               setYear((value) => Math.min(new Date().getFullYear(), value + 1))
             }
           />
-        </ThemedView>
+        </Animated.View>
         {Boolean(error || player.historyError) && (
           <ThemedText type={TextType.ERROR} style={{ marginBottom: 8 }}>
             {error || t("music.history-save-error")}
@@ -325,8 +352,15 @@ export default function MusicWrappedScreen() {
                   }}
                 >
                   {months.map((seconds, index) => (
-                    <ThemedView
-                      key={index}
+                    <Animated.View
+                      key={`${year}-${index}`}
+                      entering={
+                        motionSettings.entranceAnimations
+                          ? FadeInUp.duration(
+                              motion.music.statisticRevealDuration,
+                            )
+                          : undefined
+                      }
                       style={{
                         flex: 1,
                         alignItems: "center",
@@ -335,7 +369,14 @@ export default function MusicWrappedScreen() {
                         gap: 4,
                       }}
                     >
-                      <ThemedView
+                      <Animated.View
+                        entering={
+                          motionSettings.entranceAnimations
+                            ? FadeInUp.duration(
+                                motion.music.statisticRevealDuration,
+                              )
+                            : undefined
+                        }
                         style={{
                           width: "74%",
                           minHeight: seconds > 0 ? 5 : 2,
@@ -348,7 +389,7 @@ export default function MusicWrappedScreen() {
                       <ThemedText type={TextType.XSM}>
                         {monthLabels[index]}
                       </ThemedText>
-                    </ThemedView>
+                    </Animated.View>
                   ))}
                 </ThemedView>
                 <ThemedText bold style={{ marginTop: 16 }}>
@@ -384,7 +425,14 @@ export default function MusicWrappedScreen() {
               </>
             }
             renderItem={({ item, index }) => (
-              <ThemedView
+              <Animated.View
+                entering={
+                  index < 8 && motionSettings.entranceAnimations
+                    ? FadeInDown.duration(
+                        motion.music.playlistTransitionDuration,
+                      ).delay(getStaggerDelay(index))
+                    : undefined
+                }
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -426,7 +474,7 @@ export default function MusicWrappedScreen() {
                   </ThemedText>
                 </ThemedView>
                 <ThemedText>{item.playCount}</ThemedText>
-              </ThemedView>
+              </Animated.View>
             )}
             ListEmptyComponent={
               <ThemedView style={{ alignItems: "center", padding: 30 }}>
@@ -458,15 +506,19 @@ function YearButton({
 }) {
   const { theme } = useTheme();
   return (
-    <PressedButton
-      accessibilityRole="button"
+    <IconButton
+      onIcon={icon}
+      offIcon={icon}
+      size={25}
+      color={theme.onSecondaryContainer}
       accessibilityLabel={label}
       disabled={disabled}
+      animatePress
+      hapticFeedback="selection"
       onPress={onPress}
-      style={{ padding: 6, opacity: disabled ? 0.4 : 1 }}
-    >
-      <Ionicons name={icon} size={25} color={theme.onSecondaryContainer} />
-    </PressedButton>
+      touchTargetSize={44}
+      showShadow={false}
+    />
   );
 }
 
@@ -480,8 +532,26 @@ function WrappedMetric({
   icon: keyof typeof Ionicons.glyphMap;
 }) {
   const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
+  const previousValue = useRef(value);
+  const opacity = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  useEffect(() => {
+    if (previousValue.current === value) return;
+    previousValue.current = value;
+    opacity.value = motionSettings.enabled
+      ? withSequence(
+          withTiming(0.35, { duration: 100 }),
+          withTiming(1, { duration: motion.music.statisticRevealDuration }),
+        )
+      : 1;
+  }, [motionSettings.enabled, opacity, value]);
   return (
-    <ThemedView
+    <Animated.View
       style={{
         flexGrow: 1,
         minWidth: "46%",
@@ -492,8 +562,10 @@ function WrappedMetric({
     >
       <Ionicons name={icon} size={19} color={theme.primary} />
       <ThemedText type={TextType.XSM}>{label}</ThemedText>
-      <ThemedText bold>{value}</ThemedText>
-    </ThemedView>
+      <Animated.View style={animatedStyle}>
+        <ThemedText bold>{value}</ThemedText>
+      </Animated.View>
+    </Animated.View>
   );
 }
 

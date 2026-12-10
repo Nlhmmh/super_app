@@ -23,7 +23,7 @@ export function createDefaultCurrencyPreferences(): CurrencyPreferences {
   return {
     version: 1,
     baseCode: "USD",
-    targetCodes: ["MMK", "NZD", "EUR"],
+    targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
     favoriteCodes: ["USD", "MMK", "NZD"],
     recentCodes: [],
     favoritePairs: [],
@@ -32,6 +32,40 @@ export function createDefaultCurrencyPreferences(): CurrencyPreferences {
     rateMode: "reference",
     showMultiCurrency: true,
   };
+}
+
+export function migrateLegacyDefaultCurrencyPreferences(
+  preferences: CurrencyPreferences,
+): CurrencyPreferences {
+  const isLegacyDefault =
+    preferences.baseCode === "USD" &&
+    preferences.targetCodes.length === 3 &&
+    preferences.targetCodes[0] === "MMK" &&
+    preferences.targetCodes[1] === "NZD" &&
+    preferences.targetCodes[2] === "EUR";
+  const isPreviousDefault =
+    preferences.baseCode === "MMK" &&
+    preferences.targetCodes.length === 4 &&
+    preferences.targetCodes[0] === "USD" &&
+    preferences.targetCodes[1] === "JPY" &&
+    preferences.targetCodes[2] === "NZD" &&
+    preferences.targetCodes[3] === "SGD";
+  const isPreviousThbDefault =
+    preferences.baseCode === "MMK" &&
+    preferences.targetCodes.length === 5 &&
+    preferences.targetCodes[0] === "USD" &&
+    preferences.targetCodes[1] === "JPY" &&
+    preferences.targetCodes[2] === "NZD" &&
+    preferences.targetCodes[3] === "SGD" &&
+    preferences.targetCodes[4] === "THB";
+
+  return isLegacyDefault || isPreviousDefault || isPreviousThbDefault
+    ? {
+        ...preferences,
+        baseCode: "USD",
+        targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
+      }
+    : preferences;
 }
 
 export function isSupportedCurrencyCode(value: unknown): value is string {

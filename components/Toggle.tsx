@@ -83,12 +83,13 @@ const Toggle = ({
       borderRadius: 20,
       padding: containerPadding,
       width: 120,
-      height: 40,
+      minHeight: 44,
       // overflow: "hidden",
       ...commonStyles.shadow,
     } as ViewStyle,
     optionWrapper: {
       flex: 1,
+      minHeight: 44,
       alignItems: "center",
       justifyContent: "center",
       zIndex: 10,
@@ -129,6 +130,10 @@ const Toggle = ({
     <Animated.View
       style={styles.container as StyleProp<ViewStyle>}
       onLayout={onLayout}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={options
+        .map((option) => t(`general.${option.label}`) || option.label)
+        .join(", ")}
     >
       {componentWidth > 0 && pillWidth > 0 && (
         <Animated.View style={[styles.activePill, animatedPillStyle]} />
@@ -136,6 +141,12 @@ const Toggle = ({
 
       <Pressable
         style={styles.optionWrapper}
+        accessibilityRole="radio"
+        accessibilityLabel={t(`general.${options[0].label}`) || options[0].label}
+        accessibilityState={{ checked: sel.value === options[0].value }}
+        showShadow={false}
+        animatePress
+        hapticFeedback="selection"
         onPress={() => handlePress(options[0])}
       >
         <AnimatedText style={[styles.baseText, { color: leftColor }]}>
@@ -145,6 +156,12 @@ const Toggle = ({
 
       <Pressable
         style={styles.optionWrapper}
+        accessibilityRole="radio"
+        accessibilityLabel={t(`general.${options[1].label}`) || options[1].label}
+        accessibilityState={{ checked: sel.value === options[1].value }}
+        showShadow={false}
+        animatePress
+        hapticFeedback="selection"
         onPress={() => handlePress(options[1])}
       >
         <AnimatedText style={[styles.baseText, { color: rightColor }]}>

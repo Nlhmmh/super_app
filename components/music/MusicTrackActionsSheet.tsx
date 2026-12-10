@@ -1,4 +1,6 @@
 import CustomModal from "@/components/CustomModal";
+import CommonButton from "@/components/CommonButton";
+import CustomButton from "@/components/CustomButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import type { AudioTrack } from "@/contexts";
@@ -123,32 +125,34 @@ export default function MusicTrackActionsSheet({
         centered
         flexStart
         body={
-          <ThemedView style={{ gap: 4 }}>
+          <ThemedView style={{ gap: 2 }}>
             {actions.map((action) => (
-              <TouchableOpacity
+              <CommonButton
                 key={action.key}
-                accessibilityRole="button"
+                iconName={action.icon}
+                iconSize={21}
+                text={action.label}
+                textType={TextType.M}
+                variant="subtle"
+                accessibilityLabel={action.label}
+                pressedBackgroundColor={theme.surfaceVariant}
+                showShadow={false}
                 onPress={() => {
                   if (action.key !== "add-to-playlist") onClose();
                   action.onPress();
                 }}
                 style={{
-                  minHeight: 48,
+                  minHeight: 56,
                   flexDirection: "row",
                   alignItems: "center",
+                  justifyContent: "flex-start",
                   gap: 12,
-                  paddingHorizontal: 12,
+                  paddingHorizontal: 16,
+                  borderRadius: 14,
                 }}
-              >
-                <Ionicons
-                  name={action.icon}
-                  size={21}
-                  color={theme.primary}
-                />
-                <ThemedText style={{ color: theme.onBackground, flex: 1 }}>
-                  {action.label}
-                </ThemedText>
-              </TouchableOpacity>
+                iconColor={theme.primary}
+                textColor={theme.onBackground}
+              />
             ))}
           </ThemedView>
         }
@@ -173,13 +177,19 @@ export default function MusicTrackActionsSheet({
               style={{ paddingVertical: 24 }}
             />
           ) : loadError ? (
-            <TouchableOpacity
-              accessibilityRole="button"
+            <CustomButton
+              title={t("music.retry")}
+              variant="secondary"
+              size="small"
+              textType={TextType.LINK}
+              showShadow={false}
+              pressedBackgroundColor={theme.primaryContainer}
               onPress={() => setLoadAttempt((attempt) => attempt + 1)}
-              style={{ minHeight: 44, alignSelf: "flex-end", justifyContent: "center" }}
-            >
-              <ThemedText type={TextType.LINK}>{t("music.retry")}</ThemedText>
-            </TouchableOpacity>
+              style={{
+                minHeight: 44,
+                alignSelf: "flex-end",
+              }}
+            />
           ) : playlists.length === 0 ? (
             <ThemedText style={{ paddingVertical: 16 }}>
               {t("music.no-playlists-to-add")}
@@ -192,7 +202,14 @@ export default function MusicTrackActionsSheet({
               renderItem={({ item }) => (
                 <TouchableOpacity
                   accessibilityRole="button"
+                  accessibilityLabel={item.name}
                   disabled={addingToPlaylist}
+                  accessibilityState={{
+                    disabled: addingToPlaylist,
+                    busy: addingToPlaylist,
+                  }}
+                  showShadow={false}
+                  pressedBackgroundColor={theme.primaryContainer}
                   onPress={() => void addTrackToPlaylist(item)}
                   style={{
                     minHeight: 48,
@@ -200,6 +217,10 @@ export default function MusicTrackActionsSheet({
                     alignItems: "center",
                     gap: 12,
                     paddingVertical: 8,
+                    paddingHorizontal: 12,
+                    marginBottom: 6,
+                    borderRadius: 12,
+                    backgroundColor: theme.secondaryContainer,
                   }}
                 >
                   <Ionicons

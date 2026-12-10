@@ -3,6 +3,8 @@ import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomScrollView from "@/components/CustomScrollView";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
+import CustomButton from "@/components/CustomButton";
+import CommonButton from "@/components/CommonButton";
 import { useTheme } from "@/theme/ThemeContext";
 import {
   getIpAddressAsync,
@@ -18,7 +20,6 @@ import {
   Alert,
   AppState,
   Share,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -521,7 +522,7 @@ export default function NetworkMonitorScreen() {
                 icon="search-outline"
                 label={t("utilities.network.lookup")}
                 onPress={() => void loadPublicIp()}
-                disabled={publicIpLoading}
+                loading={publicIpLoading}
               />
             </ThemedView>
             {publicIpLoading && <ActivityIndicator color={theme.primary} />}
@@ -563,6 +564,7 @@ export default function NetworkMonitorScreen() {
                 }
                 onPress={monitoring ? stopMonitoring : startMonitoring}
                 disabled={historyLoading}
+                selected={monitoring}
               />
             </ThemedView>
             {historyLoading ? (
@@ -657,19 +659,13 @@ export default function NetworkMonitorScreen() {
             <ThemedText type={TextType.L} bold>
               {t("utilities.network.history")}
             </ThemedText>
-            <TouchableOpacity
-              accessibilityRole="button"
+            <CustomButton
+              title={t("utilities.network.clear-history")}
+              onPress={() => void confirmClearHistory()}
+              variant="destructive"
+              size="small"
               disabled={history.length === 0 && !historyLoadFailed}
-              onPress={confirmClearHistory}
-              style={{
-                padding: 8,
-                opacity: history.length === 0 && !historyLoadFailed ? 0.5 : 1,
-              }}
-            >
-              <ThemedText type={TextType.SM}>
-                {t("utilities.network.clear-history")}
-              </ThemedText>
-            </TouchableOpacity>
+            />
           </ThemedView>
           {historyLoading ? (
             <ActivityIndicator color={theme.primary} />
@@ -749,40 +745,28 @@ function ActionButton({
   label,
   onPress,
   disabled = false,
+  loading = false,
+  selected = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  loading?: boolean;
+  selected?: boolean;
 }) {
-  const { theme } = useTheme();
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
+    <CommonButton
+      iconName={icon}
+      text={label}
       onPress={onPress}
-      style={{
-        minHeight: 40,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        paddingHorizontal: 12,
-        borderRadius: 14,
-        backgroundColor: theme.primaryContainer,
-        opacity: disabled ? 0.6 : 1,
-      }}
-    >
-      <Ionicons name={icon} size={18} color={theme.onPrimaryContainer} />
-      <ThemedText
-        type={TextType.SM}
-        bold
-        style={{ color: theme.onPrimaryContainer }}
-      >
-        {label}
-      </ThemedText>
-    </TouchableOpacity>
+      disabled={disabled}
+      loading={loading}
+      selected={selected}
+      variant="primary"
+      size="small"
+      style={{ minHeight: 44, flexDirection: "row", gap: 6 }}
+    />
   );
 }
 

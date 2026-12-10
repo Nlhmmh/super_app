@@ -1,6 +1,6 @@
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import TouchableOpacity from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
 import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { useState, type ComponentProps } from "react";
@@ -68,27 +68,25 @@ export default function SensorHelp({
 
   return (
     <>
-      <TouchableOpacity
-        accessibilityRole="button"
+      <IconButton
+        onIcon="help-circle-outline"
+        offIcon="help-circle-outline"
         accessibilityLabel={t("sensor.help.open")}
         accessibilityHint={t("sensor.help.open-hint")}
-        hitSlop={8}
         onPress={() => setVisible(true)}
+        variant="subtle"
+        size={24}
+        touchTargetSize={44}
+        color={theme.onPrimaryContainer}
         style={{
-          width: 42,
-          height: 42,
+          width: 44,
+          height: 44,
           alignItems: "center",
           justifyContent: "center",
           borderRadius: 21,
           backgroundColor: theme.primaryContainer,
         }}
-      >
-        <Ionicons
-          name="help-circle-outline"
-          size={24}
-          color={theme.onPrimaryContainer}
-        />
-      </TouchableOpacity>
+      />
 
       <Modal
         visible={visible}
@@ -153,25 +151,24 @@ export default function SensorHelp({
                   {t("sensor.help.title", { tool: title })}
                 </ThemedText>
               </ThemedView>
-              <TouchableOpacity
-                accessibilityRole="button"
+              <IconButton
+                onIcon="close"
+                offIcon="close"
                 accessibilityLabel={t("sensor.help.close")}
                 onPress={close}
+                variant="subtle"
+                size={24}
+                touchTargetSize={44}
+                color={theme.onSurfaceVariant}
                 style={{
-                  width: 42,
-                  height: 42,
+                  width: 44,
+                  height: 44,
                   alignItems: "center",
                   justifyContent: "center",
                   borderRadius: 21,
                   backgroundColor: theme.surfaceVariant,
                 }}
-              >
-                <Ionicons
-                  name="close"
-                  size={24}
-                  color={theme.onSurfaceVariant}
-                />
-              </TouchableOpacity>
+              />
             </ThemedView>
 
             <ScrollView

@@ -1,5 +1,7 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CommonButton from "@/components/CommonButton";
+import HeaderActionButton from "@/components/HeaderActionButton";
+import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
@@ -30,7 +32,6 @@ export function ScreenShell({
   settings?: boolean;
   showHelp?: boolean;
 }) {
-  const { theme } = useTheme();
   const { t } = useTranslation();
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
@@ -39,38 +40,20 @@ export function ScreenShell({
         rightElement={
           <View style={{ flexDirection: "row", gap: 8 }}>
             {settings && (
-              <PressedButton
-                accessibilityRole="button"
+              <HeaderActionButton
+                icon="settings-outline"
                 accessibilityLabel={t("everydayTools.settingsButtonLabel")}
                 onPress={() => router.push("/everyday-tools/settings")}
-                style={[
-                  commonStyles.headerButton,
-                  { backgroundColor: theme.primaryContainer },
-                ]}
-              >
-                <Ionicons
-                  name="settings-outline"
-                  size={20}
-                  color={theme.onPrimaryContainer}
-                />
-              </PressedButton>
+                variant="primary"
+              />
             )}
             {showHelp && (
-              <PressedButton
-                accessibilityRole="button"
+              <HeaderActionButton
+                icon="help"
                 accessibilityLabel={t("everydayTools.helpButtonLabel")}
                 onPress={() => router.push(helpRoute)}
-                style={[
-                  commonStyles.headerButton,
-                  { backgroundColor: theme.primaryContainer },
-                ]}
-              >
-                <Ionicons
-                  name="help"
-                  size={20}
-                  color={theme.onPrimaryContainer}
-                />
-              </PressedButton>
+                variant="primary"
+              />
             )}
           </View>
         }
@@ -180,21 +163,14 @@ export function RemovableChip({
       <ThemedText type={TextType.SM} style={{ flexShrink: 1 }}>
         {label}
       </ThemedText>
-      <PressedButton
+      <IconButton
+        onIcon="close"
+        offIcon="close"
         accessibilityRole="button"
         accessibilityLabel={`${t("everydayTools.remove")} ${label}`}
         onPress={onRemove}
-        style={{
-          width: 32,
-          height: 32,
-          alignItems: "center",
-          justifyContent: "center",
-          borderRadius: 16,
-          backgroundColor: theme.surfaceVariant,
-        }}
-      >
-        <Ionicons name="close" size={16} color={theme.textTint} />
-      </PressedButton>
+        size={16}
+      />
     </ThemedView>
   );
 }
@@ -259,6 +235,7 @@ export function ChoiceButton({
       <Label>{label}</Label>
       <PressedButton
         accessibilityRole="button"
+        accessibilityLabel={`${label}: ${value}`}
         onPress={onPress}
         style={[
           commonStyles.choice,
@@ -285,6 +262,7 @@ export function ActionButton({
   disabled,
   accessibilityLabel,
   compact = false,
+  selected = false,
   style,
 }: {
   label: string;
@@ -294,23 +272,9 @@ export function ActionButton({
   disabled?: boolean;
   accessibilityLabel?: string;
   compact?: boolean;
+  selected?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { theme } = useTheme();
-  const backgroundColor =
-    variant === "primary"
-      ? theme.primaryContainer
-      : variant === "danger"
-        ? theme.errorContainer
-        : variant === "quiet"
-          ? "transparent"
-          : theme.surfaceVariant;
-  const color =
-    variant === "primary"
-      ? theme.onPrimaryContainer
-      : variant === "danger"
-        ? theme.onErrorContainer
-        : theme.text;
   return (
     <CommonButton
       iconName={icon}
@@ -319,27 +283,19 @@ export function ActionButton({
       textType={compact ? TextType.SM : TextType.M}
       bold
       variant={
-        variant === "primary" || variant === "danger" ? "primary" : "secondary"
+        variant === "danger"
+          ? "destructive"
+          : variant === "quiet"
+            ? "subtle"
+            : variant
       }
+      size={compact ? "small" : "medium"}
+      selected={selected}
       accessibilityLabel={accessibilityLabel ?? label}
       disabled={disabled}
       onPress={onPress}
-      textColor={color}
-      iconColor={color}
       style={[
-        commonStyles.action,
-        {
-          backgroundColor,
-          borderColor: theme.outlineVariant,
-          borderWidth: variant === "quiet" ? 0 : StyleSheet.hairlineWidth,
-          paddingVertical: compact ? 4 : 8,
-          paddingHorizontal: compact ? 9 : 12,
-          minHeight: compact ? 34 : 42,
-          borderRadius: compact ? 11 : 13,
-          opacity: disabled ? 0.5 : 1,
-          flexDirection: "row",
-          alignSelf: "flex-start",
-        },
+        { flexDirection: "row", alignSelf: "flex-start" },
         style,
       ]}
     />

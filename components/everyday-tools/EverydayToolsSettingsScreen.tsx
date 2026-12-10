@@ -187,6 +187,7 @@ export default function EverydayToolsSettingsScreen() {
                     ? "primary"
                     : "secondary"
                 }
+                selected={clockPreferences.clockMode === "digital"}
                 onPress={() =>
                   void updateClockPreferences((current) => ({
                     ...current,
@@ -204,6 +205,7 @@ export default function EverydayToolsSettingsScreen() {
                     ? "primary"
                     : "secondary"
                 }
+                selected={clockPreferences.clockMode === "analog"}
                 onPress={() =>
                   void updateClockPreferences((current) => ({
                     ...current,
@@ -219,6 +221,7 @@ export default function EverydayToolsSettingsScreen() {
                 compact
                 style={{ flex: 1 }}
                 variant={clockPreferences.hour12 ? "primary" : "secondary"}
+                selected={clockPreferences.hour12}
                 onPress={() =>
                   void updateClockPreferences((current) => ({
                     ...current,
@@ -231,6 +234,7 @@ export default function EverydayToolsSettingsScreen() {
                 compact
                 style={{ flex: 1 }}
                 variant={!clockPreferences.hour12 ? "primary" : "secondary"}
+                selected={!clockPreferences.hour12}
                 onPress={() =>
                   void updateClockPreferences((current) => ({
                     ...current,
@@ -448,6 +452,7 @@ export default function EverydayToolsSettingsScreen() {
                       ? "primary"
                       : "secondary"
                   }
+                  selected={mode === currencyPreferences?.rateMode}
                   style={{ alignSelf: "stretch", width: "100%" }}
                   onPress={() => {
                     void updateCurrencyPreferences((current) => ({

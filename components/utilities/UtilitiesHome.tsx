@@ -34,6 +34,7 @@ export default function UtilitiesHome() {
           </ThemedText>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("utilities.phone-info.title")}
             onPress={() => router.push("/utilities/phone-info")}
             style={{
               minHeight: 112,
@@ -81,6 +82,7 @@ export default function UtilitiesHome() {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("utilities.network.title")}
             onPress={() => router.push("/utilities/network")}
             style={{
               minHeight: 112,
@@ -128,6 +130,7 @@ export default function UtilitiesHome() {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("utilities.speed-test.title")}
             onPress={() => router.push("/utilities/speed-test")}
             style={{
               minHeight: 112,
@@ -175,6 +178,7 @@ export default function UtilitiesHome() {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("utilities.battery.title")}
             onPress={() => router.push("/utilities/battery")}
             style={{
               minHeight: 112,
@@ -222,6 +226,7 @@ export default function UtilitiesHome() {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("utilities.diagnostics.title")}
             onPress={() => router.push("/utilities/diagnostics")}
             style={{
               minHeight: 112,
@@ -269,6 +274,7 @@ export default function UtilitiesHome() {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("utilities.flashlight.title")}
             onPress={() => router.push("/utilities/flashlight")}
             style={{
               minHeight: 112,
@@ -316,6 +322,7 @@ export default function UtilitiesHome() {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("utilities.screen-light.title")}
             onPress={() => router.push("/utilities/screen-light")}
             style={{
               minHeight: 112,

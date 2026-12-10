@@ -30,6 +30,7 @@ import {
 } from "@/utils/everyday-tools/currencyMath";
 import { useTheme } from "@/theme/ThemeContext";
 import * as Clipboard from "expo-clipboard";
+import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, ScrollView, Share, Switch, View } from "react-native";
 import Svg, { Circle, Line, Polyline } from "react-native-svg";
@@ -131,25 +132,49 @@ export default function CurrencyConverterScreen() {
     });
   };
   const baseCode = preferences?.baseCode ?? "USD";
-  const targetCode = preferences?.targetCodes[0] ?? "MMK";
+  const targetCode =
+    preferences?.targetCodes[0] ?? (baseCode === "MMK" ? "USD" : "MMK");
   const mode = preferences?.rateMode ?? "reference";
   const rates = cache?.dataset.rates ?? {};
-  const rate = preferences
-    ? getRate(baseCode, targetCode, mode, rates, preferences)
-    : null;
-  const reverseRate = preferences
-    ? getRate(targetCode, baseCode, mode, rates, preferences)
-    : null;
+  const hasSelectedTarget = !!preferences?.targetCodes.includes(targetCode);
+  const rate =
+    preferences && hasSelectedTarget
+      ? getRate(baseCode, targetCode, mode, rates, preferences)
+      : null;
   const parsedAmount = parsePositiveAmount(amount);
   const converted =
     rate && parsedAmount ? convertAmount(parsedAmount, rate) : null;
-  const localizedAmount = converted
-    ? formatDecimalCurrency(converted, targetCode, locale)
-    : "—";
+  const targetCodes = preferences
+    ? preferences.showMultiCurrency
+      ? preferences.targetCodes
+      : preferences.targetCodes.slice(0, 1)
+    : [];
+  const targetResults = preferences
+    ? targetCodes.map((code) => {
+        const targetRate = getRate(baseCode, code, mode, rates, preferences);
+        return {
+          code,
+          rate: targetRate,
+          result:
+            targetRate && parsedAmount
+              ? convertAmount(parsedAmount, targetRate)
+              : null,
+        };
+      })
+    : [];
+  const allResultsText = targetResults
+    .flatMap(({ code, result }) =>
+      result
+        ? [
+            `${amount} ${baseCode} = ${formatDecimalCurrency(result, code, locale)}`,
+          ]
+        : [],
+    )
+    .join("\n");
   const usedReference = mode === "reference";
   const cacheStale = !cache || exchangeRateService.isStale(cache);
   const historyPoints = useMemo(() => {
-    if (!cache) return [];
+    if (!cache || !hasSelectedTarget) return [];
     const minTime = Date.now() - chartDays * 86_400_000;
     return cache.history
       .filter((snapshot) => snapshot.updatedAt >= minTime)
@@ -161,7 +186,7 @@ export default function CurrencyConverterScreen() {
       })
       .filter((point): point is { at: number; value: number } => !!point)
       .sort((a, b) => a.at - b.at);
-  }, [baseCode, chartDays, cache, targetCode]);
+  }, [baseCode, chartDays, cache, hasSelectedTarget, targetCode]);
 
   function updatePreferences(
     updater: (current: CurrencyPreferences) => CurrencyPreferences,
@@ -177,24 +202,41 @@ export default function CurrencyConverterScreen() {
   }
 
   function setCurrency(which: "from" | "to", code: string) {
-    updatePreferences((current) => ({
-      ...current,
-      baseCode: which === "from" ? code : current.baseCode,
-      targetCodes:
-        which === "to"
-          ? code === current.baseCode
+    updatePreferences((current) => {
+      const targetCodes =
+        which === "from"
+          ? current.targetCodes.includes(code)
+            ? [
+                current.baseCode,
+                ...current.targetCodes.filter(
+                  (item) => item !== code && item !== current.baseCode,
+                ),
+              ]
+            : current.targetCodes.filter((item) => item !== code)
+          : code === current.baseCode
             ? current.targetCodes
             : [
                 code,
                 ...current.targetCodes.filter(
                   (item) => item !== code && item !== current.baseCode,
                 ),
-              ].slice(0, 8)
-          : current.targetCodes,
-      recentCodes: [
-        code,
-        ...current.recentCodes.filter((item) => item !== code),
-      ].slice(0, 12),
+              ].slice(0, 8);
+      return {
+        ...current,
+        baseCode: which === "from" ? code : current.baseCode,
+        targetCodes,
+        recentCodes: [
+          code,
+          ...current.recentCodes.filter((item) => item !== code),
+        ].slice(0, 12),
+      };
+    });
+  }
+
+  function removeTarget(code: string) {
+    updatePreferences((current) => ({
+      ...current,
+      targetCodes: current.targetCodes.filter((item) => item !== code),
     }));
   }
 
@@ -217,7 +259,7 @@ export default function CurrencyConverterScreen() {
   }
 
   function saveCustomRate() {
-    if (!preferences) return;
+    if (!preferences || !hasSelectedTarget) return;
     const value = parsePositiveRate(rateValue);
     if (!value) {
       setError(t("everydayTools.currency.invalidRate"));
@@ -296,6 +338,23 @@ export default function CurrencyConverterScreen() {
     : null;
   const percentChange =
     firstRate && lastRate ? ((lastRate - firstRate) / firstRate) * 100 : null;
+  const resultColors = [
+    {
+      background: theme.primaryContainer,
+      foreground: theme.onPrimaryContainer,
+      accent: theme.primary,
+    },
+    {
+      background: theme.secondaryContainer,
+      foreground: theme.onSecondaryContainer,
+      accent: theme.secondary,
+    },
+    {
+      background: theme.tertiaryContainer,
+      foreground: theme.onTertiaryContainer,
+      accent: theme.tertiary,
+    },
+  ];
 
   return (
     <ScreenShell title={t("everydayTools.currency.title")} settings>
@@ -312,77 +371,135 @@ export default function CurrencyConverterScreen() {
               keyboardType="decimal-pad"
             />
           </View>
-          <View style={[commonStyles.row, { alignItems: "flex-end" }]}>
+          <View style={commonStyles.row}>
             <ChoiceButton
               label={t("everydayTools.currency.from")}
               value={baseCode}
               onPress={() => setPicker("from")}
             />
-            <ActionButton
-              label=""
-              accessibilityLabel={t("everydayTools.currency.swap")}
-              icon="swap-horizontal"
-              variant="secondary"
+          </View>
+          <View style={{ gap: 10 }}>
+            <ThemedText type={TextType.L} bold>
+              {t("everydayTools.currency.multiCurrency")}
+            </ThemedText>
+            <View style={commonStyles.wrap}>
+              {preferences?.targetCodes.map((code) => (
+                <ActionButton
+                  key={code}
+                  label={code}
+                  variant={code === targetCode ? "primary" : "secondary"}
+                  selected={code === targetCode}
+                  compact
+                  style={{ minHeight: 44 }}
+                  onPress={() => setCurrency("to", code)}
+                />
+              ))}
+            </View>
+          </View>
+          <View style={[commonStyles.row, { gap: 10 }]}>
+            <View
               style={{
-                width: 48,
-                height: 48,
-                padding: 0,
-                alignSelf: "flex-end",
+                width: 40,
+                height: 40,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 14,
+                backgroundColor: theme.primaryContainer,
               }}
-              onPress={() => {
-                if (!preferences) return;
-                const nextBase = targetCode;
-                const nextTarget = baseCode;
-                setAmount(converted?.toString() ?? amount);
-                updatePreferences((current) => ({
-                  ...current,
-                  baseCode: nextBase,
-                  targetCodes: [
-                    nextTarget,
-                    ...current.targetCodes.filter(
-                      (code) => code !== nextTarget && code !== nextBase,
-                    ),
-                  ],
-                }));
-              }}
-            />
-            <ChoiceButton
-              label={t("everydayTools.currency.to")}
-              value={targetCode}
+            >
+              <Ionicons
+                name="sparkles-outline"
+                size={21}
+                color={theme.onPrimaryContainer}
+              />
+            </View>
+            <ThemedText type={TextType.L} bold>
+              {t("everydayTools.currency.convertedAmounts")}
+            </ThemedText>
+          </View>
+          {targetResults.map(({ code, rate: targetRate, result }, index) => {
+            const colors = resultColors[index % resultColors.length];
+            return (
+              <View
+                key={code}
+                style={[
+                  commonStyles.row,
+                  {
+                    justifyContent: "space-between",
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    gap: 8,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: theme.outlineVariant,
+                    borderLeftWidth: 4,
+                    borderLeftColor: colors.accent,
+                    backgroundColor: colors.background,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <ThemedText bold style={{ color: colors.foreground }}>
+                    {code}
+                  </ThemedText>
+                  <ThemedText
+                    type={TextType.XSM}
+                    style={{ color: theme.textTint }}
+                  >
+                    {targetRate
+                      ? `1 ${baseCode} = ${targetRate.toSignificantDigits(8).toString()} ${code}`
+                      : t("everydayTools.currency.rateUnavailable")}
+                  </ThemedText>
+                </View>
+                <ThemedText
+                  type={TextType.L}
+                  bold
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  style={{
+                    flexShrink: 1,
+                    textAlign: "right",
+                    color: colors.foreground,
+                  }}
+                >
+                  {result ? formatDecimalCurrency(result, code, locale) : "—"}
+                </ThemedText>
+                <ActionButton
+                  label=""
+                  accessibilityLabel={`${t("everydayTools.currency.removeTarget")} ${code}`}
+                  icon="close"
+                  variant="secondary"
+                  compact
+                  style={{ width: 44, minHeight: 44, paddingHorizontal: 4 }}
+                  onPress={() => removeTarget(code)}
+                />
+              </View>
+            );
+          })}
+          {preferences && targetResults.length === 0 ? (
+            <ThemedText type={TextType.SM}>
+              {t("everydayTools.currency.noTargets")}
+            </ThemedText>
+          ) : null}
+          {preferences ? (
+            <ActionButton
+              label={t("everydayTools.currency.addTarget")}
+              icon="add"
+              variant="secondary"
+              style={{ minHeight: 44 }}
               onPress={() => setPicker("to")}
             />
-          </View>
-          <View style={{ gap: 4 }}>
-            <ThemedText
-              type={TextType.XXL}
-              bold
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.65}
-            >
-              {localizedAmount}
-            </ThemedText>
-            <ThemedText type={TextType.XSM} style={{ color: theme.textTint }}>
-              {rate
-                ? `1 ${baseCode} = ${rate.toSignificantDigits(8).toString()} ${targetCode}`
-                : t("everydayTools.currency.rateUnavailable")}
-            </ThemedText>
-            {reverseRate && (
-              <ThemedText type={TextType.XSM} style={{ color: theme.textTint }}>
-                {t("everydayTools.currency.reverseRate")}: 1 {targetCode} ={" "}
-                {reverseRate.toSignificantDigits(8).toString()} {baseCode}
-              </ThemedText>
-            )}
-            <ActionButton
-              label={t("everydayTools.currency.copyResult")}
-              icon="copy-outline"
-              variant="secondary"
-              compact
-              style={{ alignSelf: "flex-end" }}
-              disabled={!converted}
-              onPress={() => void Clipboard.setStringAsync(localizedAmount)}
-            />
-          </View>
+          ) : null}
+          <ActionButton
+            label={t("everydayTools.currency.copyAll")}
+            icon="copy-outline"
+            variant="secondary"
+            compact
+            style={{ alignSelf: "flex-end", minHeight: 44 }}
+            disabled={!allResultsText}
+            onPress={() => void Clipboard.setStringAsync(allResultsText)}
+          />
         </Panel>
 
         <DisclosurePanel
@@ -404,10 +521,10 @@ export default function CurrencyConverterScreen() {
               icon="share-outline"
               variant="secondary"
               compact
-              disabled={!converted}
+              disabled={!allResultsText}
               onPress={() =>
                 void Share.share({
-                  message: `${amount} ${baseCode} = ${localizedAmount}\n${t("everydayTools.currency.notTransactionQuote")}`,
+                  message: `${allResultsText}\n${t("everydayTools.currency.notTransactionQuote")}`,
                 })
               }
             />
@@ -423,6 +540,7 @@ export default function CurrencyConverterScreen() {
               }
               variant="secondary"
               compact
+              disabled={!hasSelectedTarget}
               onPress={() => {
                 const exists = preferences?.favoritePairs.some(
                   (pair) =>
@@ -551,6 +669,7 @@ export default function CurrencyConverterScreen() {
           <ActionButton
             label={t("everydayTools.currency.saveRate")}
             icon="save-outline"
+            disabled={!hasSelectedTarget}
             onPress={saveCustomRate}
           />
           {preferences?.customRates
@@ -599,104 +718,6 @@ export default function CurrencyConverterScreen() {
           <ThemedText type={TextType.XSM} style={{ color: theme.textTint }}>
             {t("everydayTools.currency.officialNotVerified")}
           </ThemedText>
-        </DisclosurePanel>
-
-        <DisclosurePanel
-          title={t("everydayTools.currency.multiCurrency")}
-          expanded={!!expandedSections.multiCurrency}
-          onToggle={() => toggleSection("multiCurrency")}
-        >
-          <View style={commonStyles.wrap}>
-            {preferences?.targetCodes.map((code) => (
-              <ActionButton
-                key={code}
-                label={code}
-                variant={code === targetCode ? "primary" : "secondary"}
-                onPress={() => setCurrency("to", code)}
-              />
-            ))}
-            <ActionButton
-              label={t("everydayTools.currency.addTarget")}
-              icon="add"
-              variant="secondary"
-              onPress={() => setPicker("to")}
-            />
-          </View>
-          {preferences?.targetCodes.length === 0 && (
-            <ThemedText type={TextType.SM}>
-              {t("everydayTools.currency.noTargets")}
-            </ThemedText>
-          )}
-          {preferences?.showMultiCurrency &&
-            preferences.targetCodes
-              .filter((code) => code !== targetCode)
-              .map((code) => {
-                const otherRate = getRate(
-                  baseCode,
-                  code,
-                  mode,
-                  rates,
-                  preferences,
-                );
-                const result =
-                  otherRate && parsedAmount
-                    ? convertAmount(parsedAmount, otherRate)
-                    : null;
-                return (
-                  <View
-                    key={code}
-                    style={[
-                      commonStyles.row,
-                      { justifyContent: "space-between" },
-                    ]}
-                  >
-                    <ThemedText bold>{code}</ThemedText>
-                    <ThemedText>
-                      {result
-                        ? formatDecimalCurrency(result, code, locale)
-                        : "—"}
-                    </ThemedText>
-                    <ActionButton
-                      label={t("everydayTools.currency.removeTarget")}
-                      icon="close"
-                      variant="secondary"
-                      onPress={() =>
-                        updatePreferences((current) => ({
-                          ...current,
-                          targetCodes: current.targetCodes.filter(
-                            (item) => item !== code,
-                          ),
-                        }))
-                      }
-                    />
-                  </View>
-                );
-              })}
-          <ActionButton
-            label={t("everydayTools.currency.copyAll")}
-            icon="copy-outline"
-            variant="secondary"
-            onPress={() => {
-              if (!parsedAmount || !preferences) return;
-              const text = preferences.targetCodes
-                .flatMap((code) => {
-                  const targetRate = getRate(
-                    baseCode,
-                    code,
-                    mode,
-                    rates,
-                    preferences,
-                  );
-                  return targetRate
-                    ? [
-                        `${amount} ${baseCode} = ${formatDecimalCurrency(convertAmount(parsedAmount, targetRate), code, locale)}`,
-                      ]
-                    : [];
-                })
-                .join("\n");
-              void Clipboard.setStringAsync(text);
-            }}
-          />
         </DisclosurePanel>
 
         <DisclosurePanel
@@ -777,6 +798,7 @@ export default function CurrencyConverterScreen() {
                   key={days}
                   label={days === 180 ? "6M" : days === 365 ? "1Y" : `${days}D`}
                   variant={chartDays === days ? "primary" : "secondary"}
+                  selected={chartDays === days}
                   onPress={() => setChartDays(days)}
                 />
               ))}

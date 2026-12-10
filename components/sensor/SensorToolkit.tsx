@@ -13,6 +13,7 @@ import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import TouchableOpacity from "@/components/PressedButton";
+import CommonButton from "@/components/CommonButton";
 import {
   AppState,
   Animated,
@@ -828,7 +829,7 @@ function LevelTool({
           icon="refresh-outline"
           label={t("sensor.reset-calibration")}
           onPress={onReset}
-          secondary
+          destructive
         />
       </ThemedView>
       <ActionButton
@@ -836,6 +837,7 @@ function LevelTool({
         label={`${t("sensor.haptic-feedback")}: ${t(hapticsEnabled ? "sensor.on" : "sensor.off")}`}
         onPress={onToggleHaptics}
         secondary={!hapticsEnabled}
+        selected={hapticsEnabled}
       />
     </Panel>
   );
@@ -982,12 +984,13 @@ function InclinometerTool({
           icon="refresh-outline"
           label={t("sensor.reset-zero")}
           onPress={onResetZero}
-          secondary
+          destructive
         />
         <ActionButton
           icon="trash-outline"
           label={t("sensor.reset-measurement")}
           onPress={onResetMeasurement}
+          destructive
           secondary
         />
       </ThemedView>
@@ -1129,12 +1132,13 @@ function MotionTool({
             setRunning(!running);
             if (running) onReset();
           }}
+          selected={running}
         />
         <ActionButton
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={onReset}
-          secondary
+          destructive
         />
       </ThemedView>
     </Panel>
@@ -1220,12 +1224,13 @@ function VibrationTool({
           icon={running ? "pause-circle-outline" : "play-circle-outline"}
           label={running ? t("sensor.pause") : t("sensor.start")}
           onPress={() => setRunning(!running)}
+          selected={running}
         />
         <ActionButton
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={onReset}
-          secondary
+          destructive
         />
       </ThemedView>
     </Panel>
@@ -1347,12 +1352,14 @@ function AlertSettings({
           label={`${t("sensor.vibration-alert")}: ${t(haptics ? "sensor.on" : "sensor.off")}`}
           onPress={onToggleHaptics}
           secondary={!haptics}
+          selected={haptics}
         />
         <ActionButton
           icon={sound ? "volume-high" : "volume-mute"}
           label={`${t("sensor.sound-alert")}: ${t(sound ? "sensor.on" : "sensor.off")}`}
           onPress={onToggleSound}
           secondary={!sound}
+          selected={sound}
         />
       </ThemedView>
     </Panel>
@@ -1364,54 +1371,26 @@ function ActionButton({
   label,
   onPress,
   secondary = false,
+  destructive = false,
+  selected = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
   secondary?: boolean;
+  destructive?: boolean;
+  selected?: boolean;
 }) {
-  const { theme } = useTheme();
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={label}
+    <CommonButton
+      iconName={icon}
+      text={label}
       onPress={onPress}
-      activeOpacity={0.75}
-      style={{
-        flex: 1,
-        minHeight: 48,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        paddingHorizontal: 8,
-        borderRadius: 14,
-        backgroundColor: secondary
-          ? theme.secondaryContainer
-          : theme.primaryContainer,
-      }}
-    >
-      <Ionicons
-        name={icon}
-        size={18}
-        color={
-          secondary ? theme.onSecondaryContainer : theme.onPrimaryContainer
-        }
-      />
-      <ThemedText
-        type={TextType.SM}
-        bold
-        style={{
-          textAlign: "center",
-          color: secondary
-            ? theme.onSecondaryContainer
-            : theme.onPrimaryContainer,
-          flexShrink: 1,
-        }}
-      >
-        {label}
-      </ThemedText>
-    </TouchableOpacity>
+      variant={destructive ? "destructive" : secondary ? "secondary" : "primary"}
+      size="small"
+      selected={selected}
+      style={{ flex: 1, minHeight: 48, flexDirection: "row", gap: 6 }}
+    />
   );
 }
 
@@ -1427,12 +1406,15 @@ function Chip({
   const { theme } = useTheme();
   return (
     <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: selected, selected }}
       onPress={onPress}
       style={{
         flex: 1,
         alignItems: "center",
+        minHeight: 44,
+        justifyContent: "center",
         paddingVertical: 10,
         borderRadius: 14,
         backgroundColor: selected

@@ -6,7 +6,7 @@ import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
-import TouchableOpacity from "@/components/PressedButton";
+import CommonButton from "@/components/CommonButton";
 
 const GUIDES = [
   {
@@ -88,28 +88,14 @@ export default function UtilitiesHelpScreen() {
               <ThemedText type={TextType.SM}>
                 {t(`utilities.help.guides.${id}.description`)}
               </ThemedText>
-              <TouchableOpacity
-                accessibilityRole="button"
+              <CommonButton
+                iconName="arrow-forward"
+                text={t("utilities.help.open")}
                 onPress={() => router.push(route)}
-                style={{
-                  minHeight: 42,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  borderRadius: 14,
-                  backgroundColor: theme.primaryContainer,
-                }}
-              >
-                <ThemedText bold style={{ color: theme.onPrimaryContainer }}>
-                  {t("utilities.help.open")}
-                </ThemedText>
-                <Ionicons
-                  name="arrow-forward"
-                  size={18}
-                  color={theme.onPrimaryContainer}
-                />
-              </TouchableOpacity>
+                variant="primary"
+                size="small"
+                style={{ flexDirection: "row" }}
+              />
             </ThemedView>
           ))}
         </ThemedView>

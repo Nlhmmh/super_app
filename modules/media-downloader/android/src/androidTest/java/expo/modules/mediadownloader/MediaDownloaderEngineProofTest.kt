@@ -59,7 +59,14 @@ class MediaDownloaderEngineProofTest {
         height <= 360 && codec != null && codec != "none"
       }
 
-    val result = engine.download(video, format?.get("formatId") as? String)
+    var progressUpdates = 0
+    var downloadedBytes = 0L
+    val result = engine.download(video, format?.get("formatId") as? String) { bytes, _ ->
+      progressUpdates++
+      downloadedBytes = maxOf(downloadedBytes, bytes)
+    }
+    assertTrue("The downloader did not report progress.", progressUpdates > 0)
+    assertTrue("The downloader reported no bytes downloaded.", downloadedBytes > 0)
     val output = checkNotNull(Uri.parse(result["fileUri"] as String).path)
     assertTrue(File(output).isFile)
     assertTrue(File(output).length() > 0L)

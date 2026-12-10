@@ -12,7 +12,16 @@ import {
   getRecommendedYoutubeFormat,
   getYoutubeFormats,
 } from "../utils/media-tools/youtubeFormats.ts";
+import { getDownloadProgressRatio } from "../utils/media-tools/downloadProgress.ts";
 import { FEATURE_MAP } from "../features/featureRegistry.ts";
+
+test("download progress ratios report known totals and clamp at completion", () => {
+  assert.equal(getDownloadProgressRatio(0, 100), 0);
+  assert.equal(getDownloadProgressRatio(25, 100), 0.25);
+  assert.equal(getDownloadProgressRatio(150, 100), 1);
+  assert.equal(getDownloadProgressRatio(25, null), null);
+  assert.equal(getDownloadProgressRatio(25, 0), null);
+});
 
 test("Media Tools category and its routes are in global feature discovery", () => {
   assert.equal(FEATURE_MAP.get("media-tools")?.route, "/media-tools");

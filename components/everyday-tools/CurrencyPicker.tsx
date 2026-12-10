@@ -2,9 +2,9 @@ import { Panel, commonStyles } from "@/components/everyday-tools/ui";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { searchCurrencies } from "@/services/everyday-tools/currency/currencyCatalog";
 import { useTheme } from "@/theme/ThemeContext";
-import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import IconButton from "@/components/IconButton";
 import PressedButton from "@/components/PressedButton";
 
 export default function CurrencyPicker({
@@ -86,6 +86,8 @@ export default function CurrencyPicker({
       onRequestClose={onClose}
     >
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={closeLabel}
         onPress={onClose}
         style={{
           flex: 1,
@@ -94,6 +96,7 @@ export default function CurrencyPicker({
         }}
       >
         <Pressable
+          accessible={false}
           onPress={(event) => event.stopPropagation()}
           style={{
             maxHeight: "85%",
@@ -108,9 +111,12 @@ export default function CurrencyPicker({
             <ThemedText type={TextType.L} bold>
               {selected}
             </ThemedText>
-            <PressedButton onPress={onClose} accessibilityLabel={closeLabel}>
-              <Ionicons name="close" size={24} color={theme.text} />
-            </PressedButton>
+            <IconButton
+              onIcon="close"
+              offIcon="close"
+              accessibilityLabel={closeLabel}
+              onPress={onClose}
+            />
           </View>
           <TextInput
             value={query}
@@ -152,6 +158,7 @@ export default function CurrencyPicker({
                     >
                       <PressedButton
                         accessibilityRole="button"
+                        accessibilityLabel={`${currency.code} ${currency.name}, ${currency.country}`}
                         accessibilityState={{
                           selected: selected === currency.code,
                         }}
@@ -176,27 +183,14 @@ export default function CurrencyPicker({
                           {currency.country}
                         </ThemedText>
                       </PressedButton>
-                      <PressedButton
-                        accessibilityRole="button"
+                      <IconButton
+                        onIcon="star"
+                        offIcon="star-outline"
+                        isOn={favorites.includes(currency.code)}
                         accessibilityLabel={`${favorites.includes(currency.code) ? unfavoriteLabel : favoriteLabel} ${currency.code}`}
                         onPress={() => onToggleFavorite(currency.code)}
-                        style={{
-                          width: 42,
-                          height: 44,
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <Ionicons
-                          name={
-                            favorites.includes(currency.code)
-                              ? "star"
-                              : "star-outline"
-                          }
-                          size={19}
-                          color={theme.primary}
-                        />
-                      </PressedButton>
+                        size={19}
+                      />
                     </View>
                   ))}
                 </View>

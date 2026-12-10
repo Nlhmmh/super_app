@@ -1,12 +1,12 @@
 import CustomModal from "@/components/CustomModal";
+import CustomButton from "@/components/CustomButton";
+import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import type { AudioTrack } from "@/contexts";
 import * as Clipboard from "expo-clipboard";
-import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import TouchableOpacity from "@/components/PressedButton";
 import { ScrollView } from "react-native";
 import { useTheme } from "@/theme/ThemeContext";
 import { formatMusicTrackTitle } from "./musicLibraryUtils";
@@ -136,13 +136,18 @@ export default function MusicTrackDetailsSheet({
               <ThemedText type={TextType.ERROR}>
                 {t("music.track-details-load-error")}
               </ThemedText>
-              <TouchableOpacity
-                accessibilityRole="button"
+              <CustomButton
+                title={t("music.retry")}
+                variant="secondary"
+                size="small"
+                textType={TextType.LINK}
+                showShadow={false}
+                pressedBackgroundColor={theme.primaryContainer}
                 onPress={() => setLoadAttempt((attempt) => attempt + 1)}
-                style={{ minHeight: 44, justifyContent: "center" }}
-              >
-                <ThemedText type={TextType.LINK}>{t("music.retry")}</ThemedText>
-              </TouchableOpacity>
+                style={{
+                  minHeight: 44,
+                }}
+              />
             </ThemedView>
           )}
           {rows
@@ -170,23 +175,16 @@ export default function MusicTrackDetailsSheet({
                   {value}
                 </ThemedText>
                 {value.length > 24 && (
-                  <TouchableOpacity
-                    accessibilityRole="button"
+                  <IconButton
+                    onIcon="copy-outline"
+                    offIcon="copy-outline"
+                    size={20}
+                    color={theme.primary}
                     accessibilityLabel={t("music.copy-detail")}
+                    pressedBackgroundColor={theme.primaryContainer}
                     onPress={() => void Clipboard.setStringAsync(value)}
-                    style={{
-                      width: 44,
-                      height: 44,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Ionicons
-                      name="copy-outline"
-                      size={20}
-                      color={theme.primary}
-                    />
-                  </TouchableOpacity>
+                    touchTargetSize={44}
+                  />
                 )}
               </ThemedView>
             ))}

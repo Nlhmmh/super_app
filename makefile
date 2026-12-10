@@ -9,12 +9,15 @@ int: ## init
 run: ## run
 	npm start
 
-a: ## android
-	npm run android
+clean-generated: ## Remove generated project caches and build outputs
+	./clean-android-builds.sh
 
-i: ## ios
-	npm run ios
+clean-generated-dry-run: ## Preview generated folders that can be removed
+	./clean-android-builds.sh --dry-run
 
 a-deploy-local: ## Build and deploy Android app
 	sh build-android.sh
   # eas build -p android --local --profile production
+
+a-deploy-prod: ## Build and deploy Android app
+	sh build-android-prod.sh

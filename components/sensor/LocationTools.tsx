@@ -18,6 +18,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import TouchableOpacity from "@/components/PressedButton";
+import CommonButton from "@/components/CommonButton";
 import {
   Animated,
   Linking,
@@ -927,6 +928,7 @@ function DistanceTool({
           )}
           onPress={running ? pause : start}
           disabled={!historyLoaded || (!active && !running)}
+          selected={running}
         />
         <ToolButton
           icon="stop-circle-outline"
@@ -939,7 +941,7 @@ function DistanceTool({
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={reset}
-          secondary
+          destructive
           disabled={running}
         />
       </ThemedView>
@@ -967,12 +969,14 @@ function DistanceTool({
         >
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("sensor.location.history") + " " + new Date(session.startedAt).toLocaleString()}
+            accessibilityState={{ expanded: expandedSession === session.id }}
             onPress={() =>
               setExpandedSession((current) =>
                 current === session.id ? null : session.id,
               )
             }
-            style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+            style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
           >
             <ThemedView style={{ flex: 1 }}>
               <ThemedText type={TextType.SM} bold>
@@ -995,7 +999,7 @@ function DistanceTool({
             icon="trash-outline"
             label={t("sensor.location.delete-session")}
             onPress={() => void deleteSession(session.id)}
-            secondary
+            destructive
           />
         </ThemedView>
       ))}
@@ -1159,7 +1163,7 @@ function AltimeterTool({ active }: { active: boolean }) {
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={reset}
-          secondary
+          destructive
         />
       </ThemedView>
       {preferenceError && (
@@ -1291,50 +1295,29 @@ function ToolButton({
   label,
   onPress,
   secondary = false,
+  destructive = false,
+  selected = false,
   disabled = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
   secondary?: boolean;
+  destructive?: boolean;
+  selected?: boolean;
   disabled?: boolean;
 }) {
-  const { theme } = useTheme();
-  const foreground = secondary
-    ? theme.onSecondaryContainer
-    : theme.onPrimaryContainer;
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+    <CommonButton
+      iconName={icon}
+      text={label}
       onPress={onPress}
-      activeOpacity={0.75}
-      style={{
-        flex: 1,
-        minHeight: 48,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        paddingHorizontal: 8,
-        borderRadius: 14,
-        backgroundColor: secondary
-          ? theme.secondaryContainer
-          : theme.primaryContainer,
-        opacity: disabled ? 0.5 : 1,
-      }}
-    >
-      <Ionicons name={icon} size={18} color={foreground} />
-      <ThemedText
-        type={TextType.SM}
-        bold
-        style={{ flexShrink: 1, textAlign: "center", color: foreground }}
-      >
-        {label}
-      </ThemedText>
-    </TouchableOpacity>
+      disabled={disabled}
+      variant={destructive ? "destructive" : secondary ? "secondary" : "primary"}
+      size="small"
+      selected={selected}
+      style={{ flex: 1, minHeight: 48, flexDirection: "row", gap: 6 }}
+    />
   );
 }
 
@@ -1350,12 +1333,14 @@ function ToolChip({
   const { theme } = useTheme();
   return (
     <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: selected, selected }}
       onPress={onPress}
       style={{
         flex: 1,
         alignItems: "center",
+        minHeight: 44,
         padding: 10,
         borderRadius: 14,
         backgroundColor: selected

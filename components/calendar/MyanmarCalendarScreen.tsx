@@ -33,6 +33,8 @@ import {
 import { getMyanmarAstrology } from "@/utils/myanmarAstrology";
 import { useTheme } from "@/theme/ThemeContext";
 import PressedButton from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
+import CommonButton from "@/components/CommonButton";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -350,8 +352,9 @@ export default function MyanmarCalendarScreen() {
           pointerEvents="box-none"
           style={[styles.todayFabArea, { bottom: insets.bottom + 16 }]}
         >
-          <PressedButton
-            accessibilityRole="button"
+          <CommonButton
+            iconName="today-outline"
+            text={t("calendar.today")}
             accessibilityLabel={t("calendar.today")}
             onPress={() => {
               const today = new Date();
@@ -360,15 +363,15 @@ export default function MyanmarCalendarScreen() {
               );
               setSelectedKey(toDateKey(today));
             }}
-            style={[styles.todayFab, { backgroundColor: palette.primary }]}
-          >
-            <Ionicons name="today-outline" size={18} color={palette.gold} />
-            <Text
-              style={[styles.todayFabText, { color: palette.selectedText }]}
-            >
-              {t("calendar.today")}
-            </Text>
-          </PressedButton>
+            variant="primary"
+            size="medium"
+            style={[
+              styles.todayFab,
+              { backgroundColor: palette.primary, flexDirection: "row" },
+            ]}
+            iconColor={palette.gold}
+            textColor={palette.selectedText}
+          />
         </View>
       )}
       <CalendarSettingsModal
@@ -535,19 +538,22 @@ function MonthView({
   return (
     <View style={styles.monthView}>
       <View style={styles.monthHeader}>
-        <PressedButton
-          accessibilityRole="button"
+        <IconButton
+          onIcon="chevron-back"
+          offIcon="chevron-back"
           accessibilityLabel={t("calendar.previous-month")}
           onPress={() => moveMonth(-1)}
-          style={[styles.iconButton, { backgroundColor: palette.surface }]}
-        >
-          <Ionicons name="chevron-back" size={22} color={palette.primary} />
-        </PressedButton>
+          variant="subtle"
+          color={palette.primary}
+          size={22}
+          touchTargetSize={44}
+          style={styles.iconButton}
+        />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("calendar.choose-month")}
           onPress={() => setMonthPickerVisible(true)}
-          style={styles.monthTitleButton}
+          style={[styles.monthTitleButton, { minHeight: 44 }]}
         >
           <Text
             numberOfLines={1}
@@ -557,14 +563,17 @@ function MonthView({
           </Text>
           <Ionicons name="chevron-down" size={16} color={palette.primary} />
         </Pressable>
-        <PressedButton
-          accessibilityRole="button"
+        <IconButton
+          onIcon="chevron-forward"
+          offIcon="chevron-forward"
           accessibilityLabel={t("calendar.next-month")}
           onPress={() => moveMonth(1)}
-          style={[styles.iconButton, { backgroundColor: palette.surface }]}
-        >
-          <Ionicons name="chevron-forward" size={22} color={palette.primary} />
-        </PressedButton>
+          variant="subtle"
+          color={palette.primary}
+          size={22}
+          touchTargetSize={44}
+          style={styles.iconButton}
+        />
       </View>
 
       <View
@@ -1010,41 +1019,45 @@ function MonthYearPickerModal({
           ]}
         >
           <View style={styles.pickerYearRow}>
-            <PressedButton
-              accessibilityRole="button"
+            <IconButton
+              onIcon="chevron-back"
+              offIcon="chevron-back"
               accessibilityLabel={t("calendar.previous-year")}
               onPress={() => setYear((value) => value - 1)}
-              style={[
-                styles.iconButton,
-                { backgroundColor: palette.surfaceRaised },
-              ]}
-            >
-              <Ionicons name="chevron-back" size={20} color={palette.primary} />
-            </PressedButton>
+              variant="subtle"
+              color={palette.primary}
+              size={20}
+              touchTargetSize={44}
+              style={styles.iconButton}
+            />
             <Text style={[styles.pickerYear, { color: palette.text }]}>
               {useBurmese ? toBurmeseNumerals(year) : year}
             </Text>
-            <PressedButton
-              accessibilityRole="button"
+            <IconButton
+              onIcon="chevron-forward"
+              offIcon="chevron-forward"
               accessibilityLabel={t("calendar.next-year")}
               onPress={() => setYear((value) => value + 1)}
-              style={[
-                styles.iconButton,
-                { backgroundColor: palette.surfaceRaised },
-              ]}
-            >
-              <Ionicons
-                name="chevron-forward"
-                size={20}
-                color={palette.primary}
-              />
-            </PressedButton>
+              variant="subtle"
+              color={palette.primary}
+              size={20}
+              touchTargetSize={44}
+              style={styles.iconButton}
+            />
           </View>
           <View style={styles.pickerMonthGrid}>
             {Array.from({ length: 12 }, (_, monthIndex) => (
               <PressedButton
                 key={monthIndex}
-                accessibilityRole="button"
+                accessibilityRole="radio"
+                accessibilityLabel={new Date(year, monthIndex, 1).toLocaleDateString(
+                  useBurmese ? "my-MM" : "en-US",
+                  { year: "numeric", month: "long" },
+                )}
+                accessibilityState={{
+                  selected: date.getMonth() === monthIndex && date.getFullYear() === year,
+                  checked: date.getMonth() === monthIndex && date.getFullYear() === year,
+                }}
                 onPress={() => onSelect(new Date(year, monthIndex, 1))}
                 style={[
                   styles.pickerMonth,
@@ -1090,29 +1103,35 @@ function YearView({
   return (
     <ThemedView style={{ gap: 12, backgroundColor: "transparent" }}>
       <View style={styles.monthHeader}>
-        <PressedButton
-          accessibilityRole="button"
+        <IconButton
+          onIcon="chevron-back"
+          offIcon="chevron-back"
           accessibilityLabel={t("calendar.previous-year")}
           onPress={() =>
             setDisplayDate(new Date(year - 1, displayDate.getMonth(), 1))
           }
-          style={[styles.iconButton, { backgroundColor: palette.surface }]}
-        >
-          <Ionicons name="chevron-back" size={22} color={palette.primary} />
-        </PressedButton>
+          variant="subtle"
+          color={palette.primary}
+          size={22}
+          touchTargetSize={44}
+          style={styles.iconButton}
+        />
         <Text style={[styles.monthTitle, { color: palette.text }]}>
           {useBurmese ? toBurmeseNumerals(year) : year}
         </Text>
-        <PressedButton
-          accessibilityRole="button"
+        <IconButton
+          onIcon="chevron-forward"
+          offIcon="chevron-forward"
           accessibilityLabel={t("calendar.next-year")}
           onPress={() =>
             setDisplayDate(new Date(year + 1, displayDate.getMonth(), 1))
           }
-          style={[styles.iconButton, { backgroundColor: palette.surface }]}
-        >
-          <Ionicons name="chevron-forward" size={22} color={palette.primary} />
-        </PressedButton>
+          variant="subtle"
+          color={palette.primary}
+          size={22}
+          touchTargetSize={44}
+          style={styles.iconButton}
+        />
       </View>
       <ThemedView style={styles.yearGrid}>
         {Array.from({ length: 12 }, (_, month) => {
@@ -1122,6 +1141,10 @@ function YearView({
             <PressedButton
               key={month}
               accessibilityRole="button"
+              accessibilityLabel={date.toLocaleDateString(
+                useBurmese ? "my-MM" : "en-US",
+                { year: "numeric", month: "long" },
+              )}
               onPress={() => {
                 setDisplayDate(date);
                 setSelectedKey(toDateKey(date));
@@ -1226,6 +1249,7 @@ function TodayView({
         variant="secondary"
         textType={TextType.SM}
         onPress={() => updateAstrology(!astrologyEnabled)}
+        selected={astrologyEnabled}
       />
       {astrologyEnabled && <AstrologyCard date={mm} />}
 
@@ -1403,17 +1427,12 @@ function ConverterView({ useBurmese }: { useBurmese: boolean }) {
             <ThemedText>
               {formatMyanmarEraAndMoon(gregorianResult, useBurmese)}
             </ThemedText>
-            <PressedButton
-              accessibilityRole="button"
-              accessibilityLabel={t("calendar.share")}
+            <CustomButton
+              title={t("calendar.share")}
               onPress={() => Share.share({ message: shareText })}
-              style={[
-                styles.smallAction,
-                { backgroundColor: palette.surfaceRaised },
-              ]}
-            >
-              <Text style={{ color: palette.text }}>{t("calendar.share")}</Text>
-            </PressedButton>
+              variant="secondary"
+              size="small"
+            />
           </ThemedView>
         )}
       </ThemedView>
@@ -1595,25 +1614,15 @@ function EventsView({
             },
           ]}
         />
-        <PressedButton
-          accessibilityRole="button"
-          accessibilityLabel={
-            reminder ? t("calendar.reminder-on") : t("calendar.reminder-off")
-          }
+        <CustomButton
+          title={reminder
+            ? t("calendar.reminder-on")
+            : t("calendar.reminder-off")}
           onPress={() => setReminder((value) => !value)}
-          style={[
-            styles.smallAction,
-            {
-              backgroundColor: reminder
-                ? palette.goldSoft
-                : palette.surfaceRaised,
-            },
-          ]}
-        >
-          <Text style={{ color: palette.text }}>
-            {reminder ? t("calendar.reminder-on") : t("calendar.reminder-off")}
-          </Text>
-        </PressedButton>
+          variant={reminder ? "tertiary" : "secondary"}
+          size="small"
+          selected={reminder}
+        />
         <CustomButton
           title={t("calendar.save-event")}
           onPress={addEvent}
@@ -1640,19 +1649,13 @@ function EventsView({
               {event.title}
             </ThemedText>
             <ThemedText>{event.date}</ThemedText>
-            <PressedButton
-              accessibilityRole="button"
+            <CustomButton
+              title={t("calendar.delete")}
               accessibilityLabel={`${t("calendar.delete")}: ${event.title}`}
               onPress={() => void deleteEvent(event)}
-              style={[
-                styles.smallAction,
-                { backgroundColor: palette.surfaceRaised },
-              ]}
-            >
-              <Text style={{ color: palette.primary }}>
-                {t("calendar.delete")}
-              </Text>
-            </PressedButton>
+              variant="destructive"
+              size="small"
+            />
           </ThemedView>
         ))
       )}

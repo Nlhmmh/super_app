@@ -9,7 +9,7 @@ import {
 } from "expo-audio";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import TouchableOpacity from "@/components/PressedButton";
+import CommonButton from "@/components/CommonButton";
 import { Linking, View } from "react-native";
 
 const MIN_DBFS = -100;
@@ -263,13 +263,14 @@ export default function SoundMeter({
             if (isStreaming) stop();
             else void start();
           }}
+          selected={isStreaming}
           disabled={!active || !appActive || status === "requesting"}
         />
         <ActionButton
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={reset}
-          secondary
+          destructive
         />
       </ThemedView>
       <ThemedText
@@ -364,48 +365,28 @@ function ActionButton({
   onPress,
   disabled = false,
   secondary = false,
+  destructive = false,
+  selected = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
   disabled?: boolean;
   secondary?: boolean;
+  destructive?: boolean;
+  selected?: boolean;
 }) {
-  const { theme } = useTheme();
-  const foreground = secondary
-    ? theme.onSecondaryContainer
-    : theme.onPrimaryContainer;
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+    <CommonButton
+      iconName={icon}
+      text={label}
       onPress={onPress}
-      style={{
-        flex: 1,
-        minHeight: 48,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        paddingHorizontal: 10,
-        borderRadius: 14,
-        backgroundColor: secondary
-          ? theme.secondaryContainer
-          : theme.primaryContainer,
-        opacity: disabled ? 0.55 : 1,
-      }}
-    >
-      <Ionicons name={icon} size={18} color={foreground} />
-      <ThemedText
-        type={TextType.SM}
-        bold
-        style={{ color: foreground, textAlign: "center" }}
-      >
-        {label}
-      </ThemedText>
-    </TouchableOpacity>
+      disabled={disabled}
+      variant={destructive ? "destructive" : secondary ? "secondary" : "primary"}
+      size="small"
+      selected={selected}
+      style={{ flex: 1, minHeight: 48, flexDirection: "row", gap: 6 }}
+    />
   );
 }
 

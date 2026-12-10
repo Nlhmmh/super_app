@@ -1,8 +1,11 @@
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
+import CustomButton from "@/components/CustomButton";
 import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
-import TouchableOpacity from "@/components/PressedButton";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
+import Animated, { FadeIn } from "react-native-reanimated";
 
 type PermissionStateProps = {
   title: string;
@@ -34,19 +37,17 @@ export const PermissionState = ({
         {title}
       </ThemedText>
       <ThemedText style={{ textAlign: "center" }}>{description}</ThemedText>
-      <TouchableOpacity
+      <CustomButton
+        title={buttonText}
+        variant="primary"
+        size="medium"
+        showShadow={false}
+        pressedBackgroundColor={theme.secondaryContainer}
         onPress={onPress}
         style={{
-          backgroundColor: theme.primaryContainer,
-          borderRadius: 24,
-          paddingHorizontal: 20,
-          paddingVertical: 12,
+          minHeight: 44,
         }}
-      >
-        <ThemedText bold style={{ color: theme.onPrimaryContainer }}>
-          {buttonText}
-        </ThemedText>
-      </TouchableOpacity>
+      />
     </ThemedView>
   );
 };
@@ -65,9 +66,19 @@ export const EmptyMusicState = ({
   onPress,
 }: EmptyMusicStateProps) => {
   const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
 
   return (
-    <ThemedView
+    <Animated.View
+      entering={
+        motionSettings.entranceAnimations
+          ? FadeIn.duration(motion.music.emptyStateDuration)
+          : undefined
+      }
       style={{
         flex: 1,
         minHeight: 280,
@@ -98,21 +109,19 @@ export const EmptyMusicState = ({
         {description}
       </ThemedText>
       {actionText && onPress && (
-        <TouchableOpacity
+        <CustomButton
+          title={actionText}
+          variant="secondary"
+          size="medium"
+          showShadow={false}
+          pressedBackgroundColor={theme.primaryContainer}
           onPress={onPress}
           style={{
             marginTop: 4,
-            backgroundColor: theme.secondaryContainer,
-            paddingHorizontal: 18,
-            paddingVertical: 10,
-            borderRadius: 24,
+            minHeight: 44,
           }}
-        >
-          <ThemedText bold style={{ color: theme.onSecondaryContainer }}>
-            {actionText}
-          </ThemedText>
-        </TouchableOpacity>
+        />
       )}
-    </ThemedView>
+    </Animated.View>
   );
 };

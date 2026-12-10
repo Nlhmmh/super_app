@@ -16,8 +16,8 @@ import {
 } from "expo-sensors";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, Platform } from "react-native";
-import TouchableOpacity from "@/components/PressedButton";
+import { Platform } from "react-native";
+import CustomButton from "@/components/CustomButton";
 
 type CheckStatus = "checking" | "available" | "unavailable" | "error";
 type PermissionStatus = "granted" | "denied" | "undetermined" | "error";
@@ -230,56 +230,22 @@ export default function HardwareDiagnosticsScreen() {
               }
             />
             {locationPermission !== "granted" && (
-              <TouchableOpacity
-                accessibilityRole="button"
-                disabled={
-                  checking || permissionBusy || locationPermission === "denied"
-                }
+              <CustomButton
+                title={t("utilities.diagnostics.request-permission")}
                 onPress={() => void requestLocationPermission()}
-                style={{
-                  minHeight: 46,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  borderRadius: 14,
-                  backgroundColor: theme.primaryContainer,
-                  opacity:
-                    checking ||
-                    permissionBusy ||
-                    locationPermission === "denied"
-                      ? 0.6
-                      : 1,
-                }}
-              >
-                {permissionBusy && <ActivityIndicator />}
-                <ThemedText bold style={{ color: theme.onPrimaryContainer }}>
-                  {t("utilities.diagnostics.request-permission")}
-                </ThemedText>
-              </TouchableOpacity>
+                variant="primary"
+                loading={permissionBusy}
+                disabled={checking || locationPermission === "denied"}
+              />
             )}
           </ThemedView>
 
-          <TouchableOpacity
-            accessibilityRole="button"
-            disabled={checking}
+          <CustomButton
+            title={t("utilities.diagnostics.run-again")}
             onPress={() => void runDiagnostics()}
-            style={{
-              minHeight: 52,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-              borderRadius: 16,
-              backgroundColor: theme.primaryContainer,
-              opacity: checking ? 0.6 : 1,
-            }}
-          >
-            {checking && <ActivityIndicator />}
-            <ThemedText bold style={{ color: theme.onPrimaryContainer }}>
-              {t("utilities.diagnostics.run-again")}
-            </ThemedText>
-          </TouchableOpacity>
+            variant="primary"
+            loading={checking}
+          />
         </ThemedView>
       </CustomScrollView>
     </ThemedView>

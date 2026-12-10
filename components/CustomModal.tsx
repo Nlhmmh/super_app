@@ -1,13 +1,14 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
-import PressedButton from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
 import { Modal, ModalProps, Pressable, StyleSheet, View } from "react-native";
 import { StyleProps } from "react-native-reanimated";
 import CustomButton from "./CustomButton";
 import Pad from "./Pad";
 import { TextType, ThemedText } from "./ThemedText";
 import { ThemedView } from "./ThemedView";
+import { useTranslation } from "react-i18next";
 
 const CustomModal = ({
   open,
@@ -40,6 +41,7 @@ const CustomModal = ({
   centered?: boolean;
 }) => {
   const { theme } = useTheme();
+  const { t } = useTranslation();
   const commonStyles = useCommonStyles();
 
   const atBottomStyle: StyleProps = {
@@ -68,6 +70,7 @@ const CustomModal = ({
       >
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={t("general.close")}
           onPress={onClose}
           style={StyleSheet.absoluteFill}
         />
@@ -95,20 +98,22 @@ const CustomModal = ({
             ...commonStyles.shadow,
           }}
         >
-          <PressedButton
-            accessibilityRole="button"
+          <IconButton
+            onIcon="close"
+            offIcon="close"
+            size={24}
+            accessibilityLabel={t("general.close")}
             onPress={onClose}
             hitSlop={12}
+            animatePress
+            showShadow={false}
             style={{
               position: "absolute",
               top: 16,
               right: 10,
               zIndex: 1,
-              padding: 6,
             }}
-          >
-            <Ionicons name="close" size={24} color={theme.onBackground} />
-          </PressedButton>
+          />
           {icon && (
             <>
               <Ionicons name={icon} size={42} color={theme.background} />

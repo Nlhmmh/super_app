@@ -1,4 +1,4 @@
-import { requireOptionalNativeModule } from "expo";
+import { requireOptionalNativeModule, type EventSubscription } from "expo";
 
 export type YoutubeFormat = {
   formatId: string;
@@ -41,6 +41,12 @@ export type DownloadedYoutubeFile = {
   sizeBytes: number;
 };
 
+export type YoutubeDownloadProgress = {
+  downloadId: string;
+  downloadedBytes: number;
+  expectedBytes: number | null;
+};
+
 export type StoredMediaFile = {
   fileUri: string;
   filename: string;
@@ -55,7 +61,15 @@ export type StoredMediaFileInfo = {
 type NativeMediaDownloader = {
   getEngineInfo(): Promise<DownloaderEngineInfo>;
   analyze(url: string): Promise<YoutubeVideoInfo>;
-  download(url: string, formatId?: string | null): Promise<DownloadedYoutubeFile>;
+  addListener(
+    eventName: "downloadProgress",
+    listener: (progress: YoutubeDownloadProgress) => void,
+  ): EventSubscription;
+  download(
+    url: string,
+    formatId: string | null,
+    downloadId: string,
+  ): Promise<DownloadedYoutubeFile>;
   publishToDownloads(
     sourceUri: string,
     filename: string,
@@ -88,9 +102,17 @@ export function analyzeYoutubeVideo(url: string): Promise<YoutubeVideoInfo> {
 
 export function downloadYoutubeVideo(
   url: string,
-  formatId?: string | null,
+  formatId: string | null,
+  downloadId: string,
+  onProgress: (progress: YoutubeDownloadProgress) => void,
 ): Promise<DownloadedYoutubeFile> {
-  return getNativeModule().download(url, formatId ?? null);
+  const module = getNativeModule();
+  const subscription = module.addListener("downloadProgress", (progress) => {
+    if (progress.downloadId === downloadId) onProgress(progress);
+  });
+  return module
+    .download(url, formatId, downloadId)
+    .finally(() => subscription.remove());
 }
 
 export function publishMediaToDownloads(

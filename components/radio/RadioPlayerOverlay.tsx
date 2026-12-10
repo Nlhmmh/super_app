@@ -153,7 +153,12 @@ const RadioPlayerOverlay = ({
           backdropStyle,
         ]}
       >
-        <Pressable style={{ flex: 1 }} onPress={() => setExpanded(false)} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("music.collapse-player")}
+          style={{ flex: 1 }}
+          onPress={() => setExpanded(false)}
+        />
       </Animated.View>
 
       <Animated.View
@@ -202,10 +207,14 @@ const RadioPlayerOverlay = ({
             }}
           >
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("music.expand-player")}
               onPress={() => setExpanded(true)}
               style={{
                 width: 52,
                 height: 52,
+                minWidth: 44,
+                minHeight: 44,
                 borderRadius: 12,
                 overflow: "hidden",
                 alignItems: "center",
@@ -217,6 +226,8 @@ const RadioPlayerOverlay = ({
             </TouchableOpacity>
             <View style={{ flex: 1, minWidth: 0 }} />
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("music.expand-player")}
               onPress={() => setExpanded(true)}
               style={{
                 position: "absolute",

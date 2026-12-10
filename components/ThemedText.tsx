@@ -85,6 +85,7 @@ export function ThemedText({
   if (type === TextType.LINK || type === TextType.OPEN_LINK) {
     return (
       <TouchableOpacity
+        accessibilityRole="link"
         onPress={async () => {
           if (!link) return;
           if (type === TextType.LINK) {

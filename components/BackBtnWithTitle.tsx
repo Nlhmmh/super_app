@@ -1,9 +1,9 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { useCommonStyles } from "@/utils/useCommonStyles";
-import { Ionicons } from "@expo/vector-icons";
+import IconButton from "@/components/IconButton";
 import { router } from "expo-router";
-import TouchableOpacity from "@/components/PressedButton";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { TextType, ThemedText } from "./ThemedText";
 import { ThemedView } from "./ThemedView";
 
@@ -17,6 +17,7 @@ const BackBtnWithTitle = ({
   rightElement?: ReactNode;
 }) => {
   const { theme } = useTheme();
+  const { t } = useTranslation();
   const commonStyles = useCommonStyles();
 
   const goBack = () => {
@@ -47,27 +48,25 @@ const BackBtnWithTitle = ({
       }}
     >
       {showBack && (
-        <TouchableOpacity
+        <IconButton
+          onIcon="arrow-back"
+          offIcon="arrow-back"
+          size={22}
+          touchTargetSize={44}
+          variant="primary"
+          accessibilityLabel={t("general.back")}
           onPress={goBack}
-          activeOpacity={0.8}
+          animatePress
+          hapticFeedback="light"
+          showShadow={false}
           style={{
             position: "absolute",
             left: 12,
-            width: 42,
-            height: 42,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 21,
-            backgroundColor: theme.primaryContainer,
+            width: 44,
+            height: 44,
             zIndex: 1,
           }}
-        >
-          <Ionicons
-            name="arrow-back"
-            size={22}
-            color={theme.onPrimaryContainer}
-          />
-        </TouchableOpacity>
+        />
       )}
       {rightElement && (
         <ThemedView

@@ -3,6 +3,7 @@ import { labelValuePair } from "@/utils/models";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import PressedButton from "@/components/PressedButton";
 import { ScrollView } from "react-native";
 import { ThemedText } from "./ThemedText";
@@ -28,6 +29,7 @@ const CustomDropdown = ({
   setParentScrollable?: (scrollable: boolean) => void;
 }) => {
   const { theme } = useTheme();
+  const { t } = useTranslation();
   const commonStyle = useCommonStyles();
 
   const handleSelectChange = useCallback(
@@ -51,10 +53,17 @@ const CustomDropdown = ({
       }}
     >
       <PressedButton
+        accessibilityRole="button"
+        accessibilityLabel={selected?.label ?? t("general.select-option")}
+        accessibilityState={{ expanded: isOpen }}
+        animatePress
+        hapticFeedback="selection"
+        showShadow={false}
         style={{
+          minHeight: 44,
           borderRadius: 32,
           paddingHorizontal: 16,
-          paddingVertical: 16,
+          paddingVertical: 12,
           backgroundColor: theme.background,
           flexDirection: "row",
           alignItems: "center",
@@ -95,6 +104,15 @@ const CustomDropdown = ({
             {list.map((item) => (
               <PressedButton
                 key={item.value}
+                accessibilityRole="radio"
+                accessibilityLabel={item.label}
+                accessibilityState={{
+                  selected: selected?.value === item.value,
+                }}
+                animatePress
+                hapticFeedback="selection"
+                showShadow={false}
+                style={{ minHeight: 44, justifyContent: "center" }}
                 onPress={() => handleSelectChange(item)}
               >
                 <ThemedText

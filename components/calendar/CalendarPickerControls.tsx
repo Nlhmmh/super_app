@@ -2,6 +2,8 @@ import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
 import { getCalendarPalette } from "@/theme/calendarTheme";
+import IconButton from "@/components/IconButton";
+import CustomButton from "@/components/CustomButton";
 import {
   getMonthGrid,
   SUPPORTED_YEAR_MAX,
@@ -160,8 +162,9 @@ export function GregorianDatePicker({
                 backgroundColor: "transparent",
               }}
             >
-              <TouchableOpacity
-                accessibilityRole="button"
+              <IconButton
+                onIcon="chevron-back"
+                offIcon="chevron-back"
                 accessibilityLabel={t("calendar.previous-month")}
                 disabled={
                   visibleMonth.getFullYear() === SUPPORTED_YEAR_MIN &&
@@ -169,15 +172,18 @@ export function GregorianDatePicker({
                 }
                 onPress={() => moveMonth(-1)}
                 style={styles.monthButton}
-              >
-                <Ionicons name="chevron-back" size={20} color={palette.text} />
-              </TouchableOpacity>
+                variant="subtle"
+                size={20}
+                touchTargetSize={44}
+                color={palette.text}
+              />
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel={t("calendar.choose-year")}
                 accessibilityState={{ expanded: yearJumpOpen }}
                 onPress={() => setYearJumpOpen((open) => !open)}
                 style={{
+                  minHeight: 44,
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 4,
@@ -195,8 +201,9 @@ export function GregorianDatePicker({
                   color={palette.muted}
                 />
               </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
+              <IconButton
+                onIcon="chevron-forward"
+                offIcon="chevron-forward"
                 accessibilityLabel={t("calendar.next-month")}
                 disabled={
                   visibleMonth.getFullYear() === SUPPORTED_YEAR_MAX &&
@@ -204,13 +211,11 @@ export function GregorianDatePicker({
                 }
                 onPress={() => moveMonth(1)}
                 style={styles.monthButton}
-              >
-                <Ionicons
-                  name="chevron-forward"
-                  size={20}
-                  color={palette.text}
-                />
-              </TouchableOpacity>
+                variant="subtle"
+                size={20}
+                touchTargetSize={44}
+                color={palette.text}
+              />
             </ThemedView>
 
             {yearJumpOpen ? (
@@ -246,11 +251,11 @@ export function GregorianDatePicker({
                     return (
                       <TouchableOpacity
                         key={year}
-                        accessibilityRole="button"
+                        accessibilityRole="radio"
                         accessibilityLabel={t("calendar.year-option", {
                           year: formatYear(year),
                         })}
-                        accessibilityState={{ selected }}
+                        accessibilityState={{ selected, checked: selected }}
                         onPress={() => {
                           setVisibleMonth(
                             new Date(year, visibleMonth.getMonth(), 1),
@@ -280,15 +285,13 @@ export function GregorianDatePicker({
                     );
                   })}
                 </ScrollView>
-                <TouchableOpacity
-                  accessibilityRole="button"
+                <CustomButton
+                  title={t("calendar.cancel")}
                   onPress={() => setYearJumpOpen(false)}
-                  style={styles.cancelButton}
-                >
-                  <ThemedText type={TextType.SM}>
-                    {t("calendar.cancel")}
-                  </ThemedText>
-                </TouchableOpacity>
+                  variant="secondary"
+                  size="small"
+                  style={{ alignSelf: "flex-end", minHeight: 44 }}
+                />
               </ThemedView>
             ) : (
               <>
@@ -313,9 +316,14 @@ export function GregorianDatePicker({
                     return (
                       <TouchableOpacity
                         key={toDateKey(cellDate)}
-                        accessibilityRole="button"
+                        accessibilityRole="radio"
+                        accessibilityLabel={cellDate.toLocaleDateString(
+                          useBurmese ? "my-MM" : "en-US",
+                          { dateStyle: "full" },
+                        )}
                         accessibilityState={{
                           selected,
+                          checked: selected,
                           disabled: !isSupported,
                         }}
                         disabled={!isSupported}
@@ -325,7 +333,7 @@ export function GregorianDatePicker({
                         }}
                         style={{
                           width: "13%",
-                          minHeight: 38,
+                          minHeight: 44,
                           alignItems: "center",
                           justifyContent: "center",
                           borderRadius: 10,
@@ -344,15 +352,13 @@ export function GregorianDatePicker({
                     );
                   })}
                 </ThemedView>
-                <TouchableOpacity
-                  accessibilityRole="button"
+                <CustomButton
+                  title={t("calendar.cancel")}
                   onPress={() => setVisible(false)}
-                  style={styles.cancelButton}
-                >
-                  <ThemedText type={TextType.SM}>
-                    {t("calendar.cancel")}
-                  </ThemedText>
-                </TouchableOpacity>
+                  variant="secondary"
+                  size="small"
+                  style={{ alignSelf: "flex-end", minHeight: 44 }}
+                />
               </>
             )}
           </ThemedView>
@@ -464,14 +470,17 @@ export function CalendarOptionPicker<T extends string>({
                   {title}
                 </ThemedText>
               </ThemedView>
-              <TouchableOpacity
-                accessibilityRole="button"
+              <IconButton
+                onIcon="close"
+                offIcon="close"
                 accessibilityLabel={t("calendar.cancel")}
                 onPress={() => setVisible(false)}
                 style={styles.monthButton}
-              >
-                <Ionicons name="close" size={22} color={palette.muted} />
-              </TouchableOpacity>
+                variant="subtle"
+                size={22}
+                touchTargetSize={44}
+                color={palette.muted}
+              />
             </ThemedView>
             <ScrollView
               contentContainerStyle={{ padding: 12, gap: 6 }}
@@ -482,8 +491,9 @@ export function CalendarOptionPicker<T extends string>({
                 return (
                   <TouchableOpacity
                     key={option.value}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
+                    accessibilityRole="radio"
+                    accessibilityLabel={option.label}
+                    accessibilityState={{ selected: active, checked: active }}
                     onPress={() => {
                       onChange(option.value);
                       setVisible(false);

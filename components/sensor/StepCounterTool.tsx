@@ -1,4 +1,4 @@
-import PressedButton from "@/components/PressedButton";
+import CustomButton from "@/components/CustomButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import {
@@ -620,6 +620,7 @@ export default function StepCounterTool({ active }: { active: boolean }) {
           )}
           onPress={() => void toggleNotifications()}
           secondary={!notificationEnabled}
+          selected={notificationEnabled}
         />
         {notificationError && (
           <ThemedText type={TextType.XSM} style={{ color: theme.error }}>
@@ -667,33 +668,21 @@ export default function StepCounterTool({ active }: { active: boolean }) {
           icon={running ? "pause-circle-outline" : "play-circle-outline"}
           label={t(running ? "sensor.pause" : "sensor.resume")}
           onPress={() => setRunning((value) => !value)}
+          selected={running}
         />
         <SensorActionButton
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={resetToday}
-          secondary
+          destructive
         />
       </View>
-      <PressedButton
-        accessibilityRole="button"
-        accessibilityLabel={t("sensor.steps.clear-history")}
+      <CustomButton
+        title={t("sensor.steps.clear-history")}
         onPress={confirmClearHistory}
-        style={{
-          minHeight: 42,
-          alignItems: "center",
-          justifyContent: "center",
-          borderRadius: 13,
-          backgroundColor: theme.errorContainer,
-        }}
-      >
-        <ThemedText
-          type={TextType.SM}
-          style={{ color: theme.onErrorContainer }}
-        >
-          {t("sensor.steps.clear-history")}
-        </ThemedText>
-      </PressedButton>
+        variant="destructive"
+        size="small"
+      />
     </SensorPanel>
   );
 }

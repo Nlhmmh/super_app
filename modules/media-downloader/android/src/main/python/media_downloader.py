@@ -196,6 +196,7 @@ def download(
     python_library_directory,
     output_directory,
     format_id,
+    progress_listener,
 ):
     os.makedirs(output_directory, exist_ok=True)
     options = _base_options(
@@ -204,6 +205,46 @@ def download(
         ffmpeg_library_directory,
         python_library_directory,
     )
+    progress_by_file = {}
+
+    def report_progress(progress):
+        if progress.get("status") not in ("downloading", "finished"):
+            return
+        info = progress.get("info_dict") or {}
+        video_id = info.get("id")
+        selected_format_id = info.get("format_id")
+        key = (
+            f"{video_id}:{selected_format_id}"
+            if video_id is not None and selected_format_id is not None
+            else progress.get("filename")
+            or progress.get("tmpfilename")
+            or "download"
+        )
+        previous = progress_by_file.get(key, {})
+        downloaded_bytes = int(progress.get("downloaded_bytes") or 0)
+        total_bytes = progress.get("total_bytes") or progress.get(
+            "total_bytes_estimate"
+        )
+        if total_bytes is None:
+            total_bytes = previous.get("total_bytes")
+        else:
+            total_bytes = int(total_bytes)
+        if progress.get("status") == "finished" and total_bytes is None:
+            total_bytes = downloaded_bytes
+        progress_by_file[key] = {
+            "downloaded_bytes": downloaded_bytes,
+            "total_bytes": total_bytes,
+        }
+        expected_bytes = (
+            sum(item["total_bytes"] for item in progress_by_file.values())
+            if all(item["total_bytes"] is not None for item in progress_by_file.values())
+            else None
+        )
+        progress_listener.onProgress(
+            sum(item["downloaded_bytes"] for item in progress_by_file.values()),
+            expected_bytes,
+        )
+
     options.update(
         {
             "format": "bestvideo+bestaudio/best",
@@ -211,7 +252,7 @@ def download(
             "merge_output_format": "mkv",
             "overwrites": False,
             "continuedl": True,
-            "progress_hooks": [],
+            "progress_hooks": [report_progress],
         }
     )
     try:

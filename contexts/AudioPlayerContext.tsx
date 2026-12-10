@@ -16,6 +16,7 @@ import {
   createPlaybackEvent,
   finishPlaybackEvent,
 } from "@/components/music/playbackHistoryStore";
+import { shouldClearPlaylistPlaybackIntent } from "@/components/music/musicPlaybackUtils";
 import React, {
   createContext,
   useCallback,
@@ -1444,7 +1445,14 @@ export function AudioPlayerProvider({
         status.currentIndex >= queueRef.current.length - 1
       ) {
         playlistWasPlayingRef.current = false;
-      } else if (!status.didJustFinish) {
+      } else if (
+        shouldClearPlaylistPlaybackIntent(
+          status,
+          status.loop !== "single" &&
+            (status.currentIndex < queueRef.current.length - 1 ||
+              (status.loop === "all" && queueRef.current.length > 1)),
+        )
+      ) {
         playlistWasPlayingRef.current = false;
       }
 

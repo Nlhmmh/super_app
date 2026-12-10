@@ -18,6 +18,7 @@ import MusicPlaybackOverlayContainer from "@/components/music/MusicPlaybackOverl
 import { FeaturePreferencesProvider } from "@/contexts/FeaturePreferencesContext";
 import { WeatherAstronomyProvider } from "@/contexts/WeatherAstronomyContext";
 import { DownloadManagerProvider } from "@/contexts/DownloadManagerContext";
+import { InteractionPreferencesProvider } from "@/contexts/InteractionPreferencesContext";
 
 export default function StackLayout() {
   useEffect(() => {
@@ -28,7 +29,9 @@ export default function StackLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <AppContent />
+          <InteractionPreferencesProvider>
+            <AppContent />
+          </InteractionPreferencesProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -57,26 +60,52 @@ function AppContent() {
             <FavouriteStationsProvider>
               <AudioPlayerProvider>
                 <FeaturePreferencesProvider>
-                <WeatherAstronomyProvider>
-                <View style={{ flex: 1 }}>
-                  <SafeAreaView
-                    edges={["top", "bottom"]}
-                    style={{ flex: 1, backgroundColor: theme.background }}
-                  >
-                    <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-                    <Pad height={5} />
-                    <DownloadManagerProvider>
-                      <Stack
-                        screenOptions={{
-                          headerShown: false,
-                          contentStyle: { backgroundColor: theme.background },
-                        }}
-                      />
-                    </DownloadManagerProvider>
-                  </SafeAreaView>
-                  <MusicPlaybackOverlayContainer />
-                </View>
-                </WeatherAstronomyProvider>
+                  <WeatherAstronomyProvider>
+                    <View style={{ flex: 1 }}>
+                      <SafeAreaView
+                        edges={["top", "bottom"]}
+                        style={{ flex: 1, backgroundColor: theme.background }}
+                      >
+                        <StatusBar
+                          style={scheme === "dark" ? "light" : "dark"}
+                        />
+                        <Pad height={5} />
+                        <DownloadManagerProvider>
+                          <Stack
+                            screenOptions={{
+                              headerShown: false,
+                              contentStyle: {
+                                backgroundColor: theme.background,
+                              },
+                            }}
+                          >
+                            <Stack.Screen
+                              name="search"
+                              options={{
+                                presentation: "modal",
+                                animation: "slide_from_bottom",
+                              }}
+                            />
+                            <Stack.Screen
+                              name="dashboard"
+                              options={{
+                                presentation: "modal",
+                                animation: "slide_from_bottom",
+                              }}
+                            />
+                            <Stack.Screen
+                              name="favourites"
+                              options={{
+                                presentation: "modal",
+                                animation: "slide_from_bottom",
+                              }}
+                            />
+                          </Stack>
+                        </DownloadManagerProvider>
+                      </SafeAreaView>
+                      <MusicPlaybackOverlayContainer />
+                    </View>
+                  </WeatherAstronomyProvider>
                 </FeaturePreferencesProvider>
               </AudioPlayerProvider>
             </FavouriteStationsProvider>

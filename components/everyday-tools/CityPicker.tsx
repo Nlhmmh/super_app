@@ -17,6 +17,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import IconButton from "@/components/IconButton";
 import PressedButton from "@/components/PressedButton";
 
 export default function CityPicker({
@@ -86,6 +87,8 @@ export default function CityPicker({
       onShow={() => setQuery("")}
     >
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={closeLabel}
         onPress={onClose}
         style={{
           flex: 1,
@@ -94,6 +97,7 @@ export default function CityPicker({
         }}
       >
         <Pressable
+          accessible={false}
           onPress={(event) => event.stopPropagation()}
           style={{
             maxHeight: "85%",
@@ -108,9 +112,12 @@ export default function CityPicker({
             <ThemedText type={TextType.L} bold>
               {title}
             </ThemedText>
-            <PressedButton onPress={onClose} accessibilityLabel={closeLabel}>
-              <Ionicons name="close" size={24} color={theme.text} />
-            </PressedButton>
+            <IconButton
+              onIcon="close"
+              offIcon="close"
+              accessibilityLabel={closeLabel}
+              onPress={onClose}
+            />
           </View>
           <TextInput
             value={query}
@@ -135,6 +142,7 @@ export default function CityPicker({
                   <PressedButton
                     key={city.id}
                     accessibilityRole="button"
+                    accessibilityLabel={`${getCityName(city, locale)}, ${city.countryCode}, ${city.timeZone}`}
                     accessibilityState={{ selected }}
                     onPress={() => {
                       onSelect(city);

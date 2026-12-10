@@ -15,6 +15,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+fun interface MediaDownloadProgressListener {
+  fun onProgress(downloadedBytes: Long, expectedBytes: Long?)
+}
+
 internal class MediaDownloaderEngine(private val context: Context) {
   private val pythonModule by lazy {
     synchronized(Python::class.java) {
@@ -51,7 +55,11 @@ internal class MediaDownloaderEngine(private val context: Context) {
     return parseResult(result)
   }
 
-  fun download(input: String, formatId: String?): Map<String, Any?> {
+  fun download(
+    input: String,
+    formatId: String?,
+    progressListener: MediaDownloadProgressListener? = null
+  ): Map<String, Any?> {
     ensureSupportedRuntime()
     val url = normalizeYoutubeUrl(input)
     val jobDirectory = File(context.filesDir, "media-tools/${UUID.randomUUID()}")
@@ -71,7 +79,8 @@ internal class MediaDownloaderEngine(private val context: Context) {
       ffmpegLibraryDirectory.absolutePath,
       pythonLibraryDirectory.absolutePath,
       jobDirectory.absolutePath,
-      formatId
+      formatId,
+      progressListener ?: MediaDownloadProgressListener { _, _ -> }
     ).toString()
     val response = parseResult(result).toMutableMap()
     val output = response["filePath"] as? String

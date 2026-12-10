@@ -23,6 +23,8 @@ import type {
 } from "../services/everyday-tools/currency/types.ts";
 import {
   cleanCurrencyPreferences,
+  createDefaultCurrencyPreferences,
+  migrateLegacyDefaultCurrencyPreferences,
 } from "../services/everyday-tools/currency/currencyPreferences.ts";
 import {
   cleanClockPreferences,
@@ -224,6 +226,61 @@ test("currency preferences clean invalid values and bound local history", () => 
   assert.deepEqual(preferences.targetCodes, ["MMK"]);
   assert.deepEqual(preferences.favoriteCodes, ["USD"]);
   assert.equal(preferences.customRates.length, 1);
+});
+
+test("currency converter defaults to one USD with five destinations", () => {
+  const preferences = createDefaultCurrencyPreferences();
+  assert.equal(preferences.baseCode, "USD");
+  assert.deepEqual(preferences.targetCodes, ["MMK", "JPY", "NZD", "SGD", "THB"]);
+  assert.deepEqual(
+    cleanCurrencyPreferences(preferences).targetCodes,
+    ["MMK", "JPY", "NZD", "SGD", "THB"],
+  );
+});
+
+test("legacy untouched currency defaults migrate while user-customized choices remain intact", () => {
+  const legacy = {
+    ...createDefaultCurrencyPreferences(),
+    baseCode: "USD",
+    targetCodes: ["MMK", "NZD", "EUR"],
+  };
+  const migrated = migrateLegacyDefaultCurrencyPreferences(legacy);
+  assert.equal(migrated.baseCode, "USD");
+  assert.deepEqual(migrated.targetCodes, ["MMK", "JPY", "NZD", "SGD", "THB"]);
+  const customized = {
+    ...legacy,
+    targetCodes: ["MMK", "EUR", "NZD"],
+    recentCodes: ["JPY"],
+  };
+  assert.equal(migrateLegacyDefaultCurrencyPreferences(customized), customized);
+});
+
+test("previous MMK multi-currency defaults migrate to the USD source", () => {
+  const previousFour = {
+    ...createDefaultCurrencyPreferences(),
+    baseCode: "MMK",
+    targetCodes: ["USD", "JPY", "NZD", "SGD"],
+  };
+  assert.deepEqual(
+    migrateLegacyDefaultCurrencyPreferences(previousFour),
+    {
+      ...previousFour,
+      baseCode: "USD",
+      targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
+    },
+  );
+  const previousFive = {
+    ...previousFour,
+    targetCodes: ["USD", "JPY", "NZD", "SGD", "THB"],
+  };
+  assert.deepEqual(
+    migrateLegacyDefaultCurrencyPreferences(previousFive),
+    {
+      ...previousFive,
+      baseCode: "USD",
+      targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
+    },
+  );
 });
 
 test("timezone calculations support half-hour, quarter-hour and seasonal offsets", () => {

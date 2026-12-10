@@ -557,7 +557,7 @@ export default function BarometerTool({ active }: { active: boolean }) {
           icon="refresh-outline"
           label={t("sensor.barometer.reset-reference")}
           onPress={() => setReference(null)}
-          secondary
+          destructive
         />
       </ThemedView>
 
@@ -575,12 +575,13 @@ export default function BarometerTool({ active }: { active: boolean }) {
           icon={running ? "pause-circle-outline" : "play-circle-outline"}
           label={t(running ? "sensor.pause" : "sensor.resume")}
           onPress={() => setRunning((value) => !value)}
+          selected={running}
         />
         <SensorActionButton
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={reset}
-          secondary
+          destructive
         />
       </ThemedView>
       <ThemedView style={{ flexDirection: "row", gap: 8 }}>
@@ -645,7 +646,7 @@ export default function BarometerTool({ active }: { active: boolean }) {
                 icon="trash-outline"
                 label={t("sensor.barometer.delete-session")}
                 onPress={() => deleteSession(session.id)}
-                secondary
+                destructive
               />
             </ThemedView>
           ))

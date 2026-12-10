@@ -1,7 +1,6 @@
 import MyanmarCalendarHelp from "@/components/calendar/MyanmarCalendarHelp";
-import PressedButton from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
 import { StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import Svg, { Circle, Path } from "react-native-svg";
 import { useTranslation } from "react-i18next";
@@ -62,17 +61,17 @@ export default function CalendarHeritageHeader({
         </Svg>
       )}
 
-      <PressedButton
-        accessibilityRole="button"
+      <IconButton
+        onIcon="arrow-back"
+        offIcon="arrow-back"
         accessibilityLabel={t("calendar.back")}
         onPress={goBack}
-        style={[
-          styles.actionButton,
-          { backgroundColor: "rgba(255,255,255,0.12)" },
-        ]}
-      >
-        <Ionicons name="arrow-back" size={22} color={palette.gold} />
-      </PressedButton>
+        color={palette.gold}
+        variant="subtle"
+        size={22}
+        touchTargetSize={44}
+        style={styles.actionButton}
+      />
 
       <View style={styles.titleContainer}>
         <Text
@@ -89,17 +88,17 @@ export default function CalendarHeritageHeader({
       </View>
 
       <MyanmarCalendarHelp />
-      <PressedButton
-        accessibilityRole="button"
+      <IconButton
+        onIcon="settings-outline"
+        offIcon="settings-outline"
         accessibilityLabel={t("calendar.settings")}
         onPress={onSettingsPress}
-        style={[
-          styles.actionButton,
-          { backgroundColor: "rgba(255,255,255,0.12)" },
-        ]}
-      >
-        <Ionicons name="settings-outline" size={21} color={palette.gold} />
-      </PressedButton>
+        color={palette.gold}
+        variant="subtle"
+        size={21}
+        touchTargetSize={44}
+        style={styles.actionButton}
+      />
     </View>
   );
 }

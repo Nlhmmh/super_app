@@ -1,11 +1,14 @@
+import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
-import PressedButton from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import type { AudioTrack } from "@/contexts";
 import { useAudioPlayer } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -105,6 +108,7 @@ export default function SmartPlaylistsPanel({
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const { hapticsEnabled, hapticsReady } = useInteractionPreferences();
   const player = useAudioPlayer();
   const [savedPlaylists, setSavedPlaylists] = useState<SavedSmartPlaylist[]>(
     [],
@@ -267,6 +271,7 @@ export default function SmartPlaylistsPanel({
     }
     try {
       await saveSmartPlaylist(name, criteria, editingId);
+      triggerHapticFeedback("success", hapticsReady && hapticsEnabled);
       setEditorOpen(false);
       setEditingId(undefined);
       setForm(EMPTY_FORM);
@@ -280,6 +285,7 @@ export default function SmartPlaylistsPanel({
   const removeRule = async (id: string) => {
     try {
       await deleteSmartPlaylist(id);
+      triggerHapticFeedback("selection", hapticsReady && hapticsEnabled);
       setSavedPlaylists((current) =>
         current.filter((playlist) => playlist.id !== id),
       );
@@ -343,9 +349,15 @@ export default function SmartPlaylistsPanel({
           }}
         >
           <ThemedText bold>{t("music.smart-playlists")}</ThemedText>
-          <PressedButton
-            accessibilityRole="button"
+          <CommonButton
+            iconName="add"
+            iconSize={18}
+            text={t("music.create-smart-playlist")}
+            textType={TextType.SM}
+            variant="primary"
             accessibilityLabel={t("music.create-smart-playlist")}
+            animatePress
+            hapticFeedback="light"
             onPress={() => {
               setEditingId(undefined);
               setForm(EMPTY_FORM);
@@ -356,17 +368,10 @@ export default function SmartPlaylistsPanel({
               flexDirection: "row",
               alignItems: "center",
               gap: 4,
+              minHeight: 44,
               paddingHorizontal: 10,
-              paddingVertical: 6,
-              borderRadius: 16,
-              backgroundColor: theme.primaryContainer,
             }}
-          >
-            <Ionicons name="add" size={18} color={theme.onPrimaryContainer} />
-            <ThemedText type={TextType.SM}>
-              {t("music.create-smart-playlist")}
-            </ThemedText>
-          </PressedButton>
+          />
         </ThemedView>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <ThemedView style={{ flexDirection: "row", gap: 8 }}>
@@ -395,7 +400,13 @@ export default function SmartPlaylistsPanel({
                   backgroundColor: theme.secondaryContainer,
                 }}
               >
-                <PressedButton
+                <CommonButton
+                  iconName="options-outline"
+                  iconSize={17}
+                  text={saved.name}
+                  textType={TextType.SM}
+                  variant="secondary"
+                  accessibilityLabel={saved.name}
                   onPress={() =>
                     void openSmartPlaylist({
                       kind: "saved",
@@ -408,40 +419,28 @@ export default function SmartPlaylistsPanel({
                     alignItems: "center",
                     gap: 6,
                     paddingHorizontal: 10,
-                    paddingVertical: 9,
+                    minHeight: 44,
                   }}
-                >
-                  <Ionicons
-                    name="options-outline"
-                    size={17}
-                    color={theme.onSecondaryContainer}
-                  />
-                  <ThemedText type={TextType.SM} numberOfLines={1}>
-                    {saved.name}
-                  </ThemedText>
-                </PressedButton>
-                <PressedButton
+                  iconColor={theme.onSecondaryContainer}
+                />
+                <IconButton
+                  onIcon="create-outline"
+                  offIcon="create-outline"
+                  size={16}
                   accessibilityLabel={t("music.edit-smart-playlist")}
                   onPress={() => editSaved(saved)}
-                  style={{ padding: 8 }}
-                >
-                  <Ionicons
-                    name="create-outline"
-                    size={16}
-                    color={theme.onSecondaryContainer}
-                  />
-                </PressedButton>
-                <PressedButton
+                  touchTargetSize={44}
+                  color={theme.onSecondaryContainer}
+                />
+                <IconButton
+                  onIcon="close"
+                  offIcon="close"
+                  size={16}
                   accessibilityLabel={t("music.delete-smart-playlist")}
                   onPress={() => void removeRule(saved.id)}
-                  style={{ padding: 8 }}
-                >
-                  <Ionicons
-                    name="close"
-                    size={16}
-                    color={theme.onSecondaryContainer}
-                  />
-                </PressedButton>
+                  touchTargetSize={44}
+                  color={theme.onSecondaryContainer}
+                />
               </ThemedView>
             ))}
           </ThemedView>
@@ -606,23 +605,25 @@ function SmartPlaylistChip({
 }) {
   const { theme } = useTheme();
   return (
-    <PressedButton
-      accessibilityRole="button"
-      accessibilityHint={description}
+    <CommonButton
+      iconName={icon}
+      iconSize={17}
+      text={name}
+      textType={TextType.SM}
+      variant="secondary"
+      accessibilityLabel={`${name}. ${description}`}
+      animatePress
+      hapticFeedback="selection"
       onPress={onPress}
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
         paddingHorizontal: 11,
-        paddingVertical: 9,
-        borderRadius: 18,
-        backgroundColor: theme.secondaryContainer,
+        minHeight: 44,
       }}
-    >
-      <Ionicons name={icon} size={17} color={theme.onSecondaryContainer} />
-      <ThemedText type={TextType.SM}>{name}</ThemedText>
-    </PressedButton>
+      iconColor={theme.onSecondaryContainer}
+    />
   );
 }
 

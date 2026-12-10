@@ -20,6 +20,7 @@ import CustomScrollView from "@/components/CustomScrollView";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import TouchableOpacity from "@/components/PressedButton";
+import CustomButton from "@/components/CustomButton";
 import { createSosPattern, getAutoOffDeadline, remainingTimeSeconds } from "@/services/flashlight";
 import { useTheme } from "@/theme/ThemeContext";
 
@@ -487,10 +488,12 @@ export default function FlashlightScreen() {
                   {DURATION_OPTIONS.map((seconds) => (
                     <TouchableOpacity
                       key={seconds}
-                      accessibilityRole="button"
+                      accessibilityRole="radio"
+                      accessibilityLabel={formatDuration(seconds, t)}
                       accessibilityState={{
                         selected: preferences.durationSeconds === seconds,
                         disabled: flashlightActive || busy,
+                        checked: preferences.durationSeconds === seconds,
                       }}
                       disabled={flashlightActive || busy}
                       onPress={() => selectDuration(seconds)}
@@ -539,27 +542,13 @@ export default function FlashlightScreen() {
                       paddingHorizontal: 12,
                     }}
                   />
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    disabled={flashlightActive || busy}
+                  <CustomButton
+                    title={t("utilities.flashlight.set-custom")}
                     onPress={saveCustomDuration}
-                    style={{
-                      minHeight: 44,
-                      paddingHorizontal: 16,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderRadius: 12,
-                      backgroundColor: theme.secondaryContainer,
-                    }}
-                  >
-                    <ThemedText
-                      type={TextType.SM}
-                      bold
-                      style={{ color: theme.onSecondaryContainer }}
-                    >
-                      {t("utilities.flashlight.set-custom")}
-                    </ThemedText>
-                  </TouchableOpacity>
+                    variant="secondary"
+                    size="small"
+                    disabled={flashlightActive || busy}
+                  />
                 </ThemedView>
               </ThemedView>
               <ThemedView style={{ gap: 8, backgroundColor: "transparent" }}>
@@ -577,9 +566,13 @@ export default function FlashlightScreen() {
                   {BATTERY_THRESHOLDS.map((threshold) => (
                     <TouchableOpacity
                       key={threshold}
-                      accessibilityRole="button"
+                      accessibilityRole="radio"
+                      accessibilityLabel={threshold === 0
+                        ? t("utilities.flashlight.disabled")
+                        : `${threshold}%`}
                       accessibilityState={{
                         selected: preferences.lowBatteryThreshold === threshold,
+                        checked: preferences.lowBatteryThreshold === threshold,
                       }}
                       onPress={() =>
                         updatePreferences({ lowBatteryThreshold: threshold })
@@ -626,63 +619,25 @@ export default function FlashlightScreen() {
               {t("utilities.flashlight.permission-note")}
             </ThemedText>
           )}
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityState={{ disabled: loading || busy }}
-            disabled={loading || busy}
+          <CustomButton
+            title={flashlightActive
+              ? t("utilities.flashlight.stop")
+              : busy
+                ? t("utilities.flashlight.starting")
+                : t("utilities.flashlight.start")}
             onPress={toggle}
-            style={{
-              minHeight: 54,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-              borderRadius: 16,
-              backgroundColor: flashlightActive
-                ? theme.errorContainer
-                : theme.primaryContainer,
-              opacity: loading || busy ? 0.6 : 1,
-            }}
-          >
-            {busy && (
-              <ActivityIndicator
-                color={
-                  flashlightActive
-                    ? theme.onErrorContainer
-                    : theme.onPrimaryContainer
-                }
-              />
-            )}
-            <ThemedText
-              bold
-              style={{
-                color: flashlightActive
-                  ? theme.onErrorContainer
-                  : theme.onPrimaryContainer,
-              }}
-            >
-              {flashlightActive
-                ? t("utilities.flashlight.stop")
-                : busy
-                  ? t("utilities.flashlight.starting")
-                  : t("utilities.flashlight.start")}
-            </ThemedText>
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityRole="button"
-            disabled={loading || busy || flashlightActive}
+            variant={flashlightActive ? "destructive" : "primary"}
+            size="large"
+            loading={busy}
+            disabled={loading}
+            selected={flashlightActive}
+          />
+          <CustomButton
+            title={t("utilities.flashlight.sos")}
             onPress={confirmSos}
-            style={{
-              minHeight: 48,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 14,
-              backgroundColor: theme.surfaceVariant,
-              opacity: loading || busy || flashlightActive ? 0.6 : 1,
-            }}
-          >
-            <ThemedText bold>{t("utilities.flashlight.sos")}</ThemedText>
-          </TouchableOpacity>
+            variant="secondary"
+            disabled={loading || busy || flashlightActive}
+          />
         </ThemedView>
       </CustomScrollView>
     </ThemedView>

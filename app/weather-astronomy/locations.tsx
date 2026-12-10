@@ -84,6 +84,8 @@ export default function WeatherLocationsScreen() {
           {results.map((item) => (
             <TouchableOpacity
               key={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.name}${item.country ? `, ${item.country}` : ""}`}
               onPress={() => choose({ id: `place-${item.id}`, name: item.name, country: item.country, latitude: item.latitude, longitude: item.longitude, timezone: item.timezone || "UTC", lastAccessedAt: Date.now() })}
               style={{ minHeight: 64, borderRadius: 16, borderWidth: 1, borderColor: theme.outlineVariant, backgroundColor: theme.surface, flexDirection: "row", alignItems: "center", padding: 12, gap: 10 }}
             >
@@ -98,6 +100,9 @@ export default function WeatherLocationsScreen() {
           {locations.map((item) => (
             <TouchableOpacity
               key={item.id}
+              accessibilityRole="radio"
+              accessibilityLabel={`${item.name}, ${item.timezone}`}
+              accessibilityState={{ selected: location.id === item.id, checked: location.id === item.id }}
               onPress={() => selectLocation(item)}
               style={{ minHeight: 64, borderRadius: 16, backgroundColor: location.id === item.id ? theme.primaryContainer : theme.surface, borderWidth: 1, borderColor: location.id === item.id ? theme.primary : theme.outlineVariant, flexDirection: "row", alignItems: "center", padding: 12, gap: 10 }}
             >

@@ -1,7 +1,8 @@
 import { useTheme } from "@/theme/ThemeContext";
+import IconButton from "@/components/IconButton";
 import { Ionicons } from "@expo/vector-icons";
-import TouchableOpacity from "@/components/PressedButton";
 import { Platform, TextInput } from "react-native";
+import { useTranslation } from "react-i18next";
 import { ThemedView } from "./ThemedView";
 
 export default function SearchBar({
@@ -22,6 +23,7 @@ export default function SearchBar({
   clearAccessibilityLabel?: string;
 }) {
   const { theme } = useTheme();
+  const { t } = useTranslation();
   const searchBarColors = {
     textColor: theme.accentBlue,
     iconColor: theme.accentBlue,
@@ -61,37 +63,59 @@ export default function SearchBar({
         placeholder={placeholder}
       />
       {searchText.length > 0 && (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={clearAccessibilityLabel}
+        <IconButton
+          onIcon="close-circle-outline"
+          offIcon="close-circle-outline"
+          size={22}
+          touchTargetSize={44}
+          color={searchBarColors.iconColor}
+          accessibilityLabel={
+            clearAccessibilityLabel ?? t("featurePreferences.clearSearch")
+          }
+          animatePress
+          hapticFeedback="light"
+          showShadow={false}
           onPress={() => setSearchText("")}
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-        >
-          <Ionicons name="close-circle-outline" size={22} color={searchBarColors.iconColor} />
-        </TouchableOpacity>
+        />
       )}
       {onPressCountryOptions && (
-        <TouchableOpacity onPress={onPressCountryOptions}>
-          <Ionicons
-            name="earth-outline"
-            size={24}
-            color={searchBarColors.iconColor}
-          />
-        </TouchableOpacity>
+        <IconButton
+          onIcon="earth-outline"
+          offIcon="earth-outline"
+          size={24}
+          color={searchBarColors.iconColor}
+          accessibilityLabel={t("radio.country")}
+          animatePress
+          hapticFeedback="light"
+          showShadow={false}
+          onPress={onPressCountryOptions}
+        />
       )}
       {onPressLanguageOptions && (
-        <TouchableOpacity onPress={onPressLanguageOptions}>
-          <Ionicons
-            name="language-outline"
-            size={24}
-            color={searchBarColors.iconColor}
-          />
-        </TouchableOpacity>
+        <IconButton
+          onIcon="language-outline"
+          offIcon="language-outline"
+          size={24}
+          color={searchBarColors.iconColor}
+          accessibilityLabel={t("radio.language")}
+          animatePress
+          hapticFeedback="light"
+          showShadow={false}
+          onPress={onPressLanguageOptions}
+        />
       )}
       {onPressFavourites && (
-        <TouchableOpacity onPress={onPressFavourites}>
-          <Ionicons name="heart" size={24} color={searchBarColors.iconColor} />
-        </TouchableOpacity>
+        <IconButton
+          onIcon="heart"
+          offIcon="heart"
+          size={24}
+          color={searchBarColors.iconColor}
+          accessibilityLabel={t("radio.radio-favorites")}
+          animatePress
+          hapticFeedback="light"
+          showShadow={false}
+          onPress={onPressFavourites}
+        />
       )}
     </ThemedView>
   );

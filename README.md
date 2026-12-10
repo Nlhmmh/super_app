@@ -1,13 +1,14 @@
 # Super App
 
-Super App is a cross-platform mobile app built with Expo, React Native, and TypeScript. It brings radio, local music, a Myanmar Calendar, Device & System utilities, and a sensor toolkit into one place, with English and Burmese interfaces and light and dark themes.
+Super App is a cross-platform mobile app built with Expo, React Native, and TypeScript. It brings radio, local music, a Myanmar Calendar, Device & System utilities, a sensor toolkit, and offline Health & Lifestyle estimates into one place, with English and Burmese interfaces and light and dark themes.
 
 ## Features
 
-- **Personalized Home dashboard**: global feature search, reorderable favourite tools, bounded recent history, and configurable dashboard sections with local persistence.
+- **Personalized Home dashboard**: global feature search, reorderable favourite tools, bounded recent history, and configurable dashboard sections with local persistence. Home cards use brief spring press feedback and a one-time staggered entrance; feature icons have interaction-specific motion; search sticks while scrolling; sections reveal once, the header compacts, and a scroll-to-top action appears on long pages. The floating tab indicator tracks the active route, and optional bottom-navigation auto-hide is off by default.
 - **Weather & Astronomy**: Open-Meteo weather forecasts with local caching, offline Suncalc solar calculations, lunar phase and Myanmar calendar integration, saved locations and local reminder scheduling.
 - **Everyday Tools**: offline city-based World Clock, DST-aware timezone conversion and meeting planning, plus a currency converter with daily reference rates, locally entered rates, fee estimates and device-only rate history.
 - **Media Tools**: analyze public YouTube videos on Android with yt-dlp, choose an available audio or video stream, and download authorized media on-device. Direct HTTPS downloads, a local SQLite queue, and offline media browsing/playback are also available.
+- **Health & Lifestyle**: offline adult BMI and calorie/macronutrient estimates, optional secure profile, explicitly saved calculation history, trends, settings, and bilingual reference help. Results are educational estimates, not medical advice.
 
 - **Radio**
   - Browse International stations from [Radio Browser](https://www.radio-browser.info/), with search and country, language, and tag filters.
@@ -15,11 +16,11 @@ Super App is a cross-platform mobile app built with Expo, React Native, and Type
   - Play stations, save favourites, and display stations in a grid or list.
   - Use bundled artwork when a station does not provide a working image.
 - **Myanmar Calendar**: browse a swipeable, responsive month grid with Burmese lunar details, holidays, observances, and personal events; jump by month or year; and convert between Gregorian and Myanmar dates. Calendar-specific heritage styling adapts to light and dark themes, while week-start and display options are saved on-device.
-- **Music Player**: browse and play local audio through compact, theme-aware library cards with track actions and details, and a gesture-driven player; manage playlists and smart playlists, view listening insights and yearly summaries, and use background playback controls.
+- **Music Player**: browse and play local audio through compact, theme-aware library cards with track actions and details, and a gesture-driven player; manage playlists and smart playlists, view listening insights and yearly summaries, and use background playback controls. Music transitions respect the global motion mode and system reduced-motion setting; artwork defaults to the Vinyl Record presentation, and style choices are stored locally.
 - **Audio visualizer**: view spectrum bars, mirrored spectrum, circular spectrum, or a minimal sampled waveform in an artwork-sized area of the expanded music player. Choose Battery Saver or High Quality in Player Settings; High Quality is the default, and sampling pauses when the visualizer is not visible or playback is stopped.
 - **Device & System**: open Phone Info for device specifications and cellular details, or use the Network Monitor, Internet Speed Test, Battery Monitor, Hardware Diagnostics, Expo Camera-based Flashlight, and Screen Light tools. The flashlight hides the camera preview and captures no media.
 - **Sensor Toolkit**: use the compass, spirit level, inclinometer, motion detector, vibration meter, and other device sensor and location tools. Hardware-dependent tools detect unsupported sensors and explain availability.
-- **Settings**: select the app language and theme, edit the display name and profile image, or clear saved settings.
+- **Settings**: select the app language and theme, edit the display name and profile image, toggle local haptic feedback, and configure Performance, Balanced, Expressive, or None motion modes with independent animation options.
 - **Audio playback**: continue listening while navigating the app; background playback is configured for iOS and Android. Sensor readings and music visualization are processed locally.
 
 ## Media Tools
@@ -116,6 +117,7 @@ Keep UI components focused on rendering and coordinating interactions. Put domai
 | `app/utilities/`       | Device & System hub, Phone Info, and utility routes                                |
 | `app/weather-astronomy/` | Weather, solar, lunar, saved locations, settings, and help routes                 |
 | `app/everyday-tools/`  | Currency, World Clock, timezone conversion, settings, and help routes              |
+| `app/health-lifestyle/` | Health dashboard, calculators, profile, history, settings, and help routes         |
 | `components/`          | Shared UI components, including radio station cards and the mini player            |
 | `components/media-tools/` | Media Tools screens and local playback/download UI                              |
 | `features/`            | Central feature registry, search ranking, navigation, usage tracking, and preferences |
@@ -126,13 +128,14 @@ Keep UI components focused on rendering and coordinating interactions. Put domai
 | `components/sensor/`   | Sensor tools, shared measurement UI, and help                                      |
 | `components/utilities/` | Device & System screens and the in-app utilities guide                            |
 | `components/everyday-tools/` | Currency, clock, timezone, help, and settings implementations                 |
+| `components/health-lifestyle/` | Health dashboard, calculators, profile/history screens, charts, and help UI  |
 | `components/weather-astronomy/` | Weather and astronomy implementations                                       |
 | `contexts/`            | Shared app state for playback, favourites, language, country, and user preferences |
 | `utils/`               | Calendar, sensor, radio, API, permission, and validation logic                     |
 | `assets/images/radio/` | Bundled radio artwork used as fallback images                                      |
 | `i18n/` and `locales/` | Localization setup and English (`en-US`) / Burmese (`my-MM`) translations          |
 | `theme/`               | Theme definitions and theme context                                                |
-| `services/`            | Weather and astronomy providers plus Everyday Tools currency and clock services     |
+| `services/`            | Local health persistence, weather/astronomy providers, currency, and clock services |
 | `data/everyday-tools/` | Bundled currency metadata and offline GeoNames-derived city catalog                |
 | `AGENTS.md`            | Contributor guidance for implementation and validation                             |
 | `PROJECT_CONTEXT.md`   | Detailed architecture, route, and data-ownership guide                            |
@@ -148,9 +151,15 @@ Astronomical calculations use Suncalc. Civil, nautical and astronomical twilight
 
 ## Everyday Tools data
 
-The Currency Converter requests the latest USD-based reference dataset from [ExchangeRate-API](https://www.exchangerate-api.com/docs/free). It displays provider attribution, caches responses and locally collected snapshots on the device for end-user use, and does not bundle or redistribute provider rate data. The provider has no historical endpoint in this integration, so the chart only shows snapshots collected by this installation. Myanmar Kyat reference values are informational and can differ substantially from bank or market transaction rates; custom rates must be entered by the user and are not independently verified. Do not treat estimates or fee calculations as guaranteed quotes.
+The Currency Converter defaults to an input of 1 USD and compares it against MMK, JPY, NZD, SGD, and THB; the source and destinations can be changed. It requests the latest USD-based reference dataset from [ExchangeRate-API](https://www.exchangerate-api.com/docs/free). It displays provider attribution, caches responses and locally collected snapshots on the device for end-user use, and does not bundle or redistribute provider rate data. The provider has no historical endpoint in this integration, so the chart only shows snapshots collected by this installation. Myanmar Kyat reference values are informational and can differ substantially from bank or market transaction rates; custom rates must be entered by the user and are not independently verified. Do not treat estimates or fee calculations as guaranteed quotes.
 
 The offline World Clock city catalog is derived from [GeoNames](https://www.geonames.org/) data and is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); attribution is shown in the app. Clock, DST, timezone-conversion and meeting calculations use IANA timezone data provided by the JavaScript runtime. Currency and clock preferences, conversion history, and cached rates are stored locally and can be cleared independently in Everyday Tools settings.
+
+## Health & Lifestyle
+
+Health & Lifestyle is available under `/health-lifestyle`. BMI and Mifflin–St Jeor BMR/TDEE estimates, activity multipliers, energy conversions, and illustrative macronutrient splits run on-device without a network service. The standard calculators are intended for adults 18 and older. Pregnancy or breastfeeding suppresses calorie targets, and targets below 1,500 kcal/day are hidden as a cautious app display rule, not a medical safety threshold. The module is educational and does not diagnose conditions or provide personalized medical or dietary advice.
+
+The optional profile is stored with Expo SecureStore. Calculation history is saved only when the user explicitly chooses Save to history; history saving is enabled in settings by default and uses local SQLite, which is not encrypted by this app. Profile and history can be deleted separately. No health values are sent to external APIs or included in module logs. The offline help screen explains BMI limitations, calculation assumptions, the target suppression rule, and references including WHO adult BMI guidance and Mifflin et al. (1990).
 
 ## Radio data
 
@@ -161,6 +170,7 @@ Additional Myanmar stations are bundled in `utils/additionalStations.ts`, so tho
 ## Platform notes
 
 - Audio background modes are configured in `app.json`.
+- Home haptics use Expo Haptics and can be disabled in Settings. Motion preferences are stored locally, default to Balanced, and always defer to the system reduced-motion setting. The mini-player artwork and entrance transitions use Reanimated; its decorative equalizer runs only during active playback while Home is visible. Android release-build performance has not been measured for these Home changes.
 - Android music-library access requests audio-file permission; iOS local tracks can be selected from Files.
 - Android audio visualization uses a small local patch to `expo-audio`. `npm install` reapplies it through the `postinstall` script; rebuild the native Android app after dependency or native-code changes.
 - The sensor toolkit works offline. Location and sound tools request their respective device permissions when opened; availability and measurement accuracy depend on the phone's hardware.

@@ -1,8 +1,9 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
+import CommonButton from "@/components/CommonButton";
 import HeaderActionButton from "@/components/HeaderActionButton";
+import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import PressedButton from "@/components/PressedButton";
 import { useDownloadManager } from "@/contexts/DownloadManagerContext";
 import { useAudioPlayer } from "@/contexts/AudioPlayerContext";
 import {
@@ -21,6 +22,7 @@ import { inspectDirectMediaUrl } from "@/services/media-tools/providers/DirectDo
 import { useFeatureUsage } from "@/features/useFeatureUsage";
 import { useTheme } from "@/theme/ThemeContext";
 import { normalizeMediaUrl } from "@/utils/media-tools/urlValidator";
+import { getDownloadProgressRatio } from "@/utils/media-tools/downloadProgress";
 import {
   getRecommendedYoutubeFormat,
   getYoutubeFormats,
@@ -102,52 +104,33 @@ function ActionButton({
   onPress,
   tone = "primary",
   disabled = false,
+  selected = false,
 }: {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
   tone?: "primary" | "secondary" | "danger";
   disabled?: boolean;
+  selected?: boolean;
 }) {
-  const { theme } = useTheme();
-  const colors =
-    tone === "primary"
-      ? {
-          backgroundColor: theme.primaryContainer,
-          color: theme.onPrimaryContainer,
-        }
-      : tone === "danger"
-        ? {
-            backgroundColor: theme.errorContainer,
-            color: theme.onErrorContainer,
-          }
-        : {
-            backgroundColor: theme.surfaceVariant,
-            color: theme.onSurfaceVariant,
-          };
   return (
-    <PressedButton
-      accessibilityRole="button"
+    <CommonButton
+      text={label}
+      iconName={icon}
+      iconSize={18}
+      textType={TextType.SM}
+      bold
+      variant={tone === "danger" ? "destructive" : tone}
+      size="small"
+      selected={selected}
       accessibilityLabel={label}
       disabled={disabled}
       onPress={onPress}
       style={{
         minHeight: 46,
         flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 7,
-        paddingHorizontal: 14,
-        borderRadius: 14,
-        backgroundColor: colors.backgroundColor,
-        opacity: disabled ? 0.55 : 1,
       }}
-    >
-      <Ionicons name={icon} size={18} color={colors.color} />
-      <ThemedText type={TextType.SM} bold style={{ color: colors.color }}>
-        {label}
-      </ThemedText>
-    </PressedButton>
+    />
   );
 }
 
@@ -546,6 +529,7 @@ function Downloader() {
                       label={t(`mediaTools.${tab}`)}
                       icon={tab === "video" ? "videocam" : "musical-notes"}
                       tone={mediaTab === tab ? "primary" : "secondary"}
+                      selected={mediaTab === tab}
                       onPress={() => setMediaTab(tab)}
                     />
                   ))}
@@ -705,6 +689,7 @@ function Downloader() {
                           label={t(`mediaTools.${tab}`)}
                           icon={tab === "video" ? "videocam" : "musical-notes"}
                           tone={mediaTab === tab ? "primary" : "secondary"}
+                          selected={mediaTab === tab}
                           onPress={() => setMediaTab(tab)}
                         />
                       ))}
@@ -767,10 +752,11 @@ function DownloadCard({
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const progress =
-    item.expectedBytes && item.expectedBytes > 0
-      ? Math.min(1, item.downloadedBytes / item.expectedBytes)
-      : 0;
+  const progress = getDownloadProgressRatio(
+    item.downloadedBytes,
+    item.expectedBytes,
+  );
+  const progressPercent = progress === null ? null : Math.round(progress * 100);
   const secondsRemaining =
     speed && item.expectedBytes
       ? Math.ceil(
@@ -798,7 +784,7 @@ function DownloadCard({
         item.status === "preparing" ||
         item.status === "processing") && (
         <ThemedView style={{ gap: 5 }}>
-          {item.expectedBytes !== null && item.expectedBytes > 0 ? (
+          {progress !== null ? (
             <ThemedView
               style={{
                 height: 7,
@@ -809,7 +795,7 @@ function DownloadCard({
             >
               <ThemedView
                 style={{
-                  width: `${Math.round(progress * 100)}%`,
+                  width: `${progressPercent}%`,
                   height: "100%",
                   backgroundColor: theme.primary,
                 }}
@@ -819,6 +805,7 @@ function DownloadCard({
             <ActivityIndicator color={theme.primary} size="small" />
           )}
           <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+            {progressPercent !== null ? `${progressPercent}% · ` : ""}
             {formatBytes(item.downloadedBytes)} /{" "}
             {formatBytes(item.expectedBytes)}
             {speed && speed > 0 ? ` · ${formatBytes(speed)}/s` : ""}
@@ -1147,6 +1134,7 @@ function MediaLibrary() {
                     : "videocam"
               }
               tone={filter === item ? "primary" : "secondary"}
+              selected={filter === item}
               onPress={() => setFilter(item)}
             />
           ))}
@@ -1156,6 +1144,7 @@ function MediaLibrary() {
             }
             icon={layout === "list" ? "grid" : "list"}
             tone="secondary"
+            selected={layout === "grid"}
             onPress={() => setLayout(layout === "list" ? "grid" : "list")}
           />
         </View>
@@ -1448,6 +1437,7 @@ function OfflinePlayer() {
               player.playing ? t("mediaTools.pause") : t("mediaTools.play")
             }
             icon={player.playing ? "pause" : "play"}
+            selected={player.playing}
             onPress={togglePlayback}
           />
           <ActionButton
@@ -1740,25 +1730,12 @@ function MediaHelpPopup({
             >
               {t("mediaTools.help")}
             </ThemedText>
-            <PressedButton
-              accessibilityRole="button"
+            <IconButton
+              onIcon="close"
+              offIcon="close"
               accessibilityLabel={t("mediaTools.helpClose")}
               onPress={onClose}
-              style={{
-                width: 42,
-                height: 42,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 21,
-                backgroundColor: theme.surfaceVariant,
-              }}
-            >
-              <Ionicons
-                name="close"
-                size={24}
-                color={theme.onSurfaceVariant}
-              />
-            </PressedButton>
+            />
           </ThemedView>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
             <ThemedText type={TextType.SM}>

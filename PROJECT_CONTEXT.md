@@ -4,11 +4,11 @@ This document is a detailed orientation guide for coding assistants and contribu
 
 ## Project at a glance
 
-- **Product:** Super App, a mobile app for radio, local music, weather and astronomy, Device & System utilities, a Myanmar Calendar, offline sensor measurement tools, and Everyday Tools for currency and time.
+- **Product:** Super App, a mobile app for radio, local music and media downloads, weather and astronomy, Device & System utilities, a Myanmar Calendar, offline sensor measurement tools, Health & Lifestyle estimates, and Everyday Tools for currency and time.
 - **Stack:** Expo SDK 58.0.26, React Native 0.88.1, React 19.3.0, TypeScript 6.0.3, Expo Router 58.
 - **Target:** Android. iOS and web configurations remain in the Expo project, but current work is focused on Android.
 - **Node:** Node 24.3 or newer is required. The repository includes `.nvmrc` set to Node 24.
-- **Generated native projects:** `ios/` and `android/` are present and should be regenerated with Expo prebuild after app config or plugin changes.
+- **Generated native projects:** The generated Android project is present. iOS is configured in Expo, but no generated `ios/` project is currently present. Run Expo prebuild after app config or plugin changes before building the affected native target.
 - **Entry point:** `expo-router/entry`; the root screen at `/` waits for user state to load and then routes to `/start`.
 - **Languages:** English (`en-US`) and Burmese (`my-MM`); Burmese is the translation fallback.
 - **Appearance:** light and dark themes; light is the default and a user selection is persisted.
@@ -36,18 +36,23 @@ Station artwork falls back to one of the bundled images under `assets/images/rad
 ### Other screens
 
 - **Home:** a customizable dashboard of registry-backed feature shortcuts, reorderable favourites, recent usage, dashboard section visibility/order, global search entry points, and the current radio or music playback surface.
+- Home cards use opt-in Reanimated press feedback and a capped staggered entrance that follows saved dashboard section order. Entrances wait for dashboard preferences and do not replay during normal Home rerenders or tab navigation. The floating tab indicator measures each tab and follows Expo Router's active route.
+- Home interaction haptics use Expo Haptics and default to enabled. `InteractionPreferencesContext` persists the toggle in AsyncStorage and follows the operating-system reduced-motion setting; reduced motion disables entrance/press transforms and snaps the tab indicator. No haptic permission is requested.
 - **Weather & Astronomy (`/weather-astronomy`):** Open-Meteo weather forecasts, Open-Meteo geocoding, saved locations, Suncalc sunrise/sunset/twilight and lunar calculations, Myanmar lunar integration, units, and optional local reminders.
-- **Everyday Tools (`/everyday-tools`):** USD-based currency conversion with provider caching and custom rates, an offline GeoNames-derived World Clock city catalog, DST-aware timezone conversion, meeting planning, and independently clearable local settings.
+- **Everyday Tools (`/everyday-tools`):** currency conversion defaults to 1 USD with visible MMK, JPY, NZD, SGD, and THB comparisons, plus provider caching and custom rates; the module also includes an offline GeoNames-derived World Clock city catalog, DST-aware timezone conversion, meeting planning, and independently clearable local settings.
+- **Health & Lifestyle (`/health-lifestyle`):** offline adult BMI and calorie/macronutrient estimates, optional profile, explicitly saved calculation history and trends, settings, and bilingual help. Calculators are intended for adults 18 and older and provide educational estimates, not diagnoses or personalized medical advice. Pregnancy/breastfeeding targets and targets below 1,500 kcal/day are suppressed; the latter is an app display rule, not a medical safety threshold.
 - **Media Tools (`/media-tools`):** Android-only yt-dlp YouTube metadata/format extraction and authorized downloading, plus direct HTTPS audio/video downloads, a device-local queue/library, and offline playback.
 - **Music (`/music`):** scans the device's local audio library, with search, sorting, filters, favorites, grid/list views, queue controls, and playback options. On Android it requests audio-library access; audio can continue in the background. Missing or placeholder artist names are looked up in MusicBrainz only after the user starts playback for that track. Only title, duration, and an album name when available are sent; local paths and URIs are never sent. The music area also includes local playlists, listening Insights and history, rule-based smart playlists, playback visualization, and a year-by-year Wrapped summary. Playlists are stored in SQLite and keep metadata snapshots so unavailable files can be identified; M3U import/export supports local `file://` and `content://` URIs, and imported files are limited to 2 MB. Smart playlist rules evaluate against the current local library and recorded listening history; genre filters only work if the device supplies genre metadata.
 - Music presentation separates display metadata and deterministic fallback artwork from raw track paths and identifiers. The library card and compact mini-player remain presentation-only; centralized audio state in `AudioPlayerContext` remains the source of truth.
+- Music library and player transitions use shared motion tokens and honor the global motion mode and system reduced-motion setting. Artwork defaults to the user-selectable Vinyl Record presentation, with style choices stored locally; playback-position updates remain isolated from library rendering.
 - Library track action sheets provide Play Next, Add to Queue, Add to Playlist, and Track Details. Details include available file metadata plus per-track play count and last-played time from the local playback-history database.
 - The expanded player visualizer supports spectrum bars, symmetric spectrum, circular spectrum, and a minimal waveform derived from sampled PCM frames. The visualizer display uses the same square dimensions as artwork. Battery Saver and High Quality are configured in Player Settings, with High Quality as the default. Sampling pauses when the visualizer is not visible or playback is stopped.
+- English Android emulator screenshots of the music library player and expanded player overlay, in paused and playing states, are stored in `screenshots-english/music-player.png`, `music-player-playing.png`, `music-player-overlay.png`, and `music-player-overlay-playing.png`.
 - **Phone Info (`/utilities/phone-info`):** shows device specifications and cellular details. Battery, brightness, and network information are intentionally handled by their separate Device & System tools instead of being duplicated here. The old `/info` route redirects here.
 - **Sensor Toolkit (`/sensor`):** categorized menu for Compass, Spirit Level, Inclinometer, Motion Detector, Vibration Meter, Magnetic Field Detector, Light Meter, GPS Information, Speedometer, Distance Tracker, GPS Altimeter, Sound Level Meter, Step Counter, Barometer, and Rotation Detector. Tools start readings on entry and stop subscriptions when their route loses focus or the app backgrounds. Accelerometer readings are smoothed, gravity-compensated for motion/vibration, and shown as approximate device measurements. Magnetometer field readings are in µT and may be affected by nearby electronics; the detector does not identify all metals. Light readings are in lux, with lighting categories. GPS tools use foreground location updates only; location permissions are requested when a location tool opens. Distance sessions and sensor preferences are stored locally. GPS speed, distance, and altitude are approximate; GPS altitude is ellipsoid-referenced and may differ from sea-level elevation. Sound measurement starts when opened, requests microphone permission, processes PCM locally, stores no audio, and reports relative dBFS rather than calibrated sound-pressure level. Step counting uses the native pedometer when available and an explicitly estimated accelerometer fallback otherwise; Expo does not deliver pedometer updates in the background, so counts are collected only while the tool is active in the foreground. Distance, calories, duration, and pace are estimates. Barometer readings require a physical pressure sensor, are stored as local sessions, and reflect both weather and elevation changes; pressure trends are not weather forecasts. Rotation readings use the gyroscope and show angular velocity; integrated pitch, roll, and yaw are relative estimates that drift and are not sensor-fused orientation.
 - Every sensor tool screen has an offline, bilingual help guide with usage steps, reading explanations, accuracy advice, and hardware limitations. The guide opens in a scrollable modal without replacing the active measurement screen.
 - **Device & System utilities (`/utilities`):** includes Phone Info plus Network Monitor, Internet Speed Test, Battery Monitor, Hardware Diagnostics, Expo Camera-based Flashlight, and Screen Light. Network Monitor tracks connectivity and local history only while monitoring is enabled, the screen is focused, and the app is foregrounded. Public IP lookup is explicit and contacts ipify. Internet Speed Test is user-started, transfers about 2 MB plus overhead with Cloudflare, and stores results locally; the service can see the device IP. Battery Monitor samples once per minute only while its screen is focused and the app is foregrounded; remaining-time estimates require a recent, consistent trend and are approximate. Hardware Diagnostics checks sensor availability separately from foreground location permission and does not collect sensor readings or location. The Flashlight uses the Expo Camera package and its config plugin, keeps its camera preview visually hidden while in use, requires camera permission, captures no images, defaults off, and stops on route blur, app background, timer expiry, or the configured battery threshold. Expo Camera exposes neither torch state readback nor torch-intensity controls, so the displayed state is the requested setting and intensity is not simulated. SOS follows Morse timing and requires acknowledging the photosensitivity warning. Screen Light is a separate alternative when camera torch access is unavailable. Utility histories are local and clearable. The hub links to offline bilingual help.
-- **Settings:** username/profile image, app language, theme, About screen, and a clear-settings action.
+- **Settings:** username/profile image, app language, theme, About screen, haptic feedback preference, and a clear-settings action.
 - **Everyday Tools:** currency conversion using daily USD reference rates plus separate user-entered rates, local conversion history and fee estimates; offline World Clock, timezone conversion and meeting planning from a bundled city catalog.
 
 ## Navigation map
@@ -96,6 +101,13 @@ Station artwork falls back to one of the bundled images under `assets/images/rad
 | `/everyday-tools/timezone-converter` | DST-aware local date/time conversion                   |
 | `/everyday-tools/settings`           | Independently clear currency data and clock settings   |
 | `/everyday-tools/help`               | Offline provider, calculation and data attribution guide |
+| `/health-lifestyle`                  | Health & Lifestyle dashboard                          |
+| `/health-lifestyle/bmi-calculator`    | Adult BMI estimate and standard reference range       |
+| `/health-lifestyle/calories-calculator` | BMR/TDEE, illustrative calorie targets and macros    |
+| `/health-lifestyle/profile`           | Optional local health profile                         |
+| `/health-lifestyle/history`           | Saved calculations, filters, trends, reuse and deletion |
+| `/health-lifestyle/settings`          | History preference, units, privacy and deletion       |
+| `/health-lifestyle/help`              | Offline assumptions, limitations and source references |
 
 The route layouts and screens live under `app/`; Expo Router derives navigation from this directory.
 
@@ -106,6 +118,7 @@ The route layouts and screens live under `app/`; Expo Router derives navigation 
 - `features/featureRegistry.ts` is the centralized typed source of truth for modules and individual tools. New features should add one registry entry and the matching localized name and description keys.
 - `features/featureSearch.ts` normalizes English/Burmese text, ranks exact and prefix matches ahead of keyword/category/fuzzy matches, and performs only local in-memory filtering.
 - `FeaturePreferencesContext` owns favourite IDs, recent usage entries, search history, and dashboard section order. `featurePreferences.ts` validates, migrates, and persists versioned AsyncStorage data.
+- `InteractionPreferencesContext` owns the local haptic toggle, system reduced-motion state, and persisted motion settings. `services/interactionPreferencesStore.ts` persists haptics; `services/motionPreferencesStore.ts` validates and stores the Performance, Balanced, Expressive, or None mode and individual animation toggles. `utils/haptics.ts` rate-limits best-effort Expo feedback. `theme/motion.ts` centralizes transition tokens, typed feature-icon presets, and mode/reduced-motion resolution.
 - `/search` provides live offline search and favourite toggles. `/favourites` supports drag reordering, and `/dashboard` stages draft section order/visibility so cancellation does not change the active layout.
 - Recent usage is recorded only from focus entry paths and registry navigation, capped locally, and moved to the front when reopened.
 
@@ -121,17 +134,28 @@ The route layouts and screens live under `app/`; Expo Router derives navigation 
 ### Everyday Tools
 
 - The three public feature routes are `/everyday-tools/currency-converter`, `/everyday-tools/world-clock`, and `/everyday-tools/timezone-converter`; the module hub, help, and settings are separate routes. Feature IDs and localized metadata remain in `features/featureRegistry.ts`.
+- The Currency Converter defaults to 1 USD as its source amount and MMK, JPY, NZD, SGD, and THB as destinations. All selected results appear in the top card, and destination management is expanded on entry. Source and targets remain user-selectable. Untouched legacy defaults are migrated without changing saved conversion history or custom rates.
 - `services/everyday-tools/currency/` validates the USD-base provider response, stores the current dataset and up to 366 locally fetched snapshots in AsyncStorage, and keeps custom exchange rates separate from provider data. No provider rates are bundled. The no-key endpoint used here is `https://open.er-api.com/v6/latest/USD`; keep provider attribution visible and do not redistribute rate data.
 - Currency amounts and fees use `decimal.js`. The chart is based only on snapshots fetched by this device because the provider integration has no historical endpoint; do not generate or imply historical rates. MMK reference values may diverge from transaction-market rates and all displayed conversions are estimates.
 - `data/everyday-tools/currencies.json` contains currency metadata, not rates. `services/everyday-tools/clock/cityService.ts` lazily loads `data/everyday-tools/cities.json`, a GeoNames-derived offline city snapshot licensed CC BY 4.0; preserve attribution in the UI and source documentation.
 - `utils/everyday-tools/timezoneMath.ts` uses runtime `Intl` IANA timezone data for offsets, DST transitions, repeated/nonexistent wall times, and formatting. No city offsets or historical data are hardcoded.
 - Currency history, custom rates and currency preferences, provider rate cache, saved cities, timezone pairs and clock preferences use separate local persistence controls under Everyday Tools settings.
 
+### Health & Lifestyle
+
+- The route group is `/health-lifestyle`: dashboard, BMI calculator, calories calculator, optional profile, history, settings, and help. Thin Expo Router files delegate screen composition to `components/health-lifestyle/`.
+- `utils/health-lifestyle/healthCalculations.ts` contains pure BMI classification/reference-range calculations, Mifflin–St Jeor BMR, activity-multiplier TDEE, target suppression, macro estimates, and kcal/kJ conversion. `healthValidation.ts` validates adult calculator inputs; `measurementConversion.ts` handles metric/imperial conversion and rejects malformed inches.
+- Standard calculator inputs are limited to adults aged 18–120, heights 80–250 cm, and weights 20–400 kg (or equivalent units). BMI uses standard adult categories; the help screen explains limitations and notes that some references use age-specific charts at 18–19.
+- The calorie calculator uses activity factors 1.2, 1.375, 1.55, 1.725, and 1.9. The 1,500 kcal/day suppression floor is a conservative display rule selected for this module, not a universal safe-intake threshold. Pregnancy or breastfeeding suppresses calorie targets. Adjustments are capped at 500 kcal; macro presets are illustrative and are not personalized dietary advice.
+- Profile data is optional and stored in OS secure storage. Saved calculations use local SQLite only after an explicit Save to history action; the setting defaults to enabled. SQLite history is not encrypted by the app. Settings use AsyncStorage, and profile/history have separate delete controls. No health measurements leave the device.
+- English and Burmese text is defined in `locales/en-US/translation.json` and `locales/my-MM/translation.json`. Keep health help, privacy notices, safety explanations, and accessibility labels localized.
+
 ### Media Tools
 
 - `DownloadManagerProvider` is mounted in the root layout so queued work survives navigation between app routes. Only Media Tools screens consume its download state.
 - `utils/media-tools/urlValidator.ts` normalizes HTTPS links, recognizes YouTube watch, short, Shorts, live, and embed URL forms, rejects unsafe schemes and credentials, and distinguishes provider pages from direct-file handling. `services/media-tools/providers/DirectDownloadProvider.ts` only accepts a successful HTTPS `HEAD` response with an audio/video MIME type and reports size only when the server supplies a valid `Content-Length`.
 - `modules/media-downloader/` is a local Android Expo module. Chaquopy/Python 3.14 runs pinned `yt-dlp==2026.11.23` and `yt-dlp-ejs==0.8.0`; youtubedl-android supplies QuickJS, FFmpeg and their native runtime libraries. Metadata extraction and a low-resolution authorized download/merge were verified on an arm64 Android device. `modules/media-downloader/app.plugin.js` enables `expo.useLegacyPackaging` so executable native libraries are extracted. Supported ABIs are arm64-v8a and x86_64.
+- The media-downloader Expo config plugin also adds Android ProGuard keep rules for Jackson runtime-reflection types and Commons Compress ZIP extra-field types used by native download dependencies. It updates the generated app ProGuard configuration through an Expo dangerous mod, so rerun `npx expo prebuild --no-install` after native module or plugin changes.
 - `contexts/DownloadManagerContext.tsx` coordinates the serialized direct-file and YouTube queues, direct-transfer progress/pause/resume/cancel/retry, Wi-Fi-only gating, storage checks, file verification, and startup reconciliation. YouTube downloads report indeterminate progress and currently cannot be paused/cancelled or recovered in the background. `services/media-tools/mediaDatabase.ts` stores provider, format, queue state and playback position in the local `media-tools.db` SQLite database. Interrupted in-progress jobs are marked failed; YouTube jobs can be retried using their saved format identifier.
 - Android downloads are streamed from temporary app cache to the scoped MediaStore Downloads collection under `Downloads/Super App`; the library stores metadata and a `content://` URI, not media bytes, in SQLite. Clearing history removes database records only; deleting a library item explicitly removes its MediaStore entry. On iOS, direct downloads use temporary cache storage and can be exported to Files from the share sheet. Android 10+ uses MediaStore without broad storage access; older Android versions request legacy write permission.
 - Offline video uses the existing `expo-video` player and saves the last play position in SQLite. It pauses the shared `AudioPlayerContext` before playback rather than creating duplicate music/radio state. Downloaded audio is playable through that same context from this library.
@@ -154,6 +178,7 @@ flowchart TD
     Router --> Weather["Weather and Astronomy"]
     Router --> Everyday["Everyday Tools"]
     Router --> Media["Media Tools"]
+    Router --> Health["Health & Lifestyle"]
     Utilities --> PhoneInfo["Phone Info: device + cellular"]
     Utilities --> OtherTools["Network, speed, battery, diagnostics, screen light"]
     Music --> Player["AudioPlayerContext + player overlay"]
@@ -220,6 +245,7 @@ Phone Info deliberately contains only device and cellular sections. The Network 
 | Music tracks | Device media library via `expo-media-library` | Track files remain local. Artist metadata lookup may contact MusicBrainz, iTunes, or LRCLIB after playback starts for tracks needing a lookup. |
 | Playlists and listening history | `expo-sqlite` stores under `components/music/` | Playlist snapshots and listening records are local; M3U import/export uses device files. |
 | User profile, language, theme | User/language/theme contexts and AsyncStorage | Local preferences; no remote account/auth backend is implied. |
+| Haptic feedback preference | `InteractionPreferencesContext` and AsyncStorage | Enabled by default and stored on-device; reduced-motion state follows `AccessibilityInfo` and the OS setting. |
 | Sensor preferences and sessions | AsyncStorage and device sensor/location APIs | Measurement is local; foreground location and microphone access are requested only by relevant tools. |
 | Device & System histories | AsyncStorage for Network Monitor, Battery Monitor, and Internet Speed Test history | Public IP lookup is explicit and contacts ipify; a user-started speed test transfers data to Cloudflare and exposes the device IP to that service. |
 | Myanmar Calendar calculations | `mycal` plus local conversion and holiday utilities | Date conversion and holiday lookup run locally; upcoming holidays are calculated incrementally. |
@@ -230,6 +256,10 @@ Phone Info deliberately contains only device and cellular sections. The Network 
 | Custom currency rates and conversions | Currency preferences in AsyncStorage | User-entered rates, conversion history and selections remain on-device; rates are not independently verified and conversion values are not guaranteed transaction quotes. |
 | World Clock and timezone data | GeoNames-derived bundled city metadata, runtime IANA data, and AsyncStorage | City search and timezone calculations work offline; GeoNames attribution and CC BY 4.0 apply to the city snapshot. |
 | Media files and download queue | App-private documents directory and `media-tools.db` SQLite store | Direct media URLs are contacted by the device; media and history stay local. No credentials/cookies or analytics uploads. |
+| Health profile | Expo SecureStore through `services/health-lifestyle/healthProfileStore.ts` | Optional and device-local; profile values are never sent to external APIs or written to module logs. |
+| Health calculation history | `health-lifestyle.db` through `services/health-lifestyle/healthDatabase.ts` | User explicitly saves calculations; history saving defaults to enabled. SQLite is not encrypted by this app; profile and history can be deleted separately. |
+| Health settings | AsyncStorage through `services/health-lifestyle/healthSettingsStore.ts` | Local history toggle and measurement/energy display preferences. |
+| Health calculations and conversions | Pure functions under `utils/health-lifestyle/` | BMI, BMR/TDEE, macro and unit calculations run offline; no network provider is used. |
 
 ## Architecture and state
 
@@ -252,7 +282,7 @@ Phone Info deliberately contains only device and cellular sections. The Network 
 - `utils/models.ts` defines the `station` record and shared label/value types.
 - `utils/api.ts` is a generic fetch helper. Relative paths use its configured base URL; absolute URLs are used as supplied. Radio Browser calls use the dedicated constant in `utils/constants.ts`.
 
-Most UI should follow the existing patterns: use `ThemedView` / `ThemedText`, shared components from `components/`, and the `@/` alias for project imports. Interactive buttons use `components/PressedButton.tsx` for consistent light/dark-aware pressed and unpressed shadows; inline links and full-screen touch surfaces keep their specialized touch behavior. When adding user-visible strings, update both locale resources in `locales/en-US/translation.json` and `locales/my-MM/translation.json`.
+Most UI should follow the existing patterns: use `ThemedView` / `ThemedText`, shared components from `components/`, and the `@/` alias for project imports. The shared button system is defined by `theme/buttonTokens.ts`: use `CustomButton` for text actions (`primary`, `secondary`, `tertiary`, `outline`, `subtle`, or `destructive`), `IconButton` for icon-only actions, `CommonButton` for icon-and-label tiles, and `HeaderActionButton` for header actions. `PressedButton` is the low-level press-animation and haptics primitive for specialized surfaces, not the default app action API. Shared controls expose consistent size, loading, disabled, selected, and pressed states; interactive targets must be at least 44 px and icon-only actions need localized accessible labels. Icon-only controls default to a transparent treatment with themed pressed feedback; reserve a filled surface for standalone actions that need one. Keep sliders, checkboxes, segmented selectors, drag handles, inline links, and full-screen touch surfaces specialized. When adding user-visible strings, update both locale resources in `locales/en-US/translation.json` and `locales/my-MM/translation.json`.
 
 ### UI and logic separation
 
@@ -274,12 +304,14 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 ├── app/                              # Expo Router routes and layouts
 │   ├── (tabs)/                       # Home and Settings tabs
 │   ├── info/                         # Legacy /info redirect
+│   ├── media-tools/                  # Downloader, queue, library, player, settings
 │   ├── music/                        # Library, playlists, insights, Wrapped
 │   ├── myanmar-calendar/             # Myanmar Calendar screen
 │   ├── radio/                        # Mode selection, stations, favourites
 │   ├── sensor/                       # Toolkit menu and [tool] route
 │   ├── weather-astronomy/            # Weather, solar, lunar, locations, and settings
 │   ├── everyday-tools/               # Currency, clocks, timezone, settings, and help
+│   ├── health-lifestyle/             # Dashboard, calculators, profile, history, settings, help
 │   ├── utilities/                    # Hub and individual Device & System routes
 │   │   ├── battery.tsx
 │   │   ├── diagnostics.tsx
@@ -296,8 +328,11 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 ├── assets/
 │   └── images/radio/                 # Fallback station artwork
 ├── components/
+│   ├── animations/                  # Staggered entrance primitives
 │   ├── calendar/                     # Calendar screen, picker, help
+│   ├── everyday-tools/               # Currency, clock, timezone, settings, help
 │   ├── info/                         # Device-information sections and shared rows
+│   ├── media-tools/                  # Download, queue, library, playback UI
 │   ├── music/                        # Library UI, player, visualizer, persistence
 │   ├── radio/                        # Station cards and playback UI
 │   ├── sensor/                       # Measurement tools, shared sensor UI, help
@@ -311,23 +346,33 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 │   │   ├── ScreenLightScreen.tsx
 │   │   ├── UtilitiesHelpScreen.tsx
 │   │   └── UtilitiesHome.tsx
+│   ├── weather-astronomy/            # Weather, location, solar and lunar screens
+│   ├── health-lifestyle/             # Health dashboard, calculators, charts, profile and history
 │   └── *.tsx                         # Shared themed controls and layout primitives
-├── contexts/                         # App-wide user, language, radio, audio state
+├── contexts/                         # App-wide user, language, audio, download and feature state
 ├── features/                         # Central feature registry, search, navigation, and preferences
-├── services/                         # Weather/astronomy and Everyday Tools service boundaries
+├── hooks/                            # Shared Home and Everyday Tools hooks
+├── services/                         # Media, weather/astronomy, currency, and clock services
 ├── data/everyday-tools/              # Currency metadata and bundled offline city catalog
+├── modules/media-downloader/         # Local Android Expo module and config plugin
+├── tests/                            # Focused Node tests for feature and domain logic
+├── docs/                             # Focused algorithm and implementation notes
+├── screenshots-english/              # English Android emulator UI references
 ├── i18n/
 │   └── index.ts                      # i18next initialization
 ├── locales/
 │   ├── en-US/translation.json        # English strings
 │   └── my-MM/translation.json        # Burmese strings
-├── theme/                            # Theme tokens, types, provider, hook
+├── theme/                            # Theme tokens, types, provider, hook, motion presets
 ├── utils/                            # APIs, models, permissions, domain helpers
-├── android/ and ios/                 # Generated native projects
+├── android/                          # Generated Android project; iOS project is generated on demand
 ├── app.json                          # Expo plugins, permissions, platform config
 ├── package.json                      # Dependencies and npm scripts
 ├── AGENTS.md                         # Development and code organization standards
 ├── README.md                         # User/developer setup overview
+├── makefile                          # Local Android debug/production deployment targets
+├── build-android.sh                  # Local Android debug build and device deploy workflow
+├── build-android-prod.sh             # Local Android production build and device deploy workflow
 └── PROJECT_CONTEXT.md                # Detailed architecture guide for contributors
 ```
 
@@ -344,6 +389,7 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 | `/utilities` and `/utilities/*` | `app/utilities/` | Hub and Device & System screens |
 | `/weather-astronomy/*` | `app/weather-astronomy/` | Weather/astronomy hub, screens, settings, and help |
 | `/everyday-tools/*` | `app/everyday-tools/` | Currency, World Clock, timezone, settings, and help |
+| `/health-lifestyle/*` | `app/health-lifestyle/` | Health dashboard, BMI/calorie calculators, profile, history, settings, and help |
 | `/media-tools/*` | `app/media-tools/` | Direct downloader, persistent local queue, downloaded library, offline player, settings, and help |
 | `/info` | `app/info/index.tsx` | Compatibility redirect to `/utilities/phone-info` |
 
@@ -355,7 +401,12 @@ The route files are intentionally thin where possible: screen composition and fe
 | ------------------------------------------ | ------------------------------------------------------------------------------------ |
 | `app/`                                     | Expo Router screens and route layouts                                                |
 | `components/`                              | Reusable UI, including radio station cards, local music, and player overlays         |
-| `components/PressedButton.tsx`             | Shared button with theme-aware pressed and unpressed shadows                         |
+| `theme/buttonTokens.ts`                    | Shared button variants, semantic palettes, sizes, and shadow tokens                  |
+| `components/CustomButton.tsx`              | Text actions with shared variants, sizes, and loading/disabled/selected states       |
+| `components/IconButton.tsx`                 | Accessible icon-only actions with consistent hit targets and selected feedback        |
+| `components/CommonButton.tsx`               | Icon-and-label shortcut and grid tiles                                                |
+| `components/HeaderActionButton.tsx`         | Shared header action presentation                                                     |
+| `components/PressedButton.tsx`              | Low-level press animation, haptics, and shadow behavior                               |
 | `components/calendar/`                     | Myanmar Calendar UI, picker controls, and help                                       |
 | `components/music/`                        | Local music library, controls, track cards, playback overlay, and library hook       |
 | `components/media-tools/`                  | Media Tools downloader, queue, library, player, settings, and help UI                |
@@ -378,6 +429,9 @@ The route files are intentionally thin where possible: screen composition and fe
 | `contexts/WeatherAstronomyContext.tsx`     | Saved weather location, units, and shared weather/astronomy state                     |
 | `services/weather-astronomy/`              | Weather, geocoding, astronomy, location, and caching services                         |
 | `services/everyday-tools/`                 | Currency provider/store and World Clock catalog/preferences                            |
+| `components/health-lifestyle/`             | Health screens, shared UI, trends, and offline help                                    |
+| `services/health-lifestyle/`               | Secure profile, SQLite history, and local settings persistence                         |
+| `utils/health-lifestyle/`                   | BMI/calorie/macro calculations, validation, types, and measurement conversion          |
 | `utils/myanmarCalendar.ts`                 | Gregorian/Myanmar date conversion, month grids, and formatting                       |
 | `utils/calendarCorrections.ts`             | Versioned documentation for installed `mycal` FME/WTE exception years                |
 | `utils/myanmarHolidays.ts`                  | Fixed/lunar holiday lookup and incremental upcoming-holiday calculation              |
@@ -408,6 +462,8 @@ npm run format
 npx expo-doctor
 npx expo prebuild --no-install
 npx expo export --platform web
+make a-deploy-local
+make a-deploy-prod
 ```
 
 For native development:
@@ -423,8 +479,12 @@ Plain `npm install` is configured through `.npmrc` to use legacy peer dependency
 
 ## Recent implementation notes
 
+- Home now uses shared motion tokens for opt-in spring press states and a capped, preference-ordered staggered entrance. The persistent floating tab bar measures route item layouts and animates its active indicator from Expo Router state. Expo Haptics is rate-limited and user-toggleable; system reduced motion disables decorative transforms. These changes add no dependencies; release-device performance has not yet been profiled.
+- Motion & Animation settings now expose four locally persisted modes and per-effect switches. Home uses UI-thread scroll values for a compacting profile header, sticky search entry, once-only section reveals, optional direction-aware navigation hiding (disabled by default and suppressed for screen readers), and an accessible scroll-to-top control. Feature icons use typed stable-ID presets; favourite/dashboard drag surfaces and the mini-player have lightweight transitions. The mini-player equalizer is decorative only, and stops when playback pauses, Home loses focus, motion mode disallows it, or reduced motion is enabled. No Android release performance comparison has been measured.
+- The latest Android build workflow provides `make a-deploy-local` and `make a-deploy-prod` wrappers for the local debug and production APK scripts. The media-downloader Expo plugin preserves legacy native-library packaging and injects Jackson/Commons Compress ProGuard rules into generated Android app configuration.
 - Added `Weather & Astronomy` routes backed by a shared `WeatherAstronomyContext`, Open-Meteo weather/geocoding services, Suncalc calculations, Myanmar lunar integration, cached forecasts, saved locations, unit preferences, and optional local notifications.
 - Added `Everyday Tools` routes for a decimal-based currency converter, provider response/cache validation, custom rates and snapshots, an offline bundled city catalog, IANA/DST-aware world clocks, timezone conversion, and meeting planning. Persistence and clear controls are separated by currency and clock concerns.
+- Added Health & Lifestyle with offline adult BMI and calorie/macronutrient estimates, metric/imperial input, optional SecureStore profile, explicitly saved SQLite history and trends, configurable local settings, and bilingual help. History saving defaults to enabled, but calculations enter history only after an explicit save. The calorie display suppresses targets below 1,500 kcal/day and during pregnancy/breastfeeding; the minimum is an app display rule, not a medical safety recommendation. The help documents the educational-only scope and SQLite's lack of app-level encryption.
 - Phone Info lives under Device & System at `/utilities/phone-info`; the legacy `/info` route redirects there. The current screen composes only the device-specification and cellular sections using the shared `InfoSection` card and `InfoCard` label/value row. Battery, brightness, and network information are not duplicated on Phone Info because dedicated Device & System screens cover those functions.
 - Added an offline Myanmar Calendar module with the MIT-licensed `mycal` library for Gregorian-to-Myanmar conversion, leap/watat information, Myanmar month/moon-phase details, Thingyan dates, and Mahabote-style astrology hooks. `patches/mycal+2.2.0.patch` corrects Gregorian-to-JDN arithmetic and timezone-safe civil-date parsing in the package's Node and browser builds. A local implementation provides bounded reverse lookup, month-grid generation, Burmese numerals, fixed and lunar holiday records, personal events in AsyncStorage, and locally scheduled Expo reminders. The `/myanmar-calendar` route includes month/year/today/converter/holiday/event/help views and a Home shortcut. Single-date holiday queries avoid scanning a full year; Today-view upcoming holidays load asynchronously in cancellable batches and stop after finding the requested number. Date conversions use a bounded cache. Holiday entries distinguish public, religious, festival, confirmed, and tentative information; government-announced exceptions remain outside the static bundle and should be updated year-by-year.
 

@@ -4,23 +4,51 @@ import { ThemedView } from "@/components/ThemedView";
 import TouchableOpacity from "@/components/PressedButton";
 import CustomButton from "@/components/CustomButton";
 import { useFeaturePreferences } from "@/contexts/FeaturePreferencesContext";
-import { createDefaultPreferences, type DashboardSection } from "@/features/featurePreferences";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import {
+  createDefaultPreferences,
+  type DashboardSection,
+} from "@/features/featurePreferences";
 import { useTheme } from "@/theme/ThemeContext";
+import { resolveMotionPreferences } from "@/theme/motion";
+import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import DraggableFlatList, { ScaleDecorator, type RenderItemParams } from "react-native-draggable-flatlist";
+import DraggableFlatList, {
+  ScaleDecorator,
+  type RenderItemParams,
+} from "react-native-draggable-flatlist";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native";
+import Animated, {
+  interpolateColor,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 
 export default function DashboardScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const preferences = useFeaturePreferences();
+  const { hapticsEnabled, hapticsReady, reducedMotion, motionPreferences } =
+    useInteractionPreferences();
+  const motionSettings = resolveMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
+  const layoutAnimation = motionSettings.pressAnimations
+    ? LinearTransition.duration(motionSettings.transitionDuration)
+    : undefined;
   const [draft, setDraft] = useState<DashboardSection[]>([]);
 
   useEffect(() => {
-    setDraft(preferences.preferences.dashboard.map((section) => ({ ...section })));
+    setDraft(
+      preferences.preferences.dashboard.map((section) => ({ ...section })),
+    );
   }, [preferences.loaded, preferences.preferences.dashboard]);
 
   const toggleVisible = (id: DashboardSection["id"]) => {
@@ -31,7 +59,10 @@ export default function DashboardScreen() {
     );
   };
 
-  const sectionIcon: Record<DashboardSection["id"], keyof typeof Ionicons.glyphMap> = {
+  const sectionIcon: Record<
+    DashboardSection["id"],
+    keyof typeof Ionicons.glyphMap
+  > = {
     profile: "person",
     search: "search",
     favourites: "heart",
@@ -40,42 +71,59 @@ export default function DashboardScreen() {
     "useful-links": "link",
   };
 
-  const renderItem = ({ item, drag, isActive }: RenderItemParams<DashboardSection>) => (
-    <ScaleDecorator>
+  const renderItem = ({
+    item,
+    drag,
+    isActive,
+  }: RenderItemParams<DashboardSection>) => (
+    <ScaleDecorator activeScale={1.04}>
       <ThemedView
         style={[
           styles.row,
-          { borderColor: isActive ? theme.primary : theme.outlineVariant, backgroundColor: theme.surface },
+          {
+            borderColor: isActive ? theme.primary : theme.outlineVariant,
+            backgroundColor: theme.surface,
+            ...(isActive
+              ? {
+                  elevation: 5,
+                  shadowColor: theme.shadow,
+                  shadowOpacity: 0.22,
+                  shadowRadius: 8,
+                  shadowOffset: { width: 0, height: 4 },
+                }
+              : {}),
+          },
         ]}
       >
         <TouchableOpacity
           onLongPress={drag}
           delayLongPress={180}
+          accessibilityRole="button"
           accessibilityLabel={t("featurePreferences.dragToReorder")}
           style={styles.dragHandle}
         >
           <Ionicons name="reorder-three" size={24} color={theme.textTint} />
         </TouchableOpacity>
-        <ThemedView style={[styles.icon, { backgroundColor: theme.primaryContainer }]}>
-          <Ionicons name={sectionIcon[item.id]} size={22} color={theme.onPrimaryContainer} />
+        <ThemedView
+          style={[styles.icon, { backgroundColor: theme.primaryContainer }]}
+        >
+          <Ionicons
+            name={sectionIcon[item.id]}
+            size={22}
+            color={theme.onPrimaryContainer}
+          />
         </ThemedView>
         <ThemedText type={TextType.M} bold style={{ flex: 1 }}>
           {t(`featurePreferences.sections.${item.id}`)}
         </ThemedText>
-        <TouchableOpacity
-          accessibilityRole="switch"
-          accessibilityLabel={t("featurePreferences.visibility")}
-          accessibilityState={{ checked: item.visible }}
+        <DashboardVisibilityToggle
+          visible={item.visible}
+          label={t("featurePreferences.visibility")}
+          enabled={motionSettings.pressAnimations}
+          duration={motionSettings.transitionDuration}
+          hapticsEnabled={hapticsEnabled && hapticsReady}
           onPress={() => toggleVisible(item.id)}
-          style={[styles.toggle, { backgroundColor: item.visible ? theme.primary : theme.surfaceVariant }]}
-        >
-          <ThemedView
-            style={[
-              styles.toggleDot,
-              { alignSelf: item.visible ? "flex-end" : "flex-start", backgroundColor: item.visible ? theme.onPrimary : theme.textTint },
-            ]}
-          />
-        </TouchableOpacity>
+        />
       </ThemedView>
     </ScaleDecorator>
   );
@@ -96,19 +144,26 @@ export default function DashboardScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           onDragEnd={({ data }) => setDraft(data)}
+          onDragBegin={() =>
+            triggerHapticFeedback("medium", hapticsReady && hapticsEnabled)
+          }
+          onPlaceholderIndexChange={() =>
+            triggerHapticFeedback("selection", hapticsReady && hapticsEnabled)
+          }
+          itemLayoutAnimation={layoutAnimation}
+          enableLayoutAnimationExperimental={Boolean(layoutAnimation)}
           contentContainerStyle={styles.list}
         />
       )}
       <ThemedView style={styles.actions}>
-        <TouchableOpacity
-          accessibilityRole="button"
+        <CustomButton
+          title={t("featurePreferences.resetDashboard")}
+          accessibilityLabel={t("featurePreferences.resetDashboard")}
+          variant="subtle"
+          size="small"
+          stretch
           onPress={() => setDraft(createDefaultPreferences().dashboard)}
-          style={styles.resetButton}
-        >
-          <ThemedText bold style={{ color: theme.primary }}>
-            {t("featurePreferences.resetDashboard")}
-          </ThemedText>
-        </TouchableOpacity>
+        />
         <ThemedView style={styles.actionRow}>
           <ThemedView style={styles.actionWrapper}>
             <CustomButton
@@ -132,15 +187,112 @@ export default function DashboardScreen() {
   );
 }
 
+const DashboardVisibilityToggle = ({
+  visible,
+  label,
+  enabled,
+  duration,
+  hapticsEnabled,
+  onPress,
+}: {
+  visible: boolean;
+  label: string;
+  enabled: boolean;
+  duration: number;
+  hapticsEnabled: boolean;
+  onPress: () => void;
+}) => {
+  const { theme } = useTheme();
+  const progress = useSharedValue(visible ? 1 : 0);
+
+  useEffect(() => {
+    const target = visible ? 1 : 0;
+    progress.value = !enabled
+      ? target
+      : duration <= 90
+        ? withTiming(target, { duration })
+        : withSpring(target, { damping: 18, stiffness: 250 });
+  }, [duration, enabled, progress, visible]);
+
+  const trackStyle = useAnimatedStyle(
+    () => ({
+      backgroundColor: interpolateColor(
+        progress.value,
+        [0, 1],
+        [theme.surfaceVariant, theme.primary],
+      ),
+    }),
+    [theme],
+  );
+  const dotStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: progress.value * 20 }],
+  }));
+
+  return (
+    <TouchableOpacity
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: visible }}
+      onPress={() => {
+        triggerHapticFeedback("selection", hapticsEnabled);
+        onPress();
+      }}
+      style={{
+        minWidth: 52,
+        minHeight: 44,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Animated.View style={[styles.toggle, trackStyle]}>
+        <Animated.View
+          style={[
+            styles.toggleDot,
+            {
+              backgroundColor: visible ? theme.onPrimary : theme.textTint,
+            },
+            dotStyle,
+          ]}
+        />
+      </Animated.View>
+    </TouchableOpacity>
+  );
+};
+
 const styles = StyleSheet.create({
   list: { padding: 16, gap: 10, paddingBottom: 110 },
-  row: { minHeight: 74, borderRadius: 18, borderWidth: 1, flexDirection: "row", alignItems: "center", marginBottom: 10, paddingRight: 12 },
-  dragHandle: { width: 44, minHeight: 74, alignItems: "center", justifyContent: "center" },
-  icon: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center", marginRight: 10 },
-  toggle: { width: 48, height: 28, borderRadius: 14, justifyContent: "center", padding: 3 },
+  row: {
+    minHeight: 74,
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 10,
+    paddingRight: 12,
+  },
+  dragHandle: {
+    width: 44,
+    minHeight: 74,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  icon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+  },
+  toggle: {
+    width: 48,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: "center",
+    padding: 3,
+  },
   toggleDot: { width: 22, height: 22, borderRadius: 11 },
   actions: { position: "absolute", left: 16, right: 16, bottom: 12, gap: 8 },
-  resetButton: { minHeight: 44, alignItems: "center", justifyContent: "center" },
   actionRow: { flexDirection: "row", gap: 10 },
   actionWrapper: { flex: 1 },
 });

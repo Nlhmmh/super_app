@@ -626,6 +626,7 @@ export default function RotationTool({ active }: { active: boolean }) {
             label={`${t("sensor.haptic-feedback")}: ${t(settings.haptics ? "sensor.on" : "sensor.off")}`}
             onPress={toggleHaptics}
             secondary={!settings.haptics}
+            selected={settings.haptics}
           />
           <SensorActionButton
             icon={
@@ -634,6 +635,7 @@ export default function RotationTool({ active }: { active: boolean }) {
             label={`${t("sensor.sound-alert")}: ${t(settings.sound ? "sensor.on" : "sensor.off")}`}
             onPress={toggleSound}
             secondary={!settings.sound}
+            selected={settings.sound}
           />
         </ThemedView>
         {alertError && (
@@ -653,7 +655,7 @@ export default function RotationTool({ active }: { active: boolean }) {
           icon="refresh-outline"
           label={t("sensor.rotation.reset-zero")}
           onPress={resetZero}
-          secondary
+          destructive
         />
       </ThemedView>
       <ThemedView style={{ flexDirection: "row", gap: 8 }}>
@@ -661,12 +663,13 @@ export default function RotationTool({ active }: { active: boolean }) {
           icon={running ? "pause-circle-outline" : "play-circle-outline"}
           label={t(running ? "sensor.pause" : "sensor.resume")}
           onPress={() => setRunning((value) => !value)}
+          selected={running}
         />
         <SensorActionButton
           icon="refresh-outline"
           label={t("sensor.reset")}
           onPress={resetMeasurement}
-          secondary
+          destructive
         />
       </ThemedView>
       <ThemedView style={{ gap: 7 }}>

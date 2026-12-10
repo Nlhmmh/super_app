@@ -7,11 +7,26 @@ import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useAudioPlayer } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
+import {
+  getStaggerDelay,
+  motion,
+  resolveMusicMotionPreferences,
+} from "@/theme/motion";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router, usePathname } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList } from "react-native";
+import Animated, {
+  FadeInDown,
+  FadeInUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import { useTranslation } from "react-i18next";
 import {
   clearPlaybackHistory,
@@ -83,6 +98,16 @@ const getChartData = (
 export default function MusicInsightsScreen() {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
+  const {
+    hapticsEnabled,
+    hapticsReady,
+    motionPreferences,
+    reducedMotion,
+  } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const player = useAudioPlayer();
   const pathname = usePathname();
   const [period, setPeriod] = useState<Period>("month");
@@ -175,12 +200,25 @@ export default function MusicInsightsScreen() {
             <PressedButton
               key={nextView}
               accessibilityRole="button"
+              accessibilityLabel={t(
+                nextView === "overview"
+                  ? "music.statistics"
+                  : "music.listening-history",
+              )}
               accessibilityState={{ selected: view === nextView }}
-              onPress={() => setView(nextView)}
+              onPress={() => {
+                triggerHapticFeedback(
+                  "selection",
+                  hapticsReady && hapticsEnabled,
+                );
+                setView(nextView);
+              }}
               style={{
                 flex: 1,
+                minHeight: 44,
                 alignItems: "center",
-                padding: 10,
+                justifyContent: "center",
+                paddingHorizontal: 10,
                 borderRadius: 12,
                 backgroundColor:
                   view === nextView
@@ -189,6 +227,7 @@ export default function MusicInsightsScreen() {
               }}
             >
               <ThemedText
+                type={TextType.SM}
                 bold
                 style={{
                   color:
@@ -219,7 +258,14 @@ export default function MusicInsightsScreen() {
               key={option}
               title={t(`music.period-${option}`)}
               variant={period === option ? "primary" : "secondary"}
-              onPress={() => setPeriod(option)}
+              selected={period === option}
+              onPress={() => {
+                triggerHapticFeedback(
+                  "selection",
+                  hapticsReady && hapticsEnabled,
+                );
+                setPeriod(option);
+              }}
             />
           ))}
         </ThemedView>
@@ -300,7 +346,14 @@ export default function MusicInsightsScreen() {
                   }}
                 >
                   {chartData.map((item) => (
-                    <ThemedView
+                    <Animated.View
+                      entering={
+                        motionSettings.entranceAnimations
+                          ? FadeInUp.duration(
+                              motion.music.statisticRevealDuration,
+                            )
+                          : undefined
+                      }
                       key={item.date}
                       style={{
                         flex: 1,
@@ -310,7 +363,14 @@ export default function MusicInsightsScreen() {
                         gap: 4,
                       }}
                     >
-                      <ThemedView
+                      <Animated.View
+                        entering={
+                          motionSettings.entranceAnimations
+                            ? FadeInUp.duration(
+                                motion.music.statisticRevealDuration,
+                              )
+                            : undefined
+                        }
                         style={{
                           width: "70%",
                           minHeight: item.listenedSeconds > 0 ? 5 : 2,
@@ -328,7 +388,7 @@ export default function MusicInsightsScreen() {
                           {item.date.slice(-2)}
                         </ThemedText>
                       )}
-                    </ThemedView>
+                    </Animated.View>
                   ))}
                 </ThemedView>
                 <ThemedText bold style={{ marginBottom: 8 }}>
@@ -342,7 +402,14 @@ export default function MusicInsightsScreen() {
               </>
             }
             renderItem={({ item, index }) => (
-              <ThemedView
+              <Animated.View
+                entering={
+                  index < 8 && motionSettings.entranceAnimations
+                    ? FadeInDown.duration(
+                        motion.music.playlistTransitionDuration,
+                      ).delay(getStaggerDelay(index))
+                    : undefined
+                }
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -370,7 +437,7 @@ export default function MusicInsightsScreen() {
                     {formatDuration(item.listenedSeconds)}
                   </ThemedText>
                 </ThemedView>
-              </ThemedView>
+              </Animated.View>
             )}
             ListEmptyComponent={
               <EmptyMessage
@@ -434,8 +501,28 @@ function MetricCard({
   value: string;
 }) {
   const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
+  const previousValue = useRef(value);
+  const valueOpacity = useSharedValue(1);
+  const valueStyle = useAnimatedStyle(() => ({
+    opacity: valueOpacity.value,
+  }));
+  useEffect(() => {
+    if (previousValue.current === value) return;
+    previousValue.current = value;
+    valueOpacity.value = motionSettings.enabled
+      ? withSequence(
+          withTiming(0.35, { duration: 100 }),
+          withTiming(1, { duration: motion.music.statisticRevealDuration }),
+        )
+      : 1;
+  }, [motionSettings.enabled, value, valueOpacity]);
   return (
-    <ThemedView
+    <Animated.View
       style={{
         flexGrow: 1,
         minWidth: "46%",
@@ -446,10 +533,12 @@ function MetricCard({
     >
       <Ionicons name={icon} size={20} color={theme.primary} />
       <ThemedText type={TextType.SM}>{label}</ThemedText>
-      <ThemedText bold type={TextType.L}>
-        {value}
-      </ThemedText>
-    </ThemedView>
+      <Animated.View style={valueStyle}>
+        <ThemedText bold type={TextType.L}>
+          {value}
+        </ThemedText>
+      </Animated.View>
+    </Animated.View>
   );
 }
 

@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   cleanCurrencyPreferences,
   createDefaultCurrencyPreferences,
+  migrateLegacyDefaultCurrencyPreferences,
 } from "./currencyPreferences";
 import type { CurrencyPreferences } from "./types";
 
@@ -19,7 +20,9 @@ export async function loadCurrencyPreferences(): Promise<CurrencyPreferences> {
   try {
     const stored = await AsyncStorage.getItem(PREFERENCES_KEY);
     if (!stored) return createDefaultCurrencyPreferences();
-    return cleanCurrencyPreferences(JSON.parse(stored));
+    return migrateLegacyDefaultCurrencyPreferences(
+      cleanCurrencyPreferences(JSON.parse(stored)),
+    );
   } catch (error) {
     console.error("Failed to load currency preferences:", error);
     return createDefaultCurrencyPreferences();

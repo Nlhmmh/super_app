@@ -89,6 +89,7 @@ const RadioModeSelectionPage = () => {
         </ThemedView>
         <TouchableOpacity
           accessibilityRole="button"
+          accessibilityLabel={`${t("radio.radio-favorites")}. ${t("radio.favorites-description")}`}
           activeOpacity={0.8}
           onPress={() => router.push("/radio/favourites")}
           style={[

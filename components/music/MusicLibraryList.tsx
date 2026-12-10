@@ -1,17 +1,33 @@
 import Loading from "@/components/Loading";
+import CustomButton from "@/components/CustomButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import type { AudioTrack } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
-import { ActivityIndicator, FlatList, Linking, Platform } from "react-native";
-import TouchableOpacity from "@/components/PressedButton";
+import {
+  ActivityIndicator,
+  AppState,
+  FlatList,
+  Linking,
+  Platform,
+  type FlatListProps,
+} from "react-native";
 import { useTranslation } from "react-i18next";
 import MusicTrackCard from "./MusicTrackCard";
 import MusicTrackActionsSheet from "./MusicTrackActionsSheet";
 import MusicTrackDetailsSheet from "./MusicTrackDetailsSheet";
 import { EmptyMusicState, PermissionState } from "./MusicLibraryStates";
 import type { IndexedMusicTrack } from "./musicLibraryUtils";
-import { useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useIsFocused } from "expo-router";
+import { getStaggerDelay } from "@/theme/motion";
 
 type MusicLibraryListProps = {
   tracks: IndexedMusicTrack[];
@@ -72,9 +88,61 @@ const MusicLibraryList = ({
 }: MusicLibraryListProps) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const isFocused = useIsFocused();
   const [selectedTrack, setSelectedTrack] = useState<AudioTrack | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [appActive, setAppActive] = useState(AppState.currentState === "active");
+  const [visibleTrackUris, setVisibleTrackUris] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const favoriteTrackUriSet = useMemo(
+    () => new Set(favoriteTrackUris),
+    [favoriteTrackUris],
+  );
+  const listRef = useRef<FlatList<IndexedMusicTrack>>(null);
+  const scrollOffset = useRef(0);
+  const restoreScrollAfterLayout = useRef(false);
+  const openTrackActions = useCallback((track: AudioTrack) => {
+    setSelectedTrack(track);
+    setActionsOpen(true);
+  }, []);
+  const hasAnimatedInitialRows = useRef(false);
+  const animateInitialRows =
+    tracks.length > 0 && !loading && !scanning && !hasAnimatedInitialRows.current;
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 20 }).current;
+  const onViewableItemsChanged = useRef<
+    NonNullable<FlatListProps<IndexedMusicTrack>["onViewableItemsChanged"]>
+  >(({ viewableItems }) => {
+    const nextUris = new Set(
+      viewableItems.map(({ item }) => item.uri),
+    );
+    setVisibleTrackUris((previous) => {
+      if (
+        previous.size === nextUris.size &&
+        [...previous].every((uri) => nextUris.has(uri))
+      ) {
+        return previous;
+      }
+      return nextUris;
+    });
+  }).current;
+
+  useEffect(() => {
+    if (animateInitialRows) hasAnimatedInitialRows.current = true;
+  }, [animateInitialRows]);
+
+  useLayoutEffect(() => {
+    restoreScrollAfterLayout.current = true;
+  }, [viewMode]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      setAppActive(state === "active");
+    });
+    return () => subscription.remove();
+  }, []);
+
   const showPermissionLoading =
     Platform.OS === "android" &&
     permissionGranted === null &&
@@ -107,6 +175,7 @@ const MusicLibraryList = ({
       )}
       {showTrackList && (
         <FlatList
+          ref={listRef}
           key={viewMode}
           data={tracks}
           numColumns={viewMode === "grid" ? 2 : 1}
@@ -116,23 +185,41 @@ const MusicLibraryList = ({
               : undefined
           }
           keyExtractor={(track) => track.uri}
-          renderItem={({ item: track }) => (
+          renderItem={({ item: track, index }) => (
             <MusicTrackCard
               track={track}
               layout={viewMode}
               isCurrent={currentTrack?.uri === track.uri}
               isPlaying={isPlaying && currentTrack?.uri === track.uri}
               isLoading={playerLoading && currentTrack?.uri === track.uri}
-              isFavorite={favoriteTrackUris.includes(track.uri)}
+              isFavorite={favoriteTrackUriSet.has(track.uri)}
               favoritesLoaded={favoritesLoaded}
-              onPress={() => onPressTrack(track)}
-              onToggleFavorite={() => onToggleFavoriteTrack(track.uri)}
-              onMoreActions={() => {
-                setSelectedTrack(track);
-                setActionsOpen(true);
-              }}
+              isVisible={
+                isFocused &&
+                appActive &&
+                visibleTrackUris.has(track.uri)
+              }
+              animateEntrance={animateInitialRows && index < 8}
+              entranceDelay={getStaggerDelay(index)}
+              onPressTrack={onPressTrack}
+              onToggleFavoriteTrack={onToggleFavoriteTrack}
+              onMoreActions={openTrackActions}
             />
           )}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={viewabilityConfig}
+          onScroll={(event) => {
+            scrollOffset.current = event.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={100}
+          onContentSizeChange={() => {
+            if (!restoreScrollAfterLayout.current) return;
+            restoreScrollAfterLayout.current = false;
+            listRef.current?.scrollToOffset({
+              offset: scrollOffset.current,
+              animated: false,
+            });
+          }}
           contentContainerStyle={{
             flexGrow: 1,
             gap: 12,
@@ -161,11 +248,18 @@ const MusicLibraryList = ({
                 <ThemedText type={TextType.ERROR}>
                   {t("music.load-error")}
                 </ThemedText>
-                <TouchableOpacity onPress={onRetryEmpty}>
-                  <ThemedText type={TextType.LINK}>
-                    {t("music.try-again")}
-                  </ThemedText>
-                </TouchableOpacity>
+                <CustomButton
+                  title={t("music.try-again")}
+                  variant="secondary"
+                  size="small"
+                  textType={TextType.LINK}
+                  showShadow={false}
+                  pressedBackgroundColor={theme.primaryContainer}
+                  onPress={onRetryEmpty}
+                  style={{
+                    minHeight: 44,
+                  }}
+                />
               </ThemedView>
             ) : showFavoritesOnly && favoriteTrackCount === 0 ? (
               <EmptyMusicState
@@ -205,11 +299,18 @@ const MusicLibraryList = ({
                 <ThemedText type={TextType.ERROR}>
                   {t("music.load-error")}
                 </ThemedText>
-                <TouchableOpacity onPress={onRetryWithTracks}>
-                  <ThemedText type={TextType.LINK}>
-                    {t("music.try-again")}
-                  </ThemedText>
-                </TouchableOpacity>
+                <CustomButton
+                  title={t("music.try-again")}
+                  variant="secondary"
+                  size="small"
+                  textType={TextType.LINK}
+                  showShadow={false}
+                  pressedBackgroundColor={theme.primaryContainer}
+                  onPress={onRetryWithTracks}
+                  style={{
+                    minHeight: 44,
+                  }}
+                />
               </ThemedView>
             ) : undefined
           }

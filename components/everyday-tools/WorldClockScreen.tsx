@@ -197,6 +197,7 @@ export default function WorldClockScreen() {
                       icon="pin-outline"
                       compact
                       variant={card.isReference ? "primary" : "secondary"}
+                      selected={card.isReference}
                       onPress={() => setReferenceCity(city.id)}
                     />
                     <ActionButton

@@ -1,9 +1,9 @@
 import { useTheme } from "@/theme/ThemeContext";
 import { labelValuePair } from "@/utils/models";
-import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Checkbox } from "expo-checkbox";
 import { ScrollView } from "react-native";
 import TouchableOpacity from "@/components/PressedButton";
+import { getButtonPalette, getButtonSize } from "@/theme/buttonTokens";
 import Pad from "./Pad";
 import { ThemedText } from "./ThemedText";
 import { ThemedView } from "./ThemedView";
@@ -109,24 +109,32 @@ const SelectCard = ({
   onPress: () => void;
 }) => {
   const { theme } = useTheme();
-  const commonStyles = useCommonStyles();
+  const sizeTokens = getButtonSize("small");
+  const palette = getButtonPalette(theme, "secondary", isChecked);
   return (
     <TouchableOpacity
+      accessibilityRole="checkbox"
+      accessibilityLabel={option.label}
+      accessibilityState={{ checked: isChecked }}
+      animatePress
+      hapticFeedback="selection"
+      pressedBackgroundColor={theme.surfaceVariant}
+      showShadow={false}
       style={[
         {
+          minHeight: sizeTokens.minHeight,
           flexGrow: 1,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
           gap: 8,
-          backgroundColor: theme.secondaryContainer,
-          borderRadius: 24,
-          paddingHorizontal: 16,
+          backgroundColor: palette.backgroundColor,
+          borderRadius: sizeTokens.radius * 2,
+          paddingHorizontal: sizeTokens.horizontalPadding,
           paddingVertical: 8,
-          borderColor: isChecked ? theme.outline : "transparent",
-          borderWidth: 1,
+          borderColor: palette.borderColor,
+          borderWidth: palette.hasBorder ? 1 : 0,
         },
-        isChecked ? commonStyles.lightShadow : null,
       ]}
       activeOpacity={0.8}
       onPress={() => onPress()}
@@ -145,9 +153,7 @@ const SelectCard = ({
       <ThemedText
         subBold
         style={{
-          color: isChecked
-            ? theme.onSurfaceVariant
-            : theme.onSecondaryContainer,
+          color: palette.foregroundColor,
         }}
       >
         {option.label}

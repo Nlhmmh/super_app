@@ -3,13 +3,12 @@ import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
 import { getCalendarPalette } from "@/theme/calendarTheme";
-import PressedButton from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
 import {
   getMyanmarHolidaysAsync,
   type MyanmarHoliday,
 } from "@/utils/myanmarHolidays";
 import { toBurmeseNumerals } from "@/utils/myanmarCalendar";
-import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, StyleSheet } from "react-native";
@@ -46,31 +45,31 @@ export default function HolidaysView() {
           { backgroundColor: palette.surface, borderColor: palette.border },
         ]}
       >
-        <PressedButton
-          accessibilityRole="button"
+        <IconButton
+          onIcon="chevron-back"
+          offIcon="chevron-back"
           accessibilityLabel={t("calendar.previous-year")}
           onPress={() => setYear((value) => value - 1)}
-          style={[
-            styles.iconButton,
-            { backgroundColor: palette.surfaceRaised },
-          ]}
-        >
-          <Ionicons name="chevron-back" size={22} color={palette.primary} />
-        </PressedButton>
+          variant="subtle"
+          color={palette.primary}
+          size={22}
+          touchTargetSize={44}
+          style={styles.iconButton}
+        />
         <ThemedText type={TextType.XL} bold>
           {useBurmese ? toBurmeseNumerals(year) : year}
         </ThemedText>
-        <PressedButton
-          accessibilityRole="button"
+        <IconButton
+          onIcon="chevron-forward"
+          offIcon="chevron-forward"
           accessibilityLabel={t("calendar.next-year")}
           onPress={() => setYear((value) => value + 1)}
-          style={[
-            styles.iconButton,
-            { backgroundColor: palette.surfaceRaised },
-          ]}
-        >
-          <Ionicons name="chevron-forward" size={22} color={palette.primary} />
-        </PressedButton>
+          variant="subtle"
+          color={palette.primary}
+          size={22}
+          touchTargetSize={44}
+          style={styles.iconButton}
+        />
       </ThemedView>
       {loading ? (
         <ThemedView style={styles.loading}>

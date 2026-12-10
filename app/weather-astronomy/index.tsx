@@ -39,6 +39,7 @@ export default function WeatherAstronomyHub() {
         <ThemedView style={{ padding: 16, gap: 12 }}>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={`${location.name}, ${location.country || location.timezone}`}
             onPress={() => router.push("/weather-astronomy/locations")}
             style={{ minHeight: 72, borderRadius: 20, padding: 14, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: theme.primaryContainer }}
           >
@@ -53,6 +54,7 @@ export default function WeatherAstronomyHub() {
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
+            accessibilityLabel={t("weatherAstronomy.settings")}
             onPress={() => router.push("/weather-astronomy/settings")}
             style={{ minHeight: 56, borderRadius: 16, borderWidth: 1, borderColor: theme.outlineVariant, backgroundColor: theme.surface, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14 }}
           >
@@ -64,6 +66,7 @@ export default function WeatherAstronomyHub() {
             <TouchableOpacity
               key={item.id}
               accessibilityRole="button"
+              accessibilityLabel={item.title}
               onPress={() => router.push(item.route as never)}
               style={{ minHeight: 112, borderRadius: 20, borderWidth: 1, borderColor: theme.outlineVariant, backgroundColor: theme.surface, flexDirection: "row", alignItems: "center", gap: 14, padding: 16 }}
             >

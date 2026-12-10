@@ -1,21 +1,43 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
+import CustomButton from "@/components/CustomButton";
+import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import TouchableOpacity from "@/components/PressedButton";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { resolveMotionPreferences } from "@/theme/motion";
 import { useFeaturePreferences } from "@/contexts/FeaturePreferencesContext";
-import { FEATURE_REGISTRY, type FeatureDefinition } from "@/features/featureRegistry";
+import {
+  FEATURE_REGISTRY,
+  type FeatureDefinition,
+} from "@/features/featureRegistry";
 import { openFeatureRoute } from "@/features/navigation";
 import { searchFeatures } from "@/features/featureSearch";
 import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, TextInput, StyleSheet, View, ScrollView } from "react-native";
+import {
+  FlatList,
+  TextInput,
+  StyleSheet,
+  View,
+  ScrollView,
+} from "react-native";
+import Animated, { FadeInDown } from "react-native-reanimated";
 
 export default function FeatureSearchScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const preferences = useFeaturePreferences();
+  const { reducedMotion, motionPreferences } = useInteractionPreferences();
+  const motionSettings = resolveMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
+  const emptyEntrance = motionSettings.transitionDuration
+    ? FadeInDown.duration(motionSettings.transitionDuration)
+    : undefined;
   const [query, setQuery] = useState("");
 
   const results = useMemo(
@@ -43,65 +65,92 @@ export default function FeatureSearchScreen() {
   const renderFeature = ({ item }: { item: FeatureDefinition }) => {
     const favourite = preferences.favouriteIds.includes(item.id);
     return (
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={`${t(item.nameKey)}. ${t(item.descriptionKey)}`}
-        onPress={() => openFeature(item)}
+      <ThemedView
         style={[
           styles.result,
           { borderColor: theme.outlineVariant, backgroundColor: theme.surface },
         ]}
       >
-        <ThemedView style={[styles.resultIcon, { backgroundColor: theme.primaryContainer }]}>
-          <Ionicons name={item.icon} size={24} color={theme.onPrimaryContainer} />
-        </ThemedView>
-        <ThemedView style={styles.resultText}>
-          <ThemedText type={TextType.M} bold>{t(item.nameKey)}</ThemedText>
-          <ThemedText type={TextType.XSM} numberOfLines={2} style={{ color: theme.textTint }}>
-            {t(item.descriptionKey)}
-          </ThemedText>
-        </ThemedView>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`${t(item.nameKey)}. ${t(item.descriptionKey)}`}
+          onPress={() => openFeature(item)}
+          animatePress
+          hapticFeedback="light"
+          style={styles.resultContent}
+        >
+          <ThemedView
+            style={[
+              styles.resultIcon,
+              { backgroundColor: theme.primaryContainer },
+            ]}
+          >
+            <Ionicons
+              name={item.icon}
+              size={24}
+              color={theme.onPrimaryContainer}
+            />
+          </ThemedView>
+          <ThemedView style={styles.resultText}>
+            <ThemedText type={TextType.M} bold>
+              {t(item.nameKey)}
+            </ThemedText>
+            <ThemedText
+              type={TextType.XSM}
+              numberOfLines={2}
+              style={{ color: theme.textTint }}
+            >
+              {t(item.descriptionKey)}
+            </ThemedText>
+          </ThemedView>
+          <Ionicons name="chevron-forward" size={18} color={theme.textTint} />
+        </TouchableOpacity>
         {item.favouriteEligible && (
-          <TouchableOpacity
-            accessibilityRole="button"
+          <IconButton
+            onIcon="heart"
+            offIcon="heart-outline"
+            isOn={favourite}
+            selected={favourite}
+            color={favourite ? theme.error : theme.textTint}
             accessibilityLabel={
               favourite
                 ? t("featurePreferences.removeFavourite")
                 : t("featurePreferences.addFavourite")
             }
             onPress={() => preferences.toggleFeatureFavourite(item.id)}
+            hapticFeedback={favourite ? "light" : "success"}
+            animatePress
+            animateIcon
             style={styles.heart}
-          >
-            <Ionicons
-              name={favourite ? "heart" : "heart-outline"}
-              size={25}
-              color={favourite ? theme.error : theme.textTint}
-            />
-          </TouchableOpacity>
+          />
         )}
-        <Ionicons name="chevron-forward" size={18} color={theme.textTint} />
-      </TouchableOpacity>
+      </ThemedView>
     );
   };
 
-  const suggestions = [
-    "battery",
-    "internet",
-    "gps",
-    "calendar",
-    "music",
-  ].map((keyword) => searchFeatures(FEATURE_REGISTRY, keyword, (key) => t(key))[0])
+  const suggestions = ["battery", "internet", "gps", "calendar", "music"]
+    .map(
+      (keyword) =>
+        searchFeatures(FEATURE_REGISTRY, keyword, (key) => t(key))[0],
+    )
     .filter((feature): feature is FeatureDefinition => !!feature);
 
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
       <BackBtnWithTitle title={t("featurePreferences.searchTitle")} />
-      <View style={[styles.searchBox, { borderColor: theme.outline, backgroundColor: theme.surface }]}>
+      <View
+        style={[
+          styles.searchBox,
+          { borderColor: theme.outline, backgroundColor: theme.surface },
+        ]}
+      >
         <Ionicons name="search" size={22} color={theme.textTint} />
         <TextInput
           value={query}
           onChangeText={setQuery}
-          onSubmitEditing={() => query.trim() && preferences.addSearchHistory(query.trim())}
+          onSubmitEditing={() =>
+            query.trim() && preferences.addSearchHistory(query.trim())
+          }
           placeholder={t("featurePreferences.searchPlaceholder")}
           placeholderTextColor={theme.textTint}
           style={[styles.input, { color: theme.text }]}
@@ -109,13 +158,12 @@ export default function FeatureSearchScreen() {
           returnKeyType="search"
         />
         {query.length > 0 && (
-          <TouchableOpacity
-            accessibilityRole="button"
+          <IconButton
+            onIcon="close-circle"
+            offIcon="close-circle"
             accessibilityLabel={t("featurePreferences.clearSearch")}
             onPress={() => setQuery("")}
-          >
-            <Ionicons name="close-circle" size={22} color={theme.textTint} />
-          </TouchableOpacity>
+          />
         )}
       </View>
 
@@ -127,56 +175,81 @@ export default function FeatureSearchScreen() {
             contentContainerStyle={styles.list}
             renderItem={({ item: [category, features] }) => (
               <ThemedView style={styles.category}>
-                <ThemedText type={TextType.SM} bold style={{ textTransform: "capitalize" }}>
-                  {t(`featurePreferences.categories.${category}`, { defaultValue: category })}
+                <ThemedText
+                  type={TextType.SM}
+                  bold
+                  style={{ textTransform: "capitalize" }}
+                >
+                  {t(`featurePreferences.categories.${category}`, {
+                    defaultValue: category,
+                  })}
                 </ThemedText>
                 {features.map((feature) => (
-                  <View key={feature.id}>{renderFeature({ item: feature })}</View>
+                  <View key={feature.id}>
+                    {renderFeature({ item: feature })}
+                  </View>
                 ))}
               </ThemedView>
             )}
           />
         ) : (
-          <ThemedView style={styles.empty}>
+          <Animated.View entering={emptyEntrance} style={styles.empty}>
             <Ionicons name="search-outline" size={44} color={theme.textTint} />
-            <ThemedText type={TextType.L} bold>{t("featurePreferences.noResults")}</ThemedText>
-            <ThemedText style={{ color: theme.textTint }}>{t("featurePreferences.noResultsDescription")}</ThemedText>
-          </ThemedView>
+            <ThemedText type={TextType.L} bold>
+              {t("featurePreferences.noResults")}
+            </ThemedText>
+            <ThemedText style={{ color: theme.textTint }}>
+              {t("featurePreferences.noResultsDescription")}
+            </ThemedText>
+          </Animated.View>
         )
       ) : (
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1 }}
-        >
-            <ThemedView style={styles.list}>
-              {!!preferences.preferences.searchHistory.length && (
-                <ThemedView style={styles.category}>
-                  <ThemedView style={styles.sectionHeader}>
-                    <ThemedText type={TextType.L} bold>{t("featurePreferences.recentSearches")}</ThemedText>
-                    <TouchableOpacity onPress={preferences.clearSearchHistory}>
-                      <ThemedText type={TextType.SM} style={{ color: theme.primary }}>
-                        {t("featurePreferences.clear")}
-                      </ThemedText>
-                    </TouchableOpacity>
-                  </ThemedView>
-                  {preferences.preferences.searchHistory.map((history: string) => (
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+          <ThemedView style={styles.list}>
+            {!!preferences.preferences.searchHistory.length && (
+              <ThemedView style={styles.category}>
+                <ThemedView style={styles.sectionHeader}>
+                  <ThemedText type={TextType.L} bold>
+                    {t("featurePreferences.recentSearches")}
+                  </ThemedText>
+                  <CustomButton
+                    title={t("featurePreferences.clear")}
+                    accessibilityLabel={t("featurePreferences.clear")}
+                    onPress={preferences.clearSearchHistory}
+                    variant="subtle"
+                    size="small"
+                    textType={TextType.SM}
+                  />
+                </ThemedView>
+                {preferences.preferences.searchHistory.map(
+                  (history: string) => (
                     <TouchableOpacity
                       key={history}
+                      accessibilityRole="button"
+                      accessibilityLabel={history}
                       onPress={() => setQuery(history)}
                       style={styles.historyRow}
                     >
-                      <Ionicons name="time-outline" size={20} color={theme.textTint} />
+                      <Ionicons
+                        name="time-outline"
+                        size={20}
+                        color={theme.textTint}
+                      />
                       <ThemedText>{history}</ThemedText>
                     </TouchableOpacity>
-                  ))}
-                </ThemedView>
-              )}
-              <ThemedView style={styles.category}>
-                <ThemedText type={TextType.L} bold>{t("featurePreferences.suggested")}</ThemedText>
-                {suggestions.map((feature) => (
-                  <View key={feature.id}>{renderFeature({ item: feature })}</View>
-                ))}
+                  ),
+                )}
               </ThemedView>
+            )}
+            <ThemedView style={styles.category}>
+              <ThemedText type={TextType.L} bold>
+                {t("featurePreferences.suggested")}
+              </ThemedText>
+              {suggestions.map((feature) => (
+                <View key={feature.id}>{renderFeature({ item: feature })}</View>
+              ))}
             </ThemedView>
+          </ThemedView>
         </ScrollView>
       )}
     </ThemedView>
@@ -184,15 +257,67 @@ export default function FeatureSearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  searchBox: { marginHorizontal: 16, marginBottom: 8, minHeight: 52, borderRadius: 18, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14 },
+  searchBox: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    minHeight: 52,
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+  },
   input: { flex: 1, minHeight: 48, fontSize: 16 },
   list: { paddingHorizontal: 16, paddingBottom: 28, gap: 16 },
   category: { gap: 8 },
-  sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  historyRow: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
-  result: { minHeight: 76, borderRadius: 18, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 12, padding: 10, marginBottom: 8 },
-  resultIcon: { width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  historyRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  result: {
+    minHeight: 76,
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 10,
+    marginBottom: 8,
+  },
+  resultContent: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  resultIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   resultText: { flex: 1, gap: 2 },
-  heart: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8, padding: 32 },
+  heart: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  empty: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    padding: 32,
+  },
 });

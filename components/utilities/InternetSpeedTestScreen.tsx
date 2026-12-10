@@ -3,6 +3,9 @@ import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomScrollView from "@/components/CustomScrollView";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
+import CustomButton from "@/components/CustomButton";
+import IconButton from "@/components/IconButton";
+import PressedButton from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
 import { NetworkStateType, useNetworkState } from "expo-network";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,7 +17,6 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import TouchableOpacity from "@/components/PressedButton";
 
 const HISTORY_KEY = "internet-speed-test-history-v1";
 const DOWNLOAD_CHUNK_BYTES = 200_000;
@@ -456,11 +458,16 @@ export default function InternetSpeedTestScreen() {
             </ThemedText>
           )}
 
-          <TouchableOpacity
+          <PressedButton
             accessibilityRole="button"
-            disabled={
-              stage === "saving" || (stage === "idle" && historyLoading)
-            }
+            accessibilityLabel={stage === "idle"
+              ? t("utilities.speed-test.start")
+              : t("utilities.speed-test.cancel")}
+            accessibilityState={{
+              disabled: stage === "saving" || (stage === "idle" && historyLoading),
+              busy: stage !== "idle",
+            }}
+            disabled={stage === "saving" || (stage === "idle" && historyLoading)}
             onPress={stage === "idle" ? () => void startTest() : cancelTest}
             style={{
               minHeight: 52,
@@ -484,7 +491,7 @@ export default function InternetSpeedTestScreen() {
                 ? t("utilities.speed-test.start")
                 : t("utilities.speed-test.cancel")}
             </ThemedText>
-          </TouchableOpacity>
+          </PressedButton>
 
           <ThemedView
             style={{
@@ -497,16 +504,13 @@ export default function InternetSpeedTestScreen() {
             <ThemedText type={TextType.L} bold>
               {t("utilities.speed-test.history")}
             </ThemedText>
-            <TouchableOpacity
-              accessibilityRole="button"
-              disabled={results.length === 0 || stage !== "idle"}
+            <CustomButton
+              title={t("utilities.speed-test.clear")}
               onPress={clearHistory}
-              style={{ padding: 8, opacity: results.length === 0 ? 0.5 : 1 }}
-            >
-              <ThemedText type={TextType.SM}>
-                {t("utilities.speed-test.clear")}
-              </ThemedText>
-            </TouchableOpacity>
+              variant="destructive"
+              size="small"
+              disabled={results.length === 0 || stage !== "idle"}
+            />
           </ThemedView>
           {historyLoading ? (
             <ActivityIndicator color={theme.primary} />
@@ -742,19 +746,16 @@ function HistoryRow({
           {t("utilities.speed-test.ms")}
         </ThemedText>
       </ThemedView>
-      <TouchableOpacity
-        accessibilityRole="button"
+      <IconButton
+        onIcon="trash-outline"
+        offIcon="trash-outline"
         accessibilityLabel={t("utilities.speed-test.delete-result")}
         disabled={disabled}
         onPress={onDelete}
-        style={{ padding: 6, opacity: disabled ? 0.5 : 1 }}
-      >
-        <Ionicons
-          name="trash-outline"
-          size={18}
-          color={theme.onSurfaceVariant}
-        />
-      </TouchableOpacity>
+        variant="subtle"
+        size={18}
+        touchTargetSize={44}
+      />
     </ThemedView>
   );
 }

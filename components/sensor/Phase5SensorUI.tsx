@@ -1,4 +1,5 @@
 import PressedButton from "@/components/PressedButton";
+import CommonButton from "@/components/CommonButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
@@ -88,47 +89,29 @@ export function SensorActionButton({
   label,
   onPress,
   secondary = false,
+  destructive = false,
+  selected = false,
   disabled = false,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
   secondary?: boolean;
+  destructive?: boolean;
+  selected?: boolean;
   disabled?: boolean;
 }) {
-  const { theme } = useTheme();
-  const color = secondary
-    ? theme.onSecondaryContainer
-    : theme.onPrimaryContainer;
   return (
-    <PressedButton
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
+    <CommonButton
+      iconName={icon}
+      text={label}
       onPress={onPress}
-      style={{
-        flex: 1,
-        minHeight: 46,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        paddingHorizontal: 9,
-        borderRadius: 14,
-        backgroundColor: secondary
-          ? theme.secondaryContainer
-          : theme.primaryContainer,
-      }}
-    >
-      <Ionicons name={icon} size={18} color={color} />
-      <ThemedText
-        type={TextType.SM}
-        bold
-        style={{ color, textAlign: "center", flexShrink: 1 }}
-      >
-        {label}
-      </ThemedText>
-    </PressedButton>
+      disabled={disabled}
+      variant={destructive ? "destructive" : secondary ? "secondary" : "primary"}
+      size="small"
+      selected={selected}
+      style={{ flex: 1, minHeight: 46, flexDirection: "row", gap: 6 }}
+    />
   );
 }
 
@@ -144,14 +127,15 @@ export function SensorModeButton({
   const { theme } = useTheme();
   return (
     <PressedButton
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: selected, selected }}
       onPress={onPress}
       style={{
         flex: 1,
         alignItems: "center",
         justifyContent: "center",
-        minHeight: 40,
+        minHeight: 44,
         paddingHorizontal: 8,
         borderRadius: 13,
         backgroundColor: selected

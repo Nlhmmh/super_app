@@ -6,14 +6,22 @@ import { useMusicLibrary } from "@/components/music/useMusicLibrary";
 import { ThemedView } from "@/components/ThemedView";
 import { useAudioPlayer, type AudioTrack } from "@/contexts";
 import { askNotificationPermission } from "@/utils/permission";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform } from "react-native";
 import { useFeatureUsage } from "@/features/useFeatureUsage";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
+import Animated, { FadeInDown } from "react-native-reanimated";
 
 const MusicPlayerPage = () => {
   useFeatureUsage("music");
   const { t } = useTranslation();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const library = useMusicLibrary();
   const {
     currentTrack,
@@ -25,63 +33,92 @@ const MusicPlayerPage = () => {
     replaceQueue,
     addToQueue,
   } = useAudioPlayer();
-  const { libraryTracks, scanMusicLibrary } = library;
+  const {
+    favoriteTracks,
+    libraryTracks,
+    lookupArtistForTrack,
+    permissionGranted,
+    requestMusicPermission,
+    scanMusicLibrary,
+    setShowFavoritesOnly,
+    showFavoritesOnly,
+    toggleFavoriteTrack: toggleLibraryFavoriteTrack,
+    visibleTracks,
+  } = library;
   const lastPlaybackErrorRef = useRef<string | null>(null);
   const currentMusicTrack =
     currentTrack?.kind === "music" || !currentTrack?.station
       ? currentTrack
       : null;
 
-  const requestNotificationPermission = () =>
+  const requestNotificationPermission = useCallback(() =>
     askNotificationPermission(
       t("music.notification-permission-title"),
       t("music.notification-permission-message"),
-    );
+    ), [t]);
 
-  const playTrack = async (track: AudioTrack) => {
+  const playTrack = useCallback(async (track: AudioTrack) => {
     if (currentTrack?.uri === track.uri) {
       if (isPlaying) {
         await pause();
       } else {
         const playback = play(track, undefined, requestNotificationPermission);
-        library.lookupArtistForTrack(track);
+        lookupArtistForTrack(track);
         await playback;
       }
       return;
     }
     const playback = play(
       track,
-      library.visibleTracks,
+      visibleTracks,
       requestNotificationPermission,
     );
-    library.lookupArtistForTrack(track);
+    lookupArtistForTrack(track);
     await playback;
-  };
+  }, [
+    currentTrack?.uri,
+    isPlaying,
+    lookupArtistForTrack,
+    visibleTracks,
+    pause,
+    play,
+    requestNotificationPermission,
+  ]);
 
-  const retryLibraryLoad = () => {
-    if (library.permissionGranted) {
-      void library.scanMusicLibrary(true);
+  const retryLibraryLoad = useCallback(() => {
+    if (permissionGranted) {
+      void scanMusicLibrary(true);
     } else {
-      void library.requestMusicPermission();
+      void requestMusicPermission();
     }
-  };
+  }, [permissionGranted, requestMusicPermission, scanMusicLibrary]);
 
-  const queueTrack = async (track: AudioTrack, playNext: boolean) => {
+  const queueTrack = useCallback(async (track: AudioTrack, playNext: boolean) => {
     try {
       await addToQueue(track, playNext);
     } catch (error) {
       console.error("Could not update the music queue from library:", error);
       Alert.alert(t("general.error"), t("music.queue-action-error"));
     }
-  };
+  }, [addToQueue, t]);
 
-  const toggleFavoritesView = () => {
-    const shouldShowFavorites = !library.showFavoritesOnly;
-    library.setShowFavoritesOnly(shouldShowFavorites);
+  const toggleFavoritesView = useCallback(() => {
+    const shouldShowFavorites = !showFavoritesOnly;
+    setShowFavoritesOnly(shouldShowFavorites);
     if (shouldShowFavorites) {
-      void replaceQueue(library.favoriteTracks);
+      void replaceQueue(favoriteTracks);
     }
-  };
+  }, [
+    favoriteTracks,
+    setShowFavoritesOnly,
+    showFavoritesOnly,
+    replaceQueue,
+  ]);
+
+  const toggleFavoriteTrack = useCallback(
+    (uri: string) => void toggleLibraryFavoriteTrack(uri),
+    [toggleLibraryFavoriteTrack],
+  );
 
   useEffect(() => {
     if (!playerError) {
@@ -103,32 +140,49 @@ const MusicPlayerPage = () => {
 
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
-      <BackBtnWithTitle title={t("home.music-player")} />
+      <Animated.View
+        entering={
+          motionSettings.entranceAnimations
+            ? FadeInDown.duration(motion.music.playlistTransitionDuration)
+            : undefined
+        }
+      >
+        <BackBtnWithTitle title={t("home.music-player")} />
+      </Animated.View>
       <ThemedView style={{ flex: 1, padding: 12 }}>
-        <MusicPageNav />
-        <MusicLibraryControls
-          searchText={library.searchText}
-          setSearchText={library.handleSearchChange}
-          trackCount={
-            library.showFavoritesOnly
-              ? library.favoriteTracks.length
-              : library.tracks.length
+        <Animated.View
+          entering={
+            motionSettings.entranceAnimations
+              ? FadeInDown.duration(motion.music.playlistTransitionDuration)
+                  .delay(motion.music.staggerDelay)
+              : undefined
           }
-          sortMode={library.sortMode}
-          sortOptions={library.sortOptions}
-          onSortChange={library.handleSortChange}
-          hideShortTracks={library.hideShortTracks}
-          setHideShortTracks={library.setHideShortTracks}
-          hideTracksUnder30Seconds={library.hideTracksUnder30Seconds}
-          setHideTracksUnder30Seconds={library.setHideTracksUnder30Seconds}
-          hideCallRecordings={library.hideCallRecordings}
-          setHideCallRecordings={library.setHideCallRecordings}
-          showFavoritesOnly={library.showFavoritesOnly}
-          favoritesLoaded={library.favoritesLoaded}
-          onToggleFavorites={toggleFavoritesView}
-          viewMode={library.viewMode}
-          setViewMode={library.setViewMode}
-        />
+        >
+          <MusicPageNav />
+          <MusicLibraryControls
+            searchText={library.searchText}
+            setSearchText={library.handleSearchChange}
+            trackCount={
+              library.showFavoritesOnly
+                ? library.favoriteTracks.length
+                : library.tracks.length
+            }
+            sortMode={library.sortMode}
+            sortOptions={library.sortOptions}
+            onSortChange={library.handleSortChange}
+            hideShortTracks={library.hideShortTracks}
+            setHideShortTracks={library.setHideShortTracks}
+            hideTracksUnder30Seconds={library.hideTracksUnder30Seconds}
+            setHideTracksUnder30Seconds={library.setHideTracksUnder30Seconds}
+            hideCallRecordings={library.hideCallRecordings}
+            setHideCallRecordings={library.setHideCallRecordings}
+            showFavoritesOnly={library.showFavoritesOnly}
+            favoritesLoaded={library.favoritesLoaded}
+            onToggleFavorites={toggleFavoritesView}
+            viewMode={library.viewMode}
+            setViewMode={library.setViewMode}
+          />
+        </Animated.View>
         <MusicLibraryList
           tracks={library.displayedTracks}
           totalTrackCount={library.tracks.length}
@@ -148,7 +202,7 @@ const MusicPlayerPage = () => {
           scanning={library.scanning}
           error={library.error}
           onRequestPermission={() => void library.requestMusicPermission()}
-          onToggleFavoriteTrack={(uri) => void library.toggleFavoriteTrack(uri)}
+          onToggleFavoriteTrack={toggleFavoriteTrack}
           onRefresh={library.handleRefresh}
           onRetryEmpty={retryLibraryLoad}
           onRetryWithTracks={() => void library.scanMusicLibrary(true)}

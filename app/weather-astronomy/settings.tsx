@@ -22,7 +22,11 @@ function UnitRow({ title, options, value, onChange }: { title: string; options: 
           <TouchableOpacity
             key={option.value}
             accessibilityRole="radio"
-            accessibilityState={{ checked: value === option.value }}
+            accessibilityLabel={option.label}
+            accessibilityState={{
+              checked: value === option.value,
+              selected: value === option.value,
+            }}
             onPress={() => onChange(option.value)}
             style={{ minHeight: 44, borderRadius: 14, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: value === option.value ? theme.primaryContainer : theme.surface, borderWidth: 1, borderColor: value === option.value ? theme.primary : theme.outlineVariant }}
           >
@@ -118,6 +122,7 @@ export default function WeatherSettingsScreen() {
               title={remindersEnabled ? t("weatherAstronomy.disableReminders") : t("weatherAstronomy.enableReminders")}
               onPress={() => void toggleReminders()}
               variant={remindersEnabled ? "secondary" : "primary"}
+              selected={remindersEnabled}
               stretch
             />
             {!!reminderError && <ThemedText type={TextType.ERROR}>{reminderError}</ThemedText>}
