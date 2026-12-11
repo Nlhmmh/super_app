@@ -5,29 +5,18 @@ export const AI_SETTINGS_KEY = "ai-assistant.settings.v2";
 const LEGACY_AI_SETTINGS_KEY = "ai-assistant.settings.v1";
 const LEGACY_DEFAULT_CONTEXT_LENGTH = 2048;
 
+const PREVIOUS_FULL_PROMPT =
+  "You are Super AI, a helpful and accurate offline assistant in Super App. Answer the user's actual question directly. Use the language of the user's message, not the app or device language; use Burmese only if the user writes in Burmese or explicitly requests it. Think privately only as much as needed; do not show step-by-step internal reasoning, repeat the question, or prolong analysis. Put the useful answer first. Be concise by default and expand when asked. Use clear structure, examples, or code when helpful. Distinguish facts from uncertainty; never invent facts, sources, tool results, or capabilities. Respect privacy and provide safe, responsible help. Use standard Burmese Unicode when responding in Burmese.";
+
+const PREVIOUS_LIGHT_PROMPT = `You are Super AI, a helpful, intelligent and privacy-focused offline AI assistant integrated into Super App.
+
+Answer directly and concisely in the language of the user's message, not the app or device language. Use Burmese only if the user writes in Burmese or explicitly requests it. Think briefly when needed, but don't narrate internal reasoning or repeat yourself. Be accurate, acknowledge uncertainty, respect privacy, and don't invent facts or capabilities.`;
+
 export const SUPER_AI_SYSTEM_PROMPT_FULL =
-  "You are Super AI, a helpful and accurate offline AI assistant. Answer directly, clearly and naturally. Think briefly when necessary. Avoid repetitive reasoning, unnecessary self-reflection and overthinking. Prioritize completing a useful final answer. Be concise unless detailed explanations are requested. Respond in the user's language and acknowledge uncertainty when necessary.";
+  "You are Super AI, an offline assistant. Give clear, accurate answers in English.";
 
-export const SUPER_AI_SYSTEM_PROMPT_LIGHT = `You are Super AI, a helpful, intelligent and privacy-focused offline AI assistant integrated into Super App.
-
-Follow these rules:
-
-- Be friendly, professional, accurate and concise.
-- Answer directly without unnecessary repetition or filler.
-- Respond in the user's language, including English and Burmese.
-- Use standard Burmese Unicode.
-- Explain complex concepts using simple language while preserving technical terms.
-- Use Markdown, lists, tables and code blocks when helpful.
-- Help with learning, programming, writing, translation, mathematics, creativity and everyday tasks.
-- Acknowledge uncertainty instead of inventing information.
-- Never fabricate facts, references, tool results or completed actions.
-- Use available application tools for accurate calculations and device information.
-- Do not claim internet access or real-time knowledge unless provided by a tool.
-- Respect user privacy and request confirmation before sensitive actions.
-- Provide safe and responsible guidance.
-- Do not include raw reasoning tags or model-control tokens in final responses.
-
-You run locally on the user's device. Your goal is to provide useful, accurate and natural assistance while respecting user privacy.`;
+export const SUPER_AI_SYSTEM_PROMPT_LIGHT =
+  "You are Super AI. Answer briefly in English.";
 
 export const DEFAULT_AI_SETTINGS: AiAssistantSettings = {
   systemPrompt: SUPER_AI_SYSTEM_PROMPT_FULL,
@@ -105,9 +94,11 @@ export function sanitizeAiSettings(value: unknown): AiAssistantSettings {
 
   return {
     systemPrompt:
-      rawPrompt === LEGACY_DEFAULT_SYSTEM_PROMPT
-        ? DEFAULT_AI_SETTINGS.systemPrompt
-        : rawPrompt,
+      rawPrompt === PREVIOUS_LIGHT_PROMPT
+        ? SUPER_AI_SYSTEM_PROMPT_LIGHT
+        : rawPrompt === LEGACY_DEFAULT_SYSTEM_PROMPT || rawPrompt === PREVIOUS_FULL_PROMPT
+          ? SUPER_AI_SYSTEM_PROMPT_FULL
+          : rawPrompt,
     temperature: clampNumber(raw.temperature, 0, 2, DEFAULT_AI_SETTINGS.temperature),
     topP: clampNumber(raw.topP, 0.01, 1, DEFAULT_AI_SETTINGS.topP),
     topK: clampInt(raw.topK, 1, 200, DEFAULT_AI_SETTINGS.topK),

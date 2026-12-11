@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GenerationController } from "../services/ai-assistant/inference/GenerationController.ts";
 import { appendWithoutOverlap } from "../services/ai-assistant/inference/StreamNormalizer.ts";
+import { applySavedAssistantMessage } from "../services/ai-assistant/conversation/ChatMessageSnapshot.ts";
 import { buildConversationContext } from "../services/ai-assistant/conversation/ContextManager.ts";
 import { DEFAULT_AI_SETTINGS } from "../services/ai-assistant/aiSettingsStore.ts";
 import type { InferenceEngine } from "../services/ai-assistant/inference/InferenceEngine.ts";
@@ -9,6 +10,7 @@ import type {
   AiGenerationParameters,
   AiGenerationResult,
   AiRuntimeInfo,
+  AiStoredMessage,
 } from "../utils/ai-assistant/types.ts";
 
 const parameters: AiGenerationParameters = {
@@ -35,9 +37,9 @@ function createEngine(
 
 test("generation controller batches streamed tokens into incremental updates", async () => {
   const engine = createEngine(async (_messages, _parameters, callbacks) => {
-    callbacks.onToken("Hello");
-    callbacks.onToken(" ");
-    callbacks.onToken("world");
+    callbacks.onChunk({ token: "Hello" });
+    callbacks.onChunk({ token: " " });
+    callbacks.onChunk({ token: "world" });
     return {
       text: "Hello world",
       interrupted: false,
@@ -65,7 +67,7 @@ test("generation controller batches streamed tokens into incremental updates", a
 
 test("generation controller trusts the final native snapshot over streamed chunks", async () => {
   const engine = createEngine(async (_messages, _parameters, callbacks) => {
-    callbacks.onToken("A partial");
+    callbacks.onChunk({ token: "A partial" });
     return {
       text: "A partial answer.",
       rawText: "A partial answer.",
@@ -165,7 +167,7 @@ test("generation controller preserves partial text when cancelled", async () => 
   const engine = createEngine(
     async (_messages, _parameters, callbacks) =>
       new Promise<AiGenerationResult>((resolve) => {
-        callbacks.onToken("partial");
+        callbacks.onChunk({ token: "partial" });
         resolveGeneration = resolve;
       }),
   );
@@ -177,7 +179,7 @@ test("generation controller preserves partial text when cancelled", async () => 
     (update) => statuses.push(update.status),
   );
 
-  await controller.stop();
+  const stopPromise = controller.stop();
   resolveGeneration({
     text: "partial",
     interrupted: true,
@@ -189,7 +191,7 @@ test("generation controller preserves partial text when cancelled", async () => 
       totalMilliseconds: 500,
     },
   });
-  await promise;
+  await Promise.all([promise, stopPromise]);
 
   assert.deepEqual(statuses, ["generating", "generating", "cancelled"]);
 });
@@ -222,4 +224,39 @@ test("generation controller rejects concurrent generation", async () => {
     },
   });
   await first;
+});
+
+test("the completed Earth answer replaces the older on-screen draft at handoff", () => {
+  const user = {
+    id: "question",
+    conversationId: "earth-chat",
+    modelId: null,
+    role: "user",
+    content: "What is earth",
+    tokenCount: 3,
+    status: "complete",
+    error: null,
+    createdAt: 1,
+  } satisfies AiStoredMessage;
+  const staleReply: AiStoredMessage = {
+    ...user,
+    id: "reply",
+    role: "assistant",
+    content: "The Earth is our home planet—a unique spherical body orbit",
+    status: "streaming",
+    createdAt: 2,
+  };
+  const savedReply: AiStoredMessage = {
+    ...staleReply,
+    content: "The Earth is our home planet—a unique spherical body orbiting the Sun in our solar system. It has a solid surface.",
+    status: "complete",
+    terminationReason: "eos",
+  };
+  const rows = [user, staleReply];
+
+  assert.deepEqual(applySavedAssistantMessage(rows, "earth-chat", savedReply), [user, savedReply]);
+  assert.equal(rows[1], staleReply);
+  assert.equal(applySavedAssistantMessage(rows, "other-chat", savedReply), rows);
+  const afterDelete = [user];
+  assert.equal(applySavedAssistantMessage(afterDelete, "earth-chat", savedReply), afterDelete);
 });

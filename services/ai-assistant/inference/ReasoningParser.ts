@@ -64,31 +64,37 @@ function getPartialTagLength(source: string): number {
   return max;
 }
 
-function getPartialPlainHeaderLength(source: string): number {
-  const prefix = source.match(/^\s*(?:\*\*)?/u)?.[0] ?? "";
-  const candidate = source.slice(prefix.length).toLowerCase();
-  if (!candidate) return 0;
-  const isPartialHeader = PLAIN_REASONING_HEADERS.some((header) =>
-    header.startsWith(candidate),
+function createSectionHeader(labels: readonly string[]): RegExp {
+  const label = "(?:" + labels.join("|") + ")";
+  return new RegExp(
+    "^[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?" + label +
+      "(?:[ \\t]*:[ \\t]*(?:\\*\\*|__)?|(?:\\*\\*|__)?[ \\t]*:|(?:\\*\\*|__)?[ \\t]*(?:#+[ \\t]*)?(?=\\r?$))[ \\t]*",
+    "imu",
   );
-  return isPartialHeader ? source.length : 0;
 }
 
-function isPartialAnswerHeader(source: string): boolean {
-  const candidate = source.replace(/^\s*(?:\*\*)?/u, "").toLowerCase();
-  return PLAIN_ANSWER_HEADERS.some(
-    (header) => candidate.length > 0 && header.startsWith(candidate),
-  );
+const REASONING_HEADER = createSectionHeader(PLAIN_REASONING_HEADERS);
+const ANSWER_HEADER = createSectionHeader(PLAIN_ANSWER_HEADERS);
+
+export function hasPlainTextReasoningHeader(source: string): boolean {
+  return REASONING_HEADER.exec(source.trimStart())?.index === 0;
+}
+
+function isPartialHeader(source: string, labels: readonly string[]): boolean {
+  const candidate = source
+    .replace(/^\s*(?:#{1,6}[ \t]*)?(?:\*{1,2}|_{1,2})?/u, "")
+    .toLowerCase();
+  return labels.some((label) => candidate.length > 0 && label.startsWith(candidate));
 }
 
 function parsePlainTextReasoning(
   source: string,
+  streaming: boolean,
 ): ParsedReasoning | null {
-  const header = /^\s*(?:\*\*)?(thinking process|thought process|reasoning process)\s*:\s*(?:\*\*)?/iu.exec(
-    source,
-  );
-  if (!header) {
-    if (getPartialPlainHeaderLength(source) > 0) {
+  const trimmed = source.trimStart();
+  const header = REASONING_HEADER.exec(trimmed);
+  if (header?.index !== 0) {
+    if (streaming && isPartialHeader(trimmed, PLAIN_REASONING_HEADERS)) {
       return {
         answer: "",
         reasoning: "",
@@ -99,23 +105,31 @@ function parsePlainTextReasoning(
     return null;
   }
 
-  const body = source.slice(header[0].length);
-  const answerHeader =
-    /(?:^|\n)[ \t]*(?:\*\*)?(?:final answer|answer)\s*:\s*(?:\*\*)?[ \t]*/iu.exec(
-      body,
-    );
-  if (answerHeader) {
-    return {
-      answer: body.slice(answerHeader.index + answerHeader[0].length).trimStart(),
-      reasoning: body.slice(0, answerHeader.index).trim(),
-      hasReasoning: true,
-      isReasoningOpen: false,
-    };
+  const body = trimmed.slice(header[0].length);
+  let offset = 0;
+  let fence: string | undefined;
+  for (const line of body.split("\n")) {
+    const marker = /^[ \t]*(\x60{3,}|~{3,})/u.exec(line)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
+    } else if (!fence) {
+      const answerHeader = ANSWER_HEADER.exec(line);
+      if (answerHeader) {
+        return {
+          answer: body.slice(offset + answerHeader[0].length).trimStart(),
+          reasoning: body.slice(0, offset).trim(),
+          hasReasoning: true,
+          isReasoningOpen: false,
+        };
+      }
+    }
+    offset += line.length + 1;
   }
 
   const lastLineStart = body.lastIndexOf("\n") + 1;
   const lastLine = body.slice(lastLineStart);
-  const reasoningEnd = isPartialAnswerHeader(lastLine)
+  const reasoningEnd = streaming && !fence && isPartialHeader(lastLine, PLAIN_ANSWER_HEADERS)
     ? lastLineStart
     : body.length;
   return {
@@ -131,18 +145,22 @@ function parsePlainTextReasoning(
  * It tolerates tags split across chunks and common explicitly labeled reasoning
  * sections emitted by GGUF models that do not use special reasoning tokens.
  */
-export function parseReasoningContent(raw: string): ParsedReasoning {
+export function parseReasoningContent(
+  raw: string,
+  { streaming = true }: { streaming?: boolean } = {},
+): ParsedReasoning {
   let answer = "";
   let reasoning = "";
   let inReasoning = false;
   let cursor = 0;
+  let hasTags = false;
   let parsed: ParsedReasoning | null = null;
 
   while (cursor < raw.length) {
     const next = findNextTag(raw, cursor);
     if (!next) {
       const remainder = raw.slice(cursor);
-      const partialLen = getPartialTagLength(remainder);
+      const partialLen = streaming ? getPartialTagLength(remainder) : 0;
       const stable = partialLen > 0
         ? remainder.slice(0, remainder.length - partialLen)
         : remainder;
@@ -161,6 +179,7 @@ export function parseReasoningContent(raw: string): ParsedReasoning {
     if (inReasoning) reasoning += segment;
     else answer += segment;
 
+    hasTags = true;
     inReasoning = !next.close;
     cursor = next.index + next.tag.length;
   }
@@ -172,19 +191,9 @@ export function parseReasoningContent(raw: string): ParsedReasoning {
     isReasoningOpen: inReasoning,
   };
 
-  const plainTextReasoning = parsePlainTextReasoning(parsed.answer);
-  if (!plainTextReasoning) return parsed;
-  const combinedReasoning = [parsed.reasoning, plainTextReasoning.reasoning]
-    .filter(Boolean)
-    .join("\n");
-  return {
-    ...plainTextReasoning,
-    reasoning: combinedReasoning,
-    hasReasoning: parsed.hasReasoning || plainTextReasoning.hasReasoning,
-    isReasoningOpen: parsed.isReasoningOpen || plainTextReasoning.isReasoningOpen,
-  };
+  return hasTags ? parsed : parsePlainTextReasoning(parsed.answer, streaming) ?? parsed;
 }
 
 export function stripReasoningTags(raw: string): string {
-  return parseReasoningContent(raw).answer;
+  return parseReasoningContent(raw, { streaming: false }).answer;
 }

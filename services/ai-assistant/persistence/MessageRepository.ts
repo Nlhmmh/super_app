@@ -17,6 +17,7 @@ type MessageRow = {
 };
 
 function mapMessage(row: MessageRow): AiStoredMessage {
+  const terminationReason = isAiGenerationTerminationReason(row.error) ? row.error : null;
   return {
     id: row.id,
     conversationId: row.conversation_id,
@@ -25,10 +26,8 @@ function mapMessage(row: MessageRow): AiStoredMessage {
     content: row.content,
     tokenCount: row.token_count,
     status: row.status,
-    error: row.error,
-    terminationReason: isAiGenerationTerminationReason(row.error)
-      ? row.error
-      : null,
+    error: terminationReason ? null : row.error,
+    terminationReason,
     createdAt: row.created_at,
   };
 }
@@ -48,7 +47,7 @@ export async function appendMessage(
     message.content,
     message.tokenCount,
     message.status,
-    message.error,
+    message.error ?? message.terminationReason ?? null,
     message.createdAt,
   );
   await database.runAsync(
@@ -84,7 +83,7 @@ export async function updateMessage(
     message.content,
     message.tokenCount,
     message.status,
-    message.error,
+    message.error ?? message.terminationReason ?? null,
     message.id,
   );
 }

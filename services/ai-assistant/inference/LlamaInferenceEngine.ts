@@ -16,12 +16,15 @@ import type {
 import {
   detectGgufModelProfile,
   getLlamaChatControls,
+  getThinkingTokenAllowance,
   type GgufModelProfile,
 } from "./GgufModelProfile";
 import type {
   AiGenerationCallbacks,
   InferenceEngine,
 } from "./InferenceEngine";
+import { parseReasoningContent } from "./ReasoningParser";
+import { resolveFinalAnswer } from "./ResponseCompletion";
 
 const CONTEXT_SAFETY_MARGIN = 32;
 
@@ -88,20 +91,18 @@ function getTerminationReason(
 
 function mapResult(
   result: NativeCompletionResult,
+  answer: string,
   reasoningTokens: number | null,
+  outputTokens: number | null,
   contextLength: number,
   promptTruncated: boolean,
 ): AiGenerationResult {
   const timings = result.timings;
   const promptTokens = timings.prompt_n;
   const generatedTokens = timings.predicted_n;
-  const outputTokens =
-    reasoningTokens === null
-      ? null
-      : Math.max(0, generatedTokens - reasoningTokens);
   const contextUsageTokens = promptTokens + generatedTokens;
   return {
-    text: result.content || result.text,
+    text: answer,
     rawText: result.text,
     reasoningText: result.reasoning_content,
     interrupted: result.interrupted,
@@ -135,6 +136,7 @@ export class LlamaInferenceEngine implements InferenceEngine {
   private modelProfile: GgufModelProfile | null = null;
   private runtimeInfo: AiRuntimeInfo | null = null;
   private contextLength = 0;
+  private stopRequested = false;
   private currentStatus: AiInferenceStatus = "idle";
   private statusListener: ((status: AiInferenceStatus) => void) | undefined;
 
@@ -247,15 +249,21 @@ export class LlamaInferenceEngine implements InferenceEngine {
       throw new Error("At least one message is required.");
     }
     validateGenerationParameters(parameters);
+    this.stopRequested = false;
     this.setStatus("generating");
 
     try {
       const profile = this.modelProfile ?? detectGgufModelProfile({}, false);
+      const thinkingMode = parameters.thinkingMode ?? "auto";
+      const thinkingAllowance = getThinkingTokenAllowance(profile, thinkingMode);
+      const requestedGenerationTokens = parameters.maxTokens + thinkingAllowance;
       const requestedControls = getLlamaChatControls(
         profile,
-        parameters.thinkingMode ?? "auto",
+        thinkingMode,
+        requestedGenerationTokens,
         parameters.maxTokens,
       );
+      const reasoningFormat = profile.supportsJinjaTemplate ? "auto" : "none";
       const messagesForCompletion = messages.map((message) => ({ ...message }));
       const getPromptTokenCount = async () => {
         const formattedPrompt = await context.getFormattedChat(
@@ -263,6 +271,7 @@ export class LlamaInferenceEngine implements InferenceEngine {
           undefined,
           {
             jinja: requestedControls.jinja,
+            reasoning_format: reasoningFormat,
             enable_thinking: requestedControls.enable_thinking,
             add_generation_prompt: true,
           },
@@ -272,7 +281,10 @@ export class LlamaInferenceEngine implements InferenceEngine {
       let promptTokens = await getPromptTokenCount();
       let promptTruncated = Boolean(parameters.historyTruncated);
       while (
-        promptTokens + CONTEXT_SAFETY_MARGIN >= this.contextLength
+        !this.stopRequested &&
+        promptTokens + CONTEXT_SAFETY_MARGIN +
+          (thinkingAllowance ? requestedGenerationTokens : 1) >
+        this.contextLength
       ) {
         const latestUserIndex = messagesForCompletion.findLastIndex(
           (message) => message.role === "user",
@@ -295,6 +307,7 @@ export class LlamaInferenceEngine implements InferenceEngine {
         promptTruncated = true;
         promptTokens = await getPromptTokenCount();
       }
+      if (this.stopRequested) throw new Error("Generation stopped.");
       const availableOutputTokens =
         this.contextLength - promptTokens - CONTEXT_SAFETY_MARGIN;
       if (availableOutputTokens < 1) {
@@ -302,16 +315,18 @@ export class LlamaInferenceEngine implements InferenceEngine {
           "The rendered conversation leaves no room for an answer. Reduce the conversation or increase the model context length.",
         );
       }
-      const maxTokens = Math.min(parameters.maxTokens, availableOutputTokens);
+      const maxTokens = Math.min(requestedGenerationTokens, availableOutputTokens);
       const chatControls = getLlamaChatControls(
         profile,
-        parameters.thinkingMode ?? "auto",
+        thinkingMode,
         maxTokens,
+        parameters.maxTokens,
       );
       const result = await context.completion(
         {
           messages: messagesForCompletion,
           ...chatControls,
+          reasoning_format: reasoningFormat,
           n_predict: maxTokens,
           n_threads: parameters.threads,
           temperature: parameters.temperature,
@@ -324,27 +339,37 @@ export class LlamaInferenceEngine implements InferenceEngine {
           callbacks.onChunk({
             token: data.token,
             content: data.content,
+            reasoning: data.reasoning_content,
+            accumulatedText: data.accumulated_text,
           });
         },
       );
+      const answer = result.reasoning_content
+        ? resolveFinalAnswer(result.text, result.content ?? "", "")
+        : result.content || result.text;
       let reasoningTokens: number | null = null;
+      let outputTokens: number | null = null;
       if (parameters.includeDiagnostics) {
-        reasoningTokens = 0;
-        if (result.reasoning_content.trim()) {
-          try {
-            reasoningTokens = (
-              await context.tokenize(result.reasoning_content)
-            ).tokens.length;
-          } catch (error) {
-            reasoningTokens = null;
-            console.warn("Could not measure reasoning token usage:", error);
-          }
+        const parsed = result.reasoning_content
+          ? { answer, reasoning: result.reasoning_content }
+          : parseReasoningContent(answer, { streaming: false });
+        try {
+          reasoningTokens = parsed.reasoning.trim()
+            ? (await context.tokenize(parsed.reasoning)).tokens.length
+            : 0;
+          outputTokens = parsed.answer.trim()
+            ? (await context.tokenize(parsed.answer)).tokens.length
+            : 0;
+        } catch (error) {
+          console.warn("Could not measure response token usage:", error);
         }
       }
       this.setStatus("ready");
       return mapResult(
         result,
+        answer,
         reasoningTokens,
+        outputTokens,
         this.contextLength,
         promptTruncated,
       );
@@ -357,6 +382,7 @@ export class LlamaInferenceEngine implements InferenceEngine {
 
   async stop(): Promise<void> {
     if (!this.context || this.currentStatus !== "generating") return;
+    this.stopRequested = true;
     await this.context.stopCompletion();
   }
 }

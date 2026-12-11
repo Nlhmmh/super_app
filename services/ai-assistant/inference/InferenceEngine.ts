@@ -10,6 +10,8 @@ import type {
 export type AiGenerationChunk = {
   token?: string;
   content?: string;
+  reasoning?: string;
+  accumulatedText?: string;
 };
 
 export type AiGenerationCallbacks = {

@@ -10,39 +10,91 @@ import {
   SUPER_AI_SYSTEM_PROMPT_FULL,
   SUPER_AI_SYSTEM_PROMPT_LIGHT,
 } from "@/services/ai-assistant/aiSettingsStore";
+import { useTheme } from "@/theme/ThemeContext";
 import type { AiAssistantSettings } from "@/utils/ai-assistant/types";
+import { useHeaderHeight } from "@react-navigation/elements";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Switch, TextInput, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Switch,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function AISettingsScreen() {
   const { t } = useTranslation();
+  const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const { settings, saveSettings } = useAIAssistant();
   const [draft, setDraft] = useState(settings);
   const [error, setError] = useState("");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
+    "idle",
+  );
+  const hasUnsavedChanges = JSON.stringify(draft) !== JSON.stringify(settings);
 
   useEffect(() => setDraft(settings), [settings]);
 
   const update = <K extends keyof AiAssistantSettings>(
     key: K,
     value: AiAssistantSettings[K],
-  ) => setDraft((current) => ({ ...current, [key]: value }));
+  ) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setSaveState("idle");
+    setError("");
+  };
 
   const save = async () => {
     setError("");
+    setSaveState("saving");
     try {
       await saveSettings(draft);
-      setError("");
+      setSaveState("saved");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Settings failed.");
+      setSaveState("idle");
     }
   };
+
+  const reset = () => {
+    setDraft(DEFAULT_AI_SETTINGS);
+    setSaveState("idle");
+    setError("");
+  };
+
+  const updatePerformanceProfile = (
+    profile: AiAssistantSettings["performanceProfile"],
+  ) => {
+    setDraft((current) => applyPerformanceProfile(current, profile));
+    setSaveState("idle");
+    setError("");
+  };
+
+  const saveStatus = error
+    ? error
+    : saveState === "saving"
+      ? t("aiAssistant.settingsSaving")
+      : saveState === "saved" || !hasUnsavedChanges
+        ? t("aiAssistant.settingsSaved")
+        : t("aiAssistant.settingsUnsaved");
 
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
       <BackBtnWithTitle title={t("aiAssistant.settings")} />
-      <CustomScrollView>
-        <View style={{ padding: 16, gap: 16 }}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        // keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight + insets.top : 0}
+      >
+        <CustomScrollView
+          avoidKeyboard={false}
+          contentContainerStyle={{ paddingBottom: 24 }}
+        >
+          <View style={{ padding: 16, gap: 16 }}>
           <ThemedText type={TextType.L} bold>
             {t("aiAssistant.performanceProfile")}
           </ThemedText>
@@ -52,11 +104,7 @@ export default function AISettingsScreen() {
                 <CustomButton
                   key={profile}
                   title={t(`aiAssistant.profile.${profile}`)}
-                  onPress={() =>
-                    setDraft((current) =>
-                      applyPerformanceProfile(current, profile),
-                    )
-                  }
+                  onPress={() => updatePerformanceProfile(profile)}
                   variant={
                     draft.performanceProfile === profile
                       ? "primary"
@@ -209,24 +257,42 @@ export default function AISettingsScreen() {
             <Switch value={draft.showDiagnostics} onValueChange={(value) => update("showDiagnostics", value)} />
           </View>
 
-          {error ? (
-            <ThemedText style={{ color: "#BA1A1A" }}>{error}</ThemedText>
-          ) : null}
+          </View>
+        </CustomScrollView>
+        <View
+          style={{
+            gap: 10,
+            padding: 16,
+            borderTopWidth: 1,
+            borderColor: theme.outlineVariant,
+            backgroundColor: theme.surface,
+          }}
+        >
+          <ThemedText
+            type={TextType.SM}
+            style={{ color: error ? theme.error : theme.onSurfaceVariant }}
+            accessibilityLiveRegion="polite"
+          >
+            {saveStatus}
+          </ThemedText>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <CustomButton
               title={t("aiAssistant.reset")}
-              onPress={() => setDraft(DEFAULT_AI_SETTINGS)}
+              onPress={reset}
               variant="secondary"
               style={{ flex: 1 }}
+              disabled={saveState === "saving"}
             />
             <CustomButton
-              title={t("aiAssistant.save")}
+              title={t("aiAssistant.saveSettings")}
               onPress={() => void save()}
               style={{ flex: 1 }}
+              loading={saveState === "saving"}
+              disabled={!hasUnsavedChanges || saveState === "saving"}
             />
           </View>
         </View>
-      </CustomScrollView>
+      </KeyboardAvoidingView>
     </ThemedView>
   );
 }

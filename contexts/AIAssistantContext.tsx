@@ -30,7 +30,6 @@ import {
 } from "@/services/ai-assistant/aiSettingsStore";
 import { GenerationController } from "@/services/ai-assistant/inference/GenerationController";
 import { LlamaInferenceEngine } from "@/services/ai-assistant/inference/LlamaInferenceEngine";
-import { appendWithoutOverlap } from "@/services/ai-assistant/inference/StreamNormalizer";
 import {
   createMessage,
   getConversationMessages,
@@ -75,6 +74,7 @@ type AIAssistantContextValue = {
   runtimeInfo: AiRuntimeInfo | null;
   conversations: AiConversation[];
   streamingState: AiStreamingState;
+  lastSavedAssistantMessage: AiStoredMessage | null;
   reasoningByMessageId: Readonly<Record<string, AiReasoningRecord>>;
   streamingText: string;
   lastMetrics: AiGenerationMetrics | null;
@@ -86,7 +86,6 @@ type AIAssistantContextValue = {
   unloadModel: () => Promise<void>;
   sendMessage: (conversationId: string | null, content: string) => Promise<string>;
   regenerateMessage: (conversationId: string, messageId: string) => Promise<void>;
-  continueMessage: (conversationId: string, messageId: string) => Promise<void>;
   stopGeneration: () => Promise<void>;
   deleteConversation: (id: string) => Promise<void>;
   clearHistory: () => Promise<void>;
@@ -136,6 +135,8 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
   const [runtimeInfo, setRuntimeInfo] = useState<AiRuntimeInfo | null>(null);
   const [conversations, setConversations] = useState<AiConversation[]>([]);
   const [streamingState, setStreamingState] = useState<AiStreamingState>(EMPTY_STREAMING_STATE);
+  const [lastSavedAssistantMessage, setLastSavedAssistantMessage] =
+    useState<AiStoredMessage | null>(null);
   const [reasoningByMessageId, setReasoningByMessageId] = useState<
     Record<string, AiReasoningRecord>
   >({});
@@ -369,7 +370,6 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       history: AiStoredMessage[];
       assistantMessage: AiStoredMessage;
       summary?: string;
-      continuation?: boolean;
     }): Promise<void> => {
       if (!activeModel) throw new Error("Load a model before chatting.");
       const runId = ++runIdRef.current;
@@ -377,6 +377,9 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       busyRef.current = true;
       setLastMetrics(null);
       setLastMetricsMessageId(null);
+      setLastSavedAssistantMessage((message) =>
+        message?.id === args.assistantMessage.id ? null : message,
+      );
       setStreamingState({
         conversationId: args.conversationId,
         messageId: args.assistantMessage.id,
@@ -404,6 +407,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
             if (!force && message.content === lastPersisted) return;
             await saveMessageUpdate(message);
             lastPersisted = message.content;
+            if (force) setLastSavedAssistantMessage(message);
           })
           .catch((error: unknown) => {
             persistenceError ??= error;
@@ -428,9 +432,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
           maxTokens: context.outputTokenBudget,
           repetitionPenalty: modelSettings.repetitionPenalty,
           threads: modelSettings.threads,
-          thinkingMode: args.continuation
-            ? "disabled"
-            : modelSettings.thinkingMode,
+          thinkingMode: modelSettings.thinkingMode,
           includeDiagnostics: modelSettings.showDiagnostics,
           historyTruncated: context.omittedMessages > 0,
         }, async (update) => {
@@ -468,9 +470,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
             reasoningDurationMs = now - reasoningStartedAt;
           }
 
-          const visibleText = args.continuation
-            ? appendWithoutOverlap(args.assistantMessage.content, update.text)
-            : update.text;
+          const visibleText = update.text;
           setStreamingState((current) => ({
             conversationId: args.conversationId,
             messageId: args.assistantMessage.id,
@@ -511,11 +511,9 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
                   : update.status === "error"
                     ? "error"
                     : "streaming",
-            error:
-              update.status === "incomplete"
-                ? update.terminationReason ?? "unknown"
-                : update.error ?? null,
-            terminationReason: update.terminationReason ?? null,
+            error: update.error ?? null,
+            terminationReason:
+              update.terminationReason ?? (update.status === "incomplete" ? "unknown" : null),
           };
 
           if (update.status === "generating") {
@@ -656,62 +654,6 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
     [activeModel, runGeneration],
   );
 
-  const continueMessage = useCallback(
-    async (conversationId: string, messageId: string): Promise<void> => {
-      if (busyRef.current) {
-        throw new Error("Wait for the current response to finish.");
-      }
-      if (!activeModel) throw new Error("Load a model before chatting.");
-      busyRef.current = true;
-      try {
-        const messages = await getConversationMessages(conversationId);
-        const targetIndex = messages.findIndex(
-          (message) => message.id === messageId,
-        );
-        if (targetIndex < 0) throw new Error("Message not found.");
-        const target = messages[targetIndex];
-        if (target.role !== "assistant" || target.status !== "incomplete") {
-          throw new Error("Only an incomplete assistant response can be continued.");
-        }
-
-        let userPrompt = "";
-        for (let index = targetIndex - 1; index >= 0; index -= 1) {
-          if (messages[index].role === "user") {
-            userPrompt = messages[index].content;
-            break;
-          }
-        }
-        if (!userPrompt.trim()) throw new Error("No user prompt found to continue.");
-
-        const assistantMessage: AiStoredMessage = {
-          ...target,
-          status: "streaming",
-          error: null,
-          terminationReason: null,
-        };
-        const conversation = (await getConversations()).find(
-          (item) => item.id === conversationId,
-        );
-        void runGeneration({
-          conversationId,
-          userPrompt: `${userPrompt}\n\nContinue your previous response from where it stopped. Do not repeat text already provided.`,
-          history: messages.slice(0, targetIndex + 1),
-          assistantMessage,
-          summary: conversation?.summary,
-          continuation: true,
-        }).catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : "Generation failed.";
-          console.error("AI response continuation failed:", error);
-          setLastGenerationError(message);
-        });
-      } catch (error) {
-        if (activeGenerationRef.current === null) busyRef.current = false;
-        throw error;
-      }
-    },
-    [activeModel, runGeneration],
-  );
-
   const stopGeneration = useCallback(() => generationController.stop(), [generationController]);
 
   const deleteConversation = useCallback(
@@ -741,6 +683,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       runtimeInfo,
       conversations,
       streamingState,
+      lastSavedAssistantMessage,
       reasoningByMessageId,
       streamingText: streamingState.text,
       lastMetrics,
@@ -752,7 +695,6 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       unloadModel,
       sendMessage,
       regenerateMessage,
-      continueMessage,
       stopGeneration,
       deleteConversation,
       clearHistory,
@@ -771,6 +713,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       runtimeInfo,
       conversations,
       streamingState,
+      lastSavedAssistantMessage,
       reasoningByMessageId,
       lastMetrics,
       lastMetricsMessageId,
@@ -781,7 +724,6 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       unloadModel,
       sendMessage,
       regenerateMessage,
-      continueMessage,
       stopGeneration,
       deleteConversation,
       clearHistory,

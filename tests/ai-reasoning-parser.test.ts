@@ -39,3 +39,42 @@ test("does not reclassify ordinary prose or change tagged reasoning", () => {
     },
   );
 });
+
+test("recognizes Markdown reasoning and final answer headings", () => {
+  for (const [thinkingHeader, answerHeader] of [
+    ["Thinking Process:", "**Final Answer**:"],
+    ["## Thinking Process", "### Final Answer"],
+    ["**Thinking Process:**", "__Answer__"],
+    ["**Thinking Process**: Compare the options.", "**Final Answer:** Pick the second."],
+  ]) {
+    const raw = thinkingHeader.includes("Compare")
+      ? thinkingHeader + "\n" + answerHeader
+      : thinkingHeader + "\nCompare the options.\n\n" + answerHeader + "\nPick the second.";
+    const parsed = parseReasoningContent(raw, { streaming: false });
+    assert.equal(parsed.reasoning, "Compare the options.");
+    assert.equal(parsed.answer, "Pick the second.");
+    assert.equal(parsed.isReasoningOpen, false);
+  }
+});
+
+test("ignores a final answer heading inside a fenced reasoning example", () => {
+  const example = ["~~~md", "## Final Answer", "Example", "~~~"].join("\n");
+  const parsed = parseReasoningContent(
+    "## Thinking Process\n" + example + "\n## Final Answer\nUse this answer.",
+  );
+  assert.equal(parsed.reasoning, example);
+  assert.equal(parsed.answer, "Use this answer.");
+});
+
+test("keeps a real answer that begins with a reasoning heading after a closing tag", () => {
+  const answer = "## Thinking Process\nHere is how to document yours.";
+  const parsed = parseReasoningContent("<think>Analyze the request.</think>" + answer);
+  assert.equal(parsed.answer, answer);
+  assert.equal(parsed.reasoning, "Analyze the request.");
+});
+
+test("retains literal partial tags and short answers when the model has finished", () => {
+  assert.equal(parseReasoningContent("x <").answer, "x ");
+  assert.equal(parseReasoningContent("x <", { streaming: false }).answer, "x <");
+  assert.equal(parseReasoningContent("Thinking", { streaming: false }).answer, "Thinking");
+});

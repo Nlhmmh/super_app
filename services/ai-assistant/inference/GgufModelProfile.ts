@@ -1,7 +1,18 @@
 import type { AiThinkingMode } from "@/utils/ai-assistant/types";
 
 const QWEN35_THINKING_BUDGET = 192;
-const QWEN35_FINAL_ANSWER_RESERVE = 320;
+const QWEN35_THINKING_TRANSITION_TOKENS = 32;
+
+export function getThinkingTokenAllowance(
+  profile: GgufModelProfile,
+  thinkingMode: AiThinkingMode,
+): number {
+  return profile.family === "qwen3.5" &&
+    profile.supportsJinjaTemplate &&
+    thinkingMode === "enabled"
+    ? QWEN35_THINKING_BUDGET + QWEN35_THINKING_TRANSITION_TOKENS
+    : 0;
+}
 
 export type GgufModelFamily = "qwen3.5" | "qwen3" | "other";
 
@@ -99,7 +110,8 @@ export function applyModelSamplingDefaults(
 export function getLlamaChatControls(
   profile: GgufModelProfile,
   thinkingMode: AiThinkingMode,
-  maxTokens: number,
+  generationTokens: number,
+  answerTokens: number,
 ): LlamaChatControls {
   const qwen35 = profile.family === "qwen3.5";
   const thinkingEnabled =
@@ -122,7 +134,7 @@ export function getLlamaChatControls(
   if (qwen35 && thinkingEnabled && profile.supportsJinjaTemplate) {
     controls.thinking_budget_tokens = Math.min(
       QWEN35_THINKING_BUDGET,
-      Math.max(0, maxTokens - QWEN35_FINAL_ANSWER_RESERVE),
+      Math.max(0, generationTokens - answerTokens - QWEN35_THINKING_TRANSITION_TOKENS),
     );
     controls.thinking_budget_message =
       "Conclude your reasoning and answer the user now.";

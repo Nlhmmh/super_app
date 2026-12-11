@@ -8,13 +8,17 @@ import CustomModal from "@/components/CustomModal";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useAIAssistant } from "@/contexts/AIAssistantContext";
+import { applySavedAssistantMessage } from "@/services/ai-assistant/conversation/ChatMessageSnapshot";
 import {
   getConversationMessages,
   removeConversation,
   renameConversation,
   startConversation,
 } from "@/services/ai-assistant/conversation/ConversationService";
-import { parseReasoningContent } from "@/services/ai-assistant/inference/ReasoningParser";
+import {
+  hasPlainTextReasoningHeader,
+  parseReasoningContent,
+} from "@/services/ai-assistant/inference/ReasoningParser";
 import { useTheme } from "@/theme/ThemeContext";
 import { formatFileSize } from "@/utils/ai-assistant/formatFileSize";
 import type { AiStoredMessage } from "@/utils/ai-assistant/types";
@@ -35,12 +39,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-function hasPlainTextReasoningHeader(content: string): boolean {
-  return /^(?:\*\*)?(?:thinking process|thought process|reasoning process)\s*:/i.test(
-    content.trimStart(),
-  );
-}
-
 export default function AIChatScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -52,6 +50,7 @@ export default function AIChatScreen() {
     activeModel,
     status,
     streamingState,
+    lastSavedAssistantMessage,
     reasoningByMessageId,
     lastMetrics,
     lastMetricsMessageId,
@@ -61,7 +60,6 @@ export default function AIChatScreen() {
     conversations,
     sendMessage,
     regenerateMessage,
-    continueMessage,
     stopGeneration,
     loadModel,
     refreshConversations,
@@ -81,6 +79,7 @@ export default function AIChatScreen() {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const listRef = useRef<FlatList<AiStoredMessage>>(null);
   const nearBottomRef = useRef(true);
+  const messageReadRef = useRef(0);
   const generating =
     status === "generating" || streamingState.messageId !== null;
 
@@ -109,21 +108,28 @@ export default function AIChatScreen() {
 
   const refreshMessages = useCallback(async (targetId?: string | null) => {
     const id = targetId ?? currentConversationId;
+    const requestId = ++messageReadRef.current;
     if (!id) return;
     const next = await getConversationMessages(id);
-    setMessages(next);
+    if (messageReadRef.current === requestId) setMessages(next);
   }, [currentConversationId]);
 
   useEffect(() => {
-    if (!currentConversationId) return;
-    void refreshMessages(currentConversationId);
-  }, [currentConversationId, refreshMessages]);
+    void refreshMessages();
+    return () => {
+      messageReadRef.current += 1;
+    };
+  }, [refreshMessages]);
+
+  const savedMessageForThisChat =
+    lastSavedAssistantMessage?.conversationId === currentConversationId
+      ? lastSavedAssistantMessage
+      : null;
 
   useEffect(() => {
-    if (status !== "generating" && currentConversationId) {
-      void refreshMessages(currentConversationId);
-    }
-  }, [status, currentConversationId, refreshMessages]);
+    // The native engine becomes ready before SQLite finishes saving the reply.
+    if (savedMessageForThisChat) void refreshMessages();
+  }, [savedMessageForThisChat, refreshMessages]);
 
   useEffect(() => {
     if (lastGenerationError) setError(lastGenerationError);
@@ -235,17 +241,6 @@ export default function AIChatScreen() {
     }
   };
 
-  const onContinue = async (message: AiStoredMessage) => {
-    if (!currentConversationId || generating) return;
-    setError("");
-    try {
-      await continueMessage(currentConversationId, message.id);
-      await refreshMessages();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
-    }
-  };
-
   const onDeleteConversation = () => {
     if (!currentConversationId) return;
     Alert.alert(t("aiAssistant.deleteConversation"), t("aiAssistant.deleteConversationConfirm"), [
@@ -267,35 +262,37 @@ export default function AIChatScreen() {
     : t("aiAssistant.noModelLoaded");
 
   const displayMessages = useMemo(() => {
-    if (!generating) return messages;
-    if (streamingState.conversationId && currentConversationId && streamingState.conversationId !== currentConversationId) {
-      return messages;
-    }
-    const streamingId = streamingState.messageId;
-    if (streamingId) {
-      const hasStreamingMessage = messages.some((m) => m.id === streamingId);
-      if (hasStreamingMessage) {
-        return messages.map((message) => {
-          if (message.id !== streamingId) return message;
-          return {
-            ...message,
-            content: streamingState.text || message.content,
-            status: "streaming" as const,
-          };
-        });
-      }
-    }
-    // First-send case: local optimistic assistant row exists before real IDs are known.
-    const last = messages[messages.length - 1];
-    if (last?.role === "assistant" && last.status === "streaming") {
-      return messages.map((message, index) =>
-        index === messages.length - 1
-          ? { ...message, content: streamingState.text || message.content, status: "streaming" as const }
+    const savedMessages = applySavedAssistantMessage(
+      messages,
+      currentConversationId,
+      savedMessageForThisChat,
+    );
+    if (!streamingForThisChat) return savedMessages;
+
+    if (savedMessages.some((message) => message.id === streamingState.messageId)) {
+      return savedMessages.map((message) =>
+        message.id === streamingState.messageId
+          ? { ...message, content: streamingState.text, status: "streaming" as const }
           : message,
       );
     }
-    return messages;
-  }, [messages, generating, streamingState.messageId, streamingState.text, streamingState.conversationId, currentConversationId]);
+    // First-send case: local optimistic assistant row exists before real IDs are known.
+    const last = savedMessages.at(-1);
+    if (last?.role === "assistant" && last.status === "streaming") {
+      return [
+        ...savedMessages.slice(0, -1),
+        { ...last, content: streamingState.text },
+      ];
+    }
+    return savedMessages;
+  }, [
+    messages,
+    currentConversationId,
+    savedMessageForThisChat,
+    streamingForThisChat,
+    streamingState.messageId,
+    streamingState.text,
+  ]);
 
   const showWelcome = displayMessages.length === 0 && !pendingFirstMessage && !generating;
 
@@ -391,14 +388,12 @@ export default function AIChatScreen() {
             }
             const isStreamingItem = generating && streamingState.messageId === item.id;
             const completedReasoning = reasoningByMessageId[item.id];
-            const storedContent = item.content.trimStart();
-            const hasStoredThinkingHeader =
-              hasPlainTextReasoningHeader(storedContent);
             const storedParse =
-              !isStreamingItem && hasStoredThinkingHeader
-                ? parseReasoningContent(item.content)
+              !isStreamingItem && !completedReasoning &&
+              hasPlainTextReasoningHeader(item.content)
+                ? parseReasoningContent(item.content, { streaming: false })
                 : null;
-            const storedHasReasoning = Boolean(storedParse?.hasReasoning);
+            const storedHasReasoning = Boolean(storedParse?.hasReasoning && storedParse.answer.trim());
             const hasStreamingThinkingHeader =
               isStreamingItem &&
               hasPlainTextReasoningHeader(streamingState.rawText);
@@ -407,7 +402,11 @@ export default function AIChatScreen() {
                 ? t(
                     item.terminationReason === "context-full"
                       ? "aiAssistant.contextLimitReached"
-                      : "aiAssistant.outputLimitReached",
+                      : item.terminationReason === "output-limit"
+                        ? "aiAssistant.outputLimitReached"
+                        : item.content.trim()
+                          ? "aiAssistant.responseEndedEarly"
+                          : "aiAssistant.responseEndedWithoutAnswer",
                   )
                 : item.status === "cancelled" && item.content
                   ? t("aiAssistant.cancelled")
@@ -448,12 +447,10 @@ export default function AIChatScreen() {
                       theme={theme}
                       t={t}
                       showContentActions={Boolean(item.content)}
-                      canContinue={item.status === "incomplete"}
                       copied={copiedId === item.id}
                       onCopy={() => void onCopy(item)}
                       onRegenerate={() => void onRegenerate(item)}
                       onShare={() => void onShare(item)}
-                      onContinue={() => void onContinue(item)}
                     />
                   ) : undefined
                 }
@@ -742,21 +739,17 @@ function MessageActions({
   t,
   copied,
   showContentActions,
-  canContinue,
   onCopy,
   onRegenerate,
   onShare,
-  onContinue,
 }: {
   theme: any;
   t: (key: string, opts?: any) => string;
   copied: boolean;
   showContentActions: boolean;
-  canContinue: boolean;
   onCopy: () => void;
   onRegenerate: () => void;
   onShare: () => void;
-  onContinue: () => void;
 }) {
   const Action = ({ label, onPress }: { label: string; onPress: () => void }) => (
     <Pressable
@@ -773,18 +766,10 @@ function MessageActions({
       {showContentActions ? (
         <>
           <Action label={copied ? t("aiAssistant.copied") : t("aiAssistant.copy")} onPress={onCopy} />
-          <Action label={t("aiAssistant.regenerate")} onPress={onRegenerate} />
           <Action label={t("aiAssistant.share")} onPress={onShare} />
         </>
       ) : null}
-      {canContinue ? (
-        <CustomButton
-          title={t("aiAssistant.continueGenerating")}
-          onPress={onContinue}
-          variant="primary"
-          style={{ minHeight: 44 }}
-        />
-      ) : null}
+      <Action label={t("aiAssistant.regenerate")} onPress={onRegenerate} />
     </View>
   );
 }
