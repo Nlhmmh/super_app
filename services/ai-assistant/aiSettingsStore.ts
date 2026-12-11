@@ -13,10 +13,10 @@ const PREVIOUS_LIGHT_PROMPT = `You are Super AI, a helpful, intelligent and priv
 Answer directly and concisely in the language of the user's message, not the app or device language. Use Burmese only if the user writes in Burmese or explicitly requests it. Think briefly when needed, but don't narrate internal reasoning or repeat yourself. Be accurate, acknowledge uncertainty, respect privacy, and don't invent facts or capabilities.`;
 
 export const SUPER_AI_SYSTEM_PROMPT_FULL =
-  "You are Super AI, an offline assistant. Give clear, accurate answers in English.";
+  "You are Super AI, an offline assistant. Give clear, accurate answers.";
 
 export const SUPER_AI_SYSTEM_PROMPT_LIGHT =
-  "You are Super AI. Answer briefly in English.";
+  "You are Super AI. Answer briefly.";
 
 export const DEFAULT_AI_SETTINGS: AiAssistantSettings = {
   systemPrompt: SUPER_AI_SYSTEM_PROMPT_FULL,
@@ -94,9 +94,12 @@ export function sanitizeAiSettings(value: unknown): AiAssistantSettings {
 
   return {
     systemPrompt:
-      rawPrompt === PREVIOUS_LIGHT_PROMPT
+      rawPrompt === PREVIOUS_LIGHT_PROMPT ||
+      rawPrompt === "You are Super AI. Answer briefly in English."
         ? SUPER_AI_SYSTEM_PROMPT_LIGHT
-        : rawPrompt === LEGACY_DEFAULT_SYSTEM_PROMPT || rawPrompt === PREVIOUS_FULL_PROMPT
+        : rawPrompt === LEGACY_DEFAULT_SYSTEM_PROMPT ||
+            rawPrompt === PREVIOUS_FULL_PROMPT ||
+            rawPrompt === "You are Super AI, an offline assistant. Give clear, accurate answers in English."
           ? SUPER_AI_SYSTEM_PROMPT_FULL
           : rawPrompt,
     temperature: clampNumber(raw.temperature, 0, 2, DEFAULT_AI_SETTINGS.temperature),
