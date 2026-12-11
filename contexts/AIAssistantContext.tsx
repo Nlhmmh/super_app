@@ -17,6 +17,7 @@ import type {
   AiGenerationMetrics,
   AiInferenceStatus,
   AiModelRecord,
+  AiReasoningRecord,
   AiRuntimeInfo,
   AiStoredMessage,
   AiStreamingState,
@@ -40,7 +41,11 @@ import {
   startConversation,
 } from "@/services/ai-assistant/conversation/ConversationService";
 import { buildConversationContext } from "@/services/ai-assistant/conversation/ContextManager";
-import { ModelManager } from "@/services/ai-assistant/models/ModelManager";
+import {
+  ModelManager,
+  type ModelDownloadProgress,
+} from "@/services/ai-assistant/models/ModelManager";
+import { getCatalogEntry } from "@/services/ai-assistant/models/ModelCatalog";
 import { clearConversations } from "@/services/ai-assistant/persistence/ConversationRepository";
 
 const ACTIVE_MODEL_KEY = "ai-assistant.active-model.v1";
@@ -52,6 +57,7 @@ const EMPTY_STREAMING_STATE: AiStreamingState = {
   text: "",
   reasoning: "",
   isReasoningOpen: false,
+  reasoningDurationMs: null,
   startedAt: null,
 };
 
@@ -64,10 +70,11 @@ type AIAssistantContextValue = {
   runtimeInfo: AiRuntimeInfo | null;
   conversations: AiConversation[];
   streamingState: AiStreamingState;
+  reasoningByMessageId: Readonly<Record<string, AiReasoningRecord>>;
   streamingText: string;
   lastMetrics: AiGenerationMetrics | null;
   lastGenerationError: string | null;
-  modelDownloadProgress: number;
+  modelDownloadProgress: ModelDownloadProgress | null;
   saveSettings: (settings: AiAssistantSettings) => Promise<void>;
   loadModel: (model: AiModelRecord) => Promise<void>;
   unloadModel: () => Promise<void>;
@@ -90,6 +97,25 @@ function estimateTokenCount(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
+function getModelSettings(
+  modelId: string,
+  settings: AiAssistantSettings,
+): AiAssistantSettings {
+  const entry = getCatalogEntry(modelId);
+  if (!entry) return settings;
+  return {
+    ...settings,
+    contextLength:
+      settings.contextLength === DEFAULT_AI_SETTINGS.contextLength
+        ? entry.defaultContextLength
+        : settings.contextLength,
+    maxOutputTokens:
+      settings.maxOutputTokens === DEFAULT_AI_SETTINGS.maxOutputTokens
+        ? entry.defaultMaxOutputTokens
+        : settings.maxOutputTokens,
+  };
+}
+
 export function AIAssistantProvider({ children }: PropsWithChildren) {
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState<AiInferenceStatus>("idle");
@@ -99,8 +125,12 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
   const [runtimeInfo, setRuntimeInfo] = useState<AiRuntimeInfo | null>(null);
   const [conversations, setConversations] = useState<AiConversation[]>([]);
   const [streamingState, setStreamingState] = useState<AiStreamingState>(EMPTY_STREAMING_STATE);
+  const [reasoningByMessageId, setReasoningByMessageId] = useState<
+    Record<string, AiReasoningRecord>
+  >({});
   const [lastMetrics, setLastMetrics] = useState<AiGenerationMetrics | null>(null);
-  const [modelDownloadProgress, setModelDownloadProgress] = useState(0);
+  const [modelDownloadProgress, setModelDownloadProgress] =
+    useState<ModelDownloadProgress | null>(null);
   const [lastGenerationError, setLastGenerationError] = useState<string | null>(null);
 
   const engine = useMemo(() => new LlamaInferenceEngine(setStatus), []);
@@ -108,8 +138,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
   const modelManager = useMemo(
     () =>
       new ModelManager({
-        onProgress: ({ downloadedBytes, totalBytes }) =>
-          setModelDownloadProgress(totalBytes > 0 ? downloadedBytes / totalBytes : 0),
+        onProgress: (progress) => setModelDownloadProgress(progress),
         onStatusChange: (model) =>
           setModels((current) => [model, ...current.filter((item) => item.id !== model.id)]),
       }),
@@ -119,6 +148,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
   const activeGenerationRef = useRef<{ runId: number; conversationId: string | null } | null>(null);
   const runIdRef = useRef(0);
   const busyRef = useRef(false);
+  const switchingModelRef = useRef(false);
   useEffect(() => {
     busyRef.current = status === "generating" || generationController.isGenerating;
   }, [status, generationController]);
@@ -132,7 +162,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
   }, [modelManager]);
 
   const resetModelDownloadProgress = useCallback(() => {
-    setModelDownloadProgress(0);
+    setModelDownloadProgress(null);
   }, []);
 
   useEffect(() => {
@@ -155,10 +185,14 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
         if (storedActiveModel?.localPath) {
           const file = new File(storedActiveModel.localPath);
           if (file.exists) {
+            const modelSettings = getModelSettings(
+              storedActiveModel.id,
+              storedSettings,
+            );
             void engine
               .load(storedActiveModel.localPath, {
-                contextLength: storedSettings.contextLength,
-                threads: storedSettings.threads,
+                contextLength: modelSettings.contextLength,
+                threads: modelSettings.threads,
                 useGpu: false,
               })
               .then((runtime) => {
@@ -186,6 +220,11 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") {
+        void modelManager.pause().catch((error: unknown) => {
+          console.error("Could not pause AI model download:", error);
+        });
+      }
       if (nextState !== "active" && settings.unloadWhenInactive && engine.status === "ready") {
         void engine.unload().then(() => {
           setActiveModel(null);
@@ -194,7 +233,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       }
     });
     return () => subscription.remove();
-  }, [engine, settings.unloadWhenInactive]);
+  }, [engine, modelManager, settings.unloadWhenInactive]);
 
   useEffect(() => {
     return () => {
@@ -212,6 +251,12 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
 
   const loadModel = useCallback(
     async (model: AiModelRecord) => {
+      if (generationController.isGenerating) {
+        throw new Error("Stop the current response before switching models.");
+      }
+      if (switchingModelRef.current) {
+        throw new Error("Another model is already being loaded.");
+      }
       if (!model.localPath) {
         throw new Error("The selected model is not installed.");
       }
@@ -219,16 +264,44 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       if (!file.exists) {
         throw new Error("The selected model file is missing.");
       }
-      await engine.load(model.localPath, {
-        contextLength: settings.contextLength,
-        threads: settings.threads,
-        useGpu: false,
-      });
-      setActiveModel(model);
-      setRuntimeInfo(engine.getRuntimeInfo());
-      await AsyncStorage.setItem(ACTIVE_MODEL_KEY, model.id);
+      if (activeModel?.id === model.id && engine.status === "ready") return;
+      switchingModelRef.current = true;
+      try {
+        const modelSettings = getModelSettings(model.id, settings);
+        if (engine.status === "ready") {
+          await engine.unload();
+          setActiveModel(null);
+          setRuntimeInfo(null);
+          await AsyncStorage.removeItem(ACTIVE_MODEL_KEY);
+        }
+        const runtime = await engine.load(model.localPath, {
+          contextLength: modelSettings.contextLength,
+          threads: modelSettings.threads,
+          useGpu: false,
+        });
+        await AsyncStorage.setItem(ACTIVE_MODEL_KEY, model.id);
+        setActiveModel(model);
+        setRuntimeInfo(runtime);
+      } catch (error) {
+        if (engine.status === "ready") {
+          try {
+            await engine.unload();
+          } catch (unloadError) {
+            throw new Error(
+              `Model switching failed and the new model could not be unloaded: ${unloadError instanceof Error ? unloadError.message : String(unloadError)}`,
+              { cause: error },
+            );
+          }
+        }
+        setActiveModel(null);
+        setRuntimeInfo(null);
+        await AsyncStorage.removeItem(ACTIVE_MODEL_KEY);
+        throw error;
+      } finally {
+        switchingModelRef.current = false;
+      }
     },
-    [engine, settings.contextLength, settings.threads],
+    [activeModel?.id, engine, generationController, settings],
   );
 
   const unloadModel = useCallback(async () => {
@@ -256,13 +329,14 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
         text: "",
         reasoning: "",
         isReasoningOpen: false,
+        reasoningDurationMs: null,
         startedAt: Date.now(),
       });
 
       const context = buildConversationContext(
         args.history,
         args.userPrompt,
-        settings,
+        getModelSettings(activeModel.id, settings),
         args.summary,
       );
 
@@ -274,17 +348,50 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       };
 
       setLastGenerationError(null);
+      let reasoningStartedAt: number | null = null;
+      let reasoningDurationMs: number | null = null;
       try {
+        const modelSettings = getModelSettings(activeModel.id, settings);
         await generationController.generate(context.messages, {
-          temperature: settings.temperature,
-          topP: settings.topP,
-          topK: settings.topK,
-          maxTokens: settings.maxOutputTokens,
-          repetitionPenalty: settings.repetitionPenalty,
-          threads: settings.threads,
+          temperature: modelSettings.temperature,
+          topP: modelSettings.topP,
+          topK: modelSettings.topK,
+          maxTokens: modelSettings.maxOutputTokens,
+          repetitionPenalty: modelSettings.repetitionPenalty,
+          threads: modelSettings.threads,
         }, async (update) => {
           if (runIdRef.current !== runId) return;
           if (activeGenerationRef.current?.runId !== runId) return;
+
+          const now = Date.now();
+          if (
+            (update.isReasoningOpen || update.reasoning.length > 0) &&
+            reasoningStartedAt === null
+          ) {
+            reasoningStartedAt = now;
+          }
+          if (
+            reasoningStartedAt !== null &&
+            reasoningDurationMs === null &&
+            !update.isReasoningOpen
+          ) {
+            reasoningDurationMs = now - reasoningStartedAt;
+          }
+          if (
+            update.status !== "generating" &&
+            update.reasoning.trim() &&
+            reasoningStartedAt === null
+          ) {
+            reasoningStartedAt = now;
+            reasoningDurationMs = 0;
+          }
+          if (
+            update.status !== "generating" &&
+            reasoningStartedAt !== null &&
+            reasoningDurationMs === null
+          ) {
+            reasoningDurationMs = now - reasoningStartedAt;
+          }
 
           setStreamingState((current) => ({
             conversationId: args.conversationId,
@@ -293,8 +400,24 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
             text: update.text,
             reasoning: update.reasoning,
             isReasoningOpen: Boolean(update.isReasoningOpen),
+            reasoningDurationMs:
+              reasoningDurationMs ?? current.reasoningDurationMs,
             startedAt: current.startedAt ?? Date.now(),
           }));
+          if (update.status !== "generating" && update.reasoning.trim()) {
+            setReasoningByMessageId((current) => {
+              const next = {
+                ...current,
+                [args.assistantMessage.id]: {
+                  content: update.reasoning,
+                  durationMs: reasoningDurationMs ?? 0,
+                },
+              };
+              const ids = Object.keys(next);
+              if (ids.length > 100) delete next[ids[0]];
+              return next;
+            });
+          }
 
           const nextMessage: AiStoredMessage = {
             ...args.assistantMessage,
@@ -454,6 +577,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       runtimeInfo,
       conversations,
       streamingState,
+      reasoningByMessageId,
       streamingText: streamingState.text,
       lastMetrics,
       lastGenerationError,
@@ -481,6 +605,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       runtimeInfo,
       conversations,
       streamingState,
+      reasoningByMessageId,
       lastMetrics,
       lastGenerationError,
       modelDownloadProgress,

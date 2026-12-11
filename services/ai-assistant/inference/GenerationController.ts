@@ -24,6 +24,7 @@ export class GenerationController {
   private pendingRawText = "";
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private runId = 0;
+  private readonly idleWaiters = new Set<() => void>();
 
   constructor(engine: InferenceEngine) {
     this.engine = engine;
@@ -97,6 +98,8 @@ export class GenerationController {
       if (activeRunId === this.runId) {
         this.active = false;
         this.cancelled = false;
+        this.idleWaiters.forEach((resolve) => resolve());
+        this.idleWaiters.clear();
       }
     }
   }
@@ -105,6 +108,8 @@ export class GenerationController {
     if (!this.active) return;
     this.cancelled = true;
     await this.engine.stop();
+    if (!this.active) return;
+    await new Promise<void>((resolve) => this.idleWaiters.add(resolve));
   }
 
   private scheduleFlush(

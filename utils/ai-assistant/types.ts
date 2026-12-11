@@ -76,7 +76,13 @@ export type AiStreamingState = {
   text: string;
   reasoning: string;
   isReasoningOpen: boolean;
+  reasoningDurationMs: number | null;
   startedAt: number | null;
+};
+
+export type AiReasoningRecord = {
+  content: string;
+  durationMs: number;
 };
 
 export type AiModelStatus =

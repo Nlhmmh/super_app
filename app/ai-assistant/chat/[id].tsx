@@ -15,6 +15,7 @@ import {
 } from "@/services/ai-assistant/conversation/ConversationService";
 import { useTheme } from "@/theme/ThemeContext";
 import { formatFileSize } from "@/utils/ai-assistant/formatFileSize";
+import { parseReasoningContent } from "@/services/ai-assistant/inference/ReasoningParser";
 import type { AiStoredMessage } from "@/utils/ai-assistant/types";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
@@ -33,6 +34,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+function hasPlainTextReasoningHeader(content: string): boolean {
+  return /^(?:\*\*)?(?:thinking process|thought process|reasoning process)\s*:/i.test(
+    content.trimStart(),
+  );
+}
+
 export default function AIChatScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -44,6 +51,7 @@ export default function AIChatScreen() {
     activeModel,
     status,
     streamingState,
+    reasoningByMessageId,
     lastMetrics,
     lastGenerationError,
     settings,
@@ -67,8 +75,7 @@ export default function AIChatScreen() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [pendingFirstMessage, setPendingFirstMessage] = useState(false);
-  const [headerHeight, setHeaderHeight] = useState(0);
-  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const listRef = useRef<FlatList<AiStoredMessage>>(null);
   const nearBottomRef = useRef(true);
   const generating = status === "generating";
@@ -121,15 +128,12 @@ export default function AIChatScreen() {
   useEffect(() => {
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      if (Platform.OS === "android") {
-        // JS fallback for layouts where adjustResize doesn't move the composer enough.
-        setAndroidKeyboardHeight(e.endCoordinates?.height ?? 0);
-      }
-      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      if (Platform.OS === "android") setAndroidKeyboardHeight(0);
+      setKeyboardVisible(false);
     });
     return () => {
       showSub.remove();
@@ -290,8 +294,12 @@ export default function AIChatScreen() {
           content={streamingState.text}
           reasoning={streamingState.reasoning}
           isReasoningOpen={streamingState.isReasoningOpen}
+          reasoningDurationMs={streamingState.reasoningDurationMs}
           streaming
-          showReasoning={settings.showReasoning}
+          showReasoning={
+            settings.showReasoning ||
+            hasPlainTextReasoningHeader(streamingState.rawText)
+          }
           autoExpandReasoning={settings.autoExpandReasoning}
           theme={theme}
           t={t}
@@ -302,21 +310,19 @@ export default function AIChatScreen() {
 
   return (
     <ThemedView style={{ flex: 1, backgroundColor: theme.background }} useTheme>
-      <View onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
-        <ChatHeader
-          title={currentConversation?.title || t("aiAssistant.chat")}
-          subtitle={`${t("aiAssistant.offline")} · ${activeModel?.name ?? t("aiAssistant.noModelLoaded")}`}
-          ready={status === "ready" || status === "generating"}
-          onPressModel={() => setModelPickerOpen(true)}
-          onPressNew={() => router.replace("/ai-assistant/chat/new")}
-          onPressMenu={() => setMenuOpen(true)}
-        />
-      </View>
+      <ChatHeader
+        title={currentConversation?.title || t("aiAssistant.chat")}
+        subtitle={`${t("aiAssistant.offline")} · ${activeModel?.name ?? t("aiAssistant.noModelLoaded")}`}
+        ready={status === "ready" || status === "generating"}
+        onPressModel={() => setModelPickerOpen(true)}
+        onPressNew={() => router.replace("/ai-assistant/chat/new")}
+        onPressMenu={() => setMenuOpen(true)}
+      />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight : 0}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={insets.top}
       >
         {!activeModel ? (
           <View style={{ paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.outlineVariant }}>
@@ -355,6 +361,13 @@ export default function AIChatScreen() {
             nearBottomRef.current = nearBottom;
             if (showScrollToBottom === nearBottom) setShowScrollToBottom(!nearBottom);
           }}
+          onLayout={() => {
+            if (keyboardVisible) {
+              requestAnimationFrame(() =>
+                listRef.current?.scrollToEnd({ animated: false }),
+              );
+            }
+          }}
           scrollEventThrottle={80}
           ListEmptyComponent={showWelcome ? <ChatWelcome modelLabel={modelLabel} onSelectPrompt={(p) => setInput(p)} /> : undefined}
           renderItem={({ item }) => {
@@ -362,13 +375,43 @@ export default function AIChatScreen() {
               return <UserBubble text={item.content} theme={theme} />;
             }
             const isStreamingItem = generating && streamingState.messageId === item.id;
+            const completedReasoning = reasoningByMessageId[item.id];
+            const storedContent = item.content.trimStart();
+            const hasStoredThinkingHeader =
+              hasPlainTextReasoningHeader(storedContent);
+            const storedParse =
+              !isStreamingItem && hasStoredThinkingHeader
+                ? parseReasoningContent(item.content)
+                : null;
+            const storedHasReasoning = Boolean(storedParse?.hasReasoning);
+            const hasStreamingThinkingHeader =
+              isStreamingItem &&
+              hasPlainTextReasoningHeader(streamingState.rawText);
             return (
               <AssistantBubble
-                content={item.content}
-                reasoning={isStreamingItem ? streamingState.reasoning : undefined}
+                content={
+                  storedHasReasoning
+                    ? storedParse?.answer ?? item.content
+                    : item.content
+                }
+                reasoning={
+                  isStreamingItem
+                    ? streamingState.reasoning
+                    : completedReasoning?.content ??
+                      (storedHasReasoning ? storedParse?.reasoning : undefined)
+                }
                 isReasoningOpen={isStreamingItem ? streamingState.isReasoningOpen : false}
+                reasoningDurationMs={
+                  isStreamingItem
+                    ? streamingState.reasoningDurationMs
+                    : completedReasoning?.durationMs ?? null
+                }
                 streaming={isStreamingItem}
-                showReasoning={settings.showReasoning}
+                showReasoning={
+                  settings.showReasoning ||
+                  storedHasReasoning ||
+                  hasStreamingThinkingHeader
+                }
                 autoExpandReasoning={settings.autoExpandReasoning}
                 theme={theme}
                 t={t}
@@ -431,24 +474,15 @@ export default function AIChatScreen() {
           </View>
         ) : null}
 
-        <View
-          style={{
-            paddingBottom:
-              Platform.OS === "android"
-                ? Math.max(insets.bottom, 8) + Math.max(0, androidKeyboardHeight - insets.bottom)
-                : Math.max(insets.bottom, 10),
-          }}
-        >
-          <MessageComposer
-            value={input}
-            onChangeText={setInput}
-            onSend={() => void submit()}
-            onStop={() => void stopGeneration()}
-            generating={generating}
-            canSend={!!activeModel && !!input.trim() && !generating}
-            modelLabel={activeModel?.name}
-          />
-        </View>
+        <MessageComposer
+          value={input}
+          onChangeText={setInput}
+          onSend={() => void submit()}
+          onStop={() => void stopGeneration()}
+          generating={generating}
+          canSend={!!activeModel && !!input.trim() && !generating}
+          modelLabel={activeModel?.name}
+        />
       </KeyboardAvoidingView>
 
       <CustomModal
@@ -514,14 +548,30 @@ export default function AIChatScreen() {
                   <Pressable
                     key={model.id}
                     accessibilityRole="button"
-                    onPress={async () => {
-                      try {
-                        if (generating) return;
-                        await loadModel(model);
-                        setModelPickerOpen(false);
-                      } catch (cause) {
-                        setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+                    onPress={() => {
+                      const activate = async () => {
+                        try {
+                          await loadModel(model);
+                          setModelPickerOpen(false);
+                        } catch (cause) {
+                          setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+                        }
+                      };
+                      if (generating) {
+                        Alert.alert(t("aiAssistant.switchModel"), t("aiAssistant.stopToSwitch"), [
+                          { text: t("general.cancel"), style: "cancel" },
+                          {
+                            text: t("aiAssistant.switchModel"),
+                            onPress: () => {
+                              void stopGeneration().then(activate).catch((cause: unknown) =>
+                                setError(cause instanceof Error ? cause.message : t("aiAssistant.failed")),
+                              );
+                            },
+                          },
+                        ]);
+                        return;
                       }
+                      void activate();
                     }}
                     style={{
                       minHeight: 52,
@@ -582,6 +632,7 @@ function AssistantBubble({
   content,
   reasoning,
   isReasoningOpen,
+  reasoningDurationMs,
   streaming,
   showReasoning,
   autoExpandReasoning,
@@ -593,6 +644,7 @@ function AssistantBubble({
   content: string;
   reasoning?: string;
   isReasoningOpen: boolean;
+  reasoningDurationMs: number | null;
   streaming: boolean;
   showReasoning: boolean;
   autoExpandReasoning: boolean;
@@ -615,6 +667,7 @@ function AssistantBubble({
           <ReasoningPanel
             reasoning={reasoning ?? ""}
             isOpenByModel={isReasoningOpen}
+            reasoningDurationMs={reasoningDurationMs}
             defaultExpanded={autoExpandReasoning}
           />
         </View>
@@ -623,7 +676,7 @@ function AssistantBubble({
         <View style={{ width: "100%" }}>
           <MarkdownRenderer content={content} />
         </View>
-      ) : streaming ? (
+      ) : streaming && (!showReasoning || !hasReasoning) ? (
         <ThemedText style={{ color: theme.onSurfaceVariant }}>{t("aiAssistant.thinking")}</ThemedText>
       ) : null}
       {streaming && content ? (

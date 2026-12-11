@@ -21,6 +21,13 @@ const REASONING_TAGS: ReasoningTag[] = [
   { open: "<reasoning>", close: "</reasoning>" },
 ];
 
+const PLAIN_REASONING_HEADERS = [
+  "thinking process",
+  "thought process",
+  "reasoning process",
+];
+const PLAIN_ANSWER_HEADERS = ["final answer", "answer"];
+
 function findNextTag(
   source: string,
   fromIndex: number,
@@ -57,15 +64,79 @@ function getPartialTagLength(source: string): number {
   return max;
 }
 
+function getPartialPlainHeaderLength(source: string): number {
+  const prefix = source.match(/^\s*(?:\*\*)?/u)?.[0] ?? "";
+  const candidate = source.slice(prefix.length).toLowerCase();
+  if (!candidate) return 0;
+  const isPartialHeader = PLAIN_REASONING_HEADERS.some((header) =>
+    header.startsWith(candidate),
+  );
+  return isPartialHeader ? source.length : 0;
+}
+
+function isPartialAnswerHeader(source: string): boolean {
+  const candidate = source.replace(/^\s*(?:\*\*)?/u, "").toLowerCase();
+  return PLAIN_ANSWER_HEADERS.some(
+    (header) => candidate.length > 0 && header.startsWith(candidate),
+  );
+}
+
+function parsePlainTextReasoning(
+  source: string,
+): ParsedReasoning | null {
+  const header = /^\s*(?:\*\*)?(thinking process|thought process|reasoning process)\s*:\s*(?:\*\*)?/iu.exec(
+    source,
+  );
+  if (!header) {
+    if (getPartialPlainHeaderLength(source) > 0) {
+      return {
+        answer: "",
+        reasoning: "",
+        hasReasoning: true,
+        isReasoningOpen: true,
+      };
+    }
+    return null;
+  }
+
+  const body = source.slice(header[0].length);
+  const answerHeader =
+    /(?:^|\n)[ \t]*(?:\*\*)?(?:final answer|answer)\s*:\s*(?:\*\*)?[ \t]*/iu.exec(
+      body,
+    );
+  if (answerHeader) {
+    return {
+      answer: body.slice(answerHeader.index + answerHeader[0].length).trimStart(),
+      reasoning: body.slice(0, answerHeader.index).trim(),
+      hasReasoning: true,
+      isReasoningOpen: false,
+    };
+  }
+
+  const lastLineStart = body.lastIndexOf("\n") + 1;
+  const lastLine = body.slice(lastLineStart);
+  const reasoningEnd = isPartialAnswerHeader(lastLine)
+    ? lastLineStart
+    : body.length;
+  return {
+    answer: "",
+    reasoning: body.slice(0, reasoningEnd).trim(),
+    hasReasoning: true,
+    isReasoningOpen: true,
+  };
+}
+
 /**
  * Incrementally parses model output and separates visible answer from reasoning.
- * It tolerates tags split across chunks and incomplete/unclosed reasoning blocks.
+ * It tolerates tags split across chunks and common explicitly labeled reasoning
+ * sections emitted by GGUF models that do not use special reasoning tokens.
  */
 export function parseReasoningContent(raw: string): ParsedReasoning {
   let answer = "";
   let reasoning = "";
   let inReasoning = false;
   let cursor = 0;
+  let parsed: ParsedReasoning | null = null;
 
   while (cursor < raw.length) {
     const next = findNextTag(raw, cursor);
@@ -77,12 +148,13 @@ export function parseReasoningContent(raw: string): ParsedReasoning {
         : remainder;
       if (inReasoning) reasoning += stable;
       else answer += stable;
-      return {
+      parsed = {
         answer,
         reasoning,
         hasReasoning: reasoning.length > 0 || inReasoning,
         isReasoningOpen: inReasoning,
       };
+      break;
     }
 
     const segment = raw.slice(cursor, next.index);
@@ -93,11 +165,23 @@ export function parseReasoningContent(raw: string): ParsedReasoning {
     cursor = next.index + next.tag.length;
   }
 
-  return {
+  parsed ??= {
     answer,
     reasoning,
     hasReasoning: reasoning.length > 0 || inReasoning,
     isReasoningOpen: inReasoning,
+  };
+
+  const plainTextReasoning = parsePlainTextReasoning(parsed.answer);
+  if (!plainTextReasoning) return parsed;
+  const combinedReasoning = [parsed.reasoning, plainTextReasoning.reasoning]
+    .filter(Boolean)
+    .join("\n");
+  return {
+    ...plainTextReasoning,
+    reasoning: combinedReasoning,
+    hasReasoning: parsed.hasReasoning || plainTextReasoning.hasReasoning,
+    isReasoningOpen: parsed.isReasoningOpen || plainTextReasoning.isReasoningOpen,
   };
 }
 

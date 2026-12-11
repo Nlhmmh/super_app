@@ -10,9 +10,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "UIBackgroundModes": [
-          "audio"
-        ]
+        "UIBackgroundModes": ["audio"]
       },
       "bundleIdentifier": "com.naylinhtet.super-app"
     },
@@ -94,9 +92,7 @@
         {
           "photosPermission": false,
           "savePhotosPermission": false,
-          "granularPermissions": [
-            "audio"
-          ]
+          "granularPermissions": ["audio"]
         }
       ],
       [
@@ -123,7 +119,7 @@
         }
       },
       "eas": {
-        "projectId": "5b44d72e-dffd-4a8e-8509-c132b65351d4"
+        "projectId": ""
       }
     }
   }

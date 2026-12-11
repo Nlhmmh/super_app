@@ -9,7 +9,7 @@ export type ModelValidationResult = {
 
 export async function validateModelFile(
   file: File,
-  expectedChecksum: string,
+  expectedChecksum?: string,
   expectedSize?: number,
   requireGgufExtension = true,
 ): Promise<ModelValidationResult> {
@@ -37,7 +37,10 @@ export async function validateModelFile(
     handle.close();
   }
   const checksumSha256 = await file.digest("SHA-256");
-  if (checksumSha256.toLowerCase() !== expectedChecksum.toLowerCase()) {
+  if (
+    expectedChecksum &&
+    checksumSha256.toLowerCase() !== expectedChecksum.toLowerCase()
+  ) {
     throw new Error("The model checksum does not match.");
   }
   return { sizeBytes: file.size, checksumSha256 };

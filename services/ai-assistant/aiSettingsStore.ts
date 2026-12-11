@@ -124,8 +124,8 @@ export const DEFAULT_AI_SETTINGS: AiAssistantSettings = {
   wifiOnlyDownloads: true,
   unloadWhenInactive: true,
   thinkingMode: "auto",
-  showReasoning: false,
-  autoExpandReasoning: false,
+  showReasoning: true,
+  autoExpandReasoning: true,
   showDiagnostics: false,
 };
 
