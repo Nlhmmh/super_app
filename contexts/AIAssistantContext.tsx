@@ -1,0 +1,512 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PropsWithChildren,
+} from "react";
+import { AppState } from "react-native";
+import { File } from "expo-file-system";
+import type {
+  AiAssistantSettings,
+  AiConversation,
+  AiGenerationMetrics,
+  AiInferenceStatus,
+  AiModelRecord,
+  AiRuntimeInfo,
+  AiStoredMessage,
+  AiStreamingState,
+} from "@/utils/ai-assistant/types";
+import {
+  DEFAULT_AI_SETTINGS,
+  loadAiSettings,
+  sanitizeAiSettings,
+  saveAiSettings,
+} from "@/services/ai-assistant/aiSettingsStore";
+import { GenerationController } from "@/services/ai-assistant/inference/GenerationController";
+import { LlamaInferenceEngine } from "@/services/ai-assistant/inference/LlamaInferenceEngine";
+import {
+  createMessage,
+  getConversationMessages,
+  getConversations,
+  removeConversation,
+  removeMessage,
+  saveMessage,
+  saveMessageUpdate,
+  startConversation,
+} from "@/services/ai-assistant/conversation/ConversationService";
+import { buildConversationContext } from "@/services/ai-assistant/conversation/ContextManager";
+import { ModelManager } from "@/services/ai-assistant/models/ModelManager";
+import { clearConversations } from "@/services/ai-assistant/persistence/ConversationRepository";
+
+const ACTIVE_MODEL_KEY = "ai-assistant.active-model.v1";
+
+const EMPTY_STREAMING_STATE: AiStreamingState = {
+  conversationId: null,
+  messageId: null,
+  rawText: "",
+  text: "",
+  reasoning: "",
+  isReasoningOpen: false,
+  startedAt: null,
+};
+
+type AIAssistantContextValue = {
+  ready: boolean;
+  status: AiInferenceStatus;
+  settings: AiAssistantSettings;
+  models: AiModelRecord[];
+  activeModel: AiModelRecord | null;
+  runtimeInfo: AiRuntimeInfo | null;
+  conversations: AiConversation[];
+  streamingState: AiStreamingState;
+  streamingText: string;
+  lastMetrics: AiGenerationMetrics | null;
+  lastGenerationError: string | null;
+  modelDownloadProgress: number;
+  saveSettings: (settings: AiAssistantSettings) => Promise<void>;
+  loadModel: (model: AiModelRecord) => Promise<void>;
+  unloadModel: () => Promise<void>;
+  sendMessage: (conversationId: string | null, content: string) => Promise<string>;
+  regenerateMessage: (conversationId: string, messageId: string) => Promise<void>;
+  stopGeneration: () => Promise<void>;
+  deleteConversation: (id: string) => Promise<void>;
+  clearHistory: () => Promise<void>;
+  deleteMessage: (id: string) => Promise<void>;
+  refreshConversations: () => Promise<void>;
+  refreshModels: () => Promise<void>;
+  resetModelDownloadProgress: () => void;
+  modelManager: ModelManager;
+};
+
+const AIAssistantContext = createContext<AIAssistantContextValue | null>(null);
+
+function estimateTokenCount(text: string): number {
+  if (!text) return 0;
+  return Math.max(1, Math.ceil(text.length / 4));
+}
+
+export function AIAssistantProvider({ children }: PropsWithChildren) {
+  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<AiInferenceStatus>("idle");
+  const [settings, setSettings] = useState<AiAssistantSettings>(DEFAULT_AI_SETTINGS);
+  const [models, setModels] = useState<AiModelRecord[]>([]);
+  const [activeModel, setActiveModel] = useState<AiModelRecord | null>(null);
+  const [runtimeInfo, setRuntimeInfo] = useState<AiRuntimeInfo | null>(null);
+  const [conversations, setConversations] = useState<AiConversation[]>([]);
+  const [streamingState, setStreamingState] = useState<AiStreamingState>(EMPTY_STREAMING_STATE);
+  const [lastMetrics, setLastMetrics] = useState<AiGenerationMetrics | null>(null);
+  const [modelDownloadProgress, setModelDownloadProgress] = useState(0);
+  const [lastGenerationError, setLastGenerationError] = useState<string | null>(null);
+
+  const engine = useMemo(() => new LlamaInferenceEngine(setStatus), []);
+  const generationController = useMemo(() => new GenerationController(engine), [engine]);
+  const modelManager = useMemo(
+    () =>
+      new ModelManager({
+        onProgress: ({ downloadedBytes, totalBytes }) =>
+          setModelDownloadProgress(totalBytes > 0 ? downloadedBytes / totalBytes : 0),
+        onStatusChange: (model) =>
+          setModels((current) => [model, ...current.filter((item) => item.id !== model.id)]),
+      }),
+    [],
+  );
+
+  const activeGenerationRef = useRef<{ runId: number; conversationId: string | null } | null>(null);
+  const runIdRef = useRef(0);
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = status === "generating" || generationController.isGenerating;
+  }, [status, generationController]);
+
+  const refreshConversations = useCallback(async () => {
+    setConversations(await getConversations());
+  }, []);
+
+  const refreshModels = useCallback(async () => {
+    setModels(await modelManager.list());
+  }, [modelManager]);
+
+  const resetModelDownloadProgress = useCallback(() => {
+    setModelDownloadProgress(0);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      loadAiSettings(),
+      modelManager.list(),
+      getConversations(),
+      AsyncStorage.getItem(ACTIVE_MODEL_KEY),
+    ])
+      .then(([storedSettings, storedModels, storedConversations, activeModelId]) => {
+        if (cancelled) return;
+        setSettings(storedSettings);
+        setModels(storedModels);
+        setConversations(storedConversations);
+        setReady(true);
+        const storedActiveModel = activeModelId
+          ? storedModels.find((model) => model.id === activeModelId)
+          : undefined;
+        if (storedActiveModel?.localPath) {
+          const file = new File(storedActiveModel.localPath);
+          if (file.exists) {
+            void engine
+              .load(storedActiveModel.localPath, {
+                contextLength: storedSettings.contextLength,
+                threads: storedSettings.threads,
+                useGpu: false,
+              })
+              .then((runtime) => {
+                if (cancelled) return;
+                setActiveModel(storedActiveModel);
+                setRuntimeInfo(runtime);
+              })
+              .catch((error: unknown) => {
+                console.error("Could not restore active AI model:", error);
+                void AsyncStorage.removeItem(ACTIVE_MODEL_KEY);
+              });
+          } else {
+            void AsyncStorage.removeItem(ACTIVE_MODEL_KEY);
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Could not initialize AI Assistant:", error);
+        if (!cancelled) setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [engine, modelManager]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active" && settings.unloadWhenInactive && engine.status === "ready") {
+        void engine.unload().then(() => {
+          setActiveModel(null);
+          setRuntimeInfo(null);
+        });
+      }
+    });
+    return () => subscription.remove();
+  }, [engine, settings.unloadWhenInactive]);
+
+  useEffect(() => {
+    return () => {
+      void engine.unload().catch((error: unknown) => {
+        console.error("Could not unload AI Assistant model:", error);
+      });
+    };
+  }, [engine]);
+
+  const saveSettings = useCallback(async (nextSettings: AiAssistantSettings) => {
+    const sanitized = sanitizeAiSettings(nextSettings);
+    await saveAiSettings(sanitized);
+    setSettings(sanitized);
+  }, []);
+
+  const loadModel = useCallback(
+    async (model: AiModelRecord) => {
+      if (!model.localPath) {
+        throw new Error("The selected model is not installed.");
+      }
+      const file = new File(model.localPath);
+      if (!file.exists) {
+        throw new Error("The selected model file is missing.");
+      }
+      await engine.load(model.localPath, {
+        contextLength: settings.contextLength,
+        threads: settings.threads,
+        useGpu: false,
+      });
+      setActiveModel(model);
+      setRuntimeInfo(engine.getRuntimeInfo());
+      await AsyncStorage.setItem(ACTIVE_MODEL_KEY, model.id);
+    },
+    [engine, settings.contextLength, settings.threads],
+  );
+
+  const unloadModel = useCallback(async () => {
+    await engine.unload();
+    setActiveModel(null);
+    setRuntimeInfo(null);
+    await AsyncStorage.removeItem(ACTIVE_MODEL_KEY);
+  }, [engine]);
+
+  const runGeneration = useCallback(
+    async (args: {
+      conversationId: string;
+      userPrompt: string;
+      history: AiStoredMessage[];
+      assistantMessage: AiStoredMessage;
+      summary?: string;
+    }): Promise<void> => {
+      if (!activeModel) throw new Error("Load a model before chatting.");
+      const runId = ++runIdRef.current;
+      activeGenerationRef.current = { runId, conversationId: args.conversationId };
+      setStreamingState({
+        conversationId: args.conversationId,
+        messageId: args.assistantMessage.id,
+        rawText: "",
+        text: "",
+        reasoning: "",
+        isReasoningOpen: false,
+        startedAt: Date.now(),
+      });
+
+      const context = buildConversationContext(
+        args.history,
+        args.userPrompt,
+        settings,
+        args.summary,
+      );
+
+      let lastPersisted = "";
+      const persist = async (message: AiStoredMessage, force = false) => {
+        if (!force && message.content === lastPersisted) return;
+        lastPersisted = message.content;
+        await saveMessageUpdate(message);
+      };
+
+      setLastGenerationError(null);
+      try {
+        await generationController.generate(context.messages, {
+          temperature: settings.temperature,
+          topP: settings.topP,
+          topK: settings.topK,
+          maxTokens: settings.maxOutputTokens,
+          repetitionPenalty: settings.repetitionPenalty,
+          threads: settings.threads,
+        }, async (update) => {
+          if (runIdRef.current !== runId) return;
+          if (activeGenerationRef.current?.runId !== runId) return;
+
+          setStreamingState((current) => ({
+            conversationId: args.conversationId,
+            messageId: args.assistantMessage.id,
+            rawText: update.rawText,
+            text: update.text,
+            reasoning: update.reasoning,
+            isReasoningOpen: Boolean(update.isReasoningOpen),
+            startedAt: current.startedAt ?? Date.now(),
+          }));
+
+          const nextMessage: AiStoredMessage = {
+            ...args.assistantMessage,
+            content: update.text,
+            tokenCount: estimateTokenCount(update.text),
+            status:
+              update.status === "complete"
+                ? "complete"
+                : update.status === "cancelled"
+                  ? "cancelled"
+                  : update.status === "error"
+                    ? "error"
+                    : "streaming",
+            error: update.error ?? null,
+          };
+
+          if (update.status === "generating") {
+            // throttle DB writes to meaningful changes
+            if (update.text.length - lastPersisted.length >= 48 || update.text !== lastPersisted) {
+              await persist(nextMessage);
+            }
+          } else {
+            if (update.result?.metrics) setLastMetrics(update.result.metrics);
+            await persist(nextMessage, true);
+          }
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Generation failed.";
+        setLastGenerationError(message);
+        throw error;
+      } finally {
+        if (activeGenerationRef.current?.runId === runId) {
+          activeGenerationRef.current = null;
+          setStreamingState(EMPTY_STREAMING_STATE);
+        }
+        await refreshConversations();
+      }
+    },
+    [
+      activeModel,
+      generationController,
+      refreshConversations,
+      settings,
+    ],
+  );
+
+  const sendMessage = useCallback(
+    async (conversationId: string | null, content: string): Promise<string> => {
+      if (busyRef.current) {
+        throw new Error("Wait for the current response to finish.");
+      }
+      if (!activeModel) throw new Error("Load a model before chatting.");
+      const normalized = content.trim();
+      if (!normalized) throw new Error("Enter a message.");
+
+      const conversation = conversationId
+        ? (await getConversations()).find((item) => item.id === conversationId) ?? null
+        : await startConversation(normalized);
+      if (!conversation) throw new Error("Conversation not found.");
+
+      const history = await getConversationMessages(conversation.id);
+      const userMessage = createMessage(conversation.id, "user", normalized, "complete", activeModel.id);
+      await saveMessage(userMessage);
+
+      const assistantMessage = createMessage(conversation.id, "assistant", "", "streaming", activeModel.id);
+      await saveMessage(assistantMessage);
+      await refreshConversations();
+
+      // run in background so first-send UI can switch out of welcome state immediately
+      void runGeneration({
+        conversationId: conversation.id,
+        userPrompt: normalized,
+        history,
+        assistantMessage,
+        summary: conversation.summary,
+      }).catch((error: unknown) => {
+        console.error("AI generation failed:", error);
+      });
+
+      return conversation.id;
+    },
+    [activeModel, refreshConversations, runGeneration],
+  );
+
+  const regenerateMessage = useCallback(
+    async (conversationId: string, messageId: string): Promise<void> => {
+      if (busyRef.current) {
+        throw new Error("Wait for the current response to finish.");
+      }
+      if (!activeModel) throw new Error("Load a model before chatting.");
+      const messages = await getConversationMessages(conversationId);
+      const targetIndex = messages.findIndex((message) => message.id === messageId);
+      if (targetIndex < 0) throw new Error("Message not found.");
+      const target = messages[targetIndex];
+      if (target.role !== "assistant") throw new Error("Only assistant messages can be regenerated.");
+
+      let userPrompt = "";
+      for (let i = targetIndex - 1; i >= 0; i -= 1) {
+        if (messages[i].role === "user") {
+          userPrompt = messages[i].content;
+          break;
+        }
+      }
+      if (!userPrompt.trim()) throw new Error("No user prompt found for regeneration.");
+
+      const assistantMessage: AiStoredMessage = {
+        ...target,
+        content: "",
+        tokenCount: 0,
+        status: "streaming",
+        error: null,
+      };
+      await saveMessageUpdate(assistantMessage);
+      const history = messages.slice(0, Math.max(0, targetIndex - 1));
+      const conversation = (await getConversations()).find((item) => item.id === conversationId);
+      void runGeneration({
+        conversationId,
+        userPrompt,
+        history,
+        assistantMessage,
+        summary: conversation?.summary,
+      }).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "Generation failed.";
+        console.error("AI regeneration failed:", error);
+        setLastGenerationError(message);
+      });
+    },
+    [activeModel, runGeneration],
+  );
+
+  const stopGeneration = useCallback(() => generationController.stop(), [generationController]);
+
+  const deleteConversation = useCallback(
+    async (id: string) => {
+      await removeConversation(id);
+      await refreshConversations();
+    },
+    [refreshConversations],
+  );
+
+  const clearHistory = useCallback(async () => {
+    await clearConversations();
+    await refreshConversations();
+  }, [refreshConversations]);
+
+  const deleteMessage = useCallback(async (id: string) => {
+    await removeMessage(id);
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      ready,
+      status,
+      settings,
+      models,
+      activeModel,
+      runtimeInfo,
+      conversations,
+      streamingState,
+      streamingText: streamingState.text,
+      lastMetrics,
+      lastGenerationError,
+      modelDownloadProgress,
+      saveSettings,
+      loadModel,
+      unloadModel,
+      sendMessage,
+      regenerateMessage,
+      stopGeneration,
+      deleteConversation,
+      clearHistory,
+      deleteMessage,
+      refreshConversations,
+      refreshModels,
+      resetModelDownloadProgress,
+      modelManager,
+    }),
+    [
+      ready,
+      status,
+      settings,
+      models,
+      activeModel,
+      runtimeInfo,
+      conversations,
+      streamingState,
+      lastMetrics,
+      lastGenerationError,
+      modelDownloadProgress,
+      saveSettings,
+      loadModel,
+      unloadModel,
+      sendMessage,
+      regenerateMessage,
+      stopGeneration,
+      deleteConversation,
+      clearHistory,
+      deleteMessage,
+      refreshConversations,
+      refreshModels,
+      resetModelDownloadProgress,
+      modelManager,
+    ],
+  );
+
+  return <AIAssistantContext.Provider value={value}>{children}</AIAssistantContext.Provider>;
+}
+
+export function useAIAssistant(): AIAssistantContextValue {
+  const context = useContext(AIAssistantContext);
+  if (!context) {
+    throw new Error("useAIAssistant must be used within AIAssistantProvider.");
+  }
+  return context;
+}

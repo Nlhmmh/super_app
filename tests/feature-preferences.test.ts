@@ -8,6 +8,7 @@ test("feature registry contains unique, eligible feature IDs", () => {
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(FEATURE_MAP.get("utility-battery")?.nameKey, "utilities.battery.title");
   assert.equal(FEATURE_MAP.get("utility-flashlight")?.route, "/utilities/flashlight");
+  assert.equal(FEATURE_MAP.get("ai-assistant")?.route, "/ai-assistant");
 });
 
 test("search handles English, Burmese and exact name ranking", () => {

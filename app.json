@@ -16,6 +16,7 @@
     },
     "android": {
       "versionCode": 4,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png",
         "backgroundColor": "#ffffff"
@@ -42,6 +43,24 @@
     },
     "plugins": [
       "./modules/media-downloader/app.plugin.js",
+      [
+        "llama.rn",
+        {
+          "enableEntitlements": true,
+          "entitlementsProfile": "production",
+          "forceCxx20": true,
+          "enableOpenCLAndHexagon": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "newArchEnabled": true,
+            "usesCleartextTraffic": false
+          }
+        }
+      ],
       "expo-secure-store",
       "expo-router",
       [

@@ -10,6 +10,7 @@ export type FeatureCategory =
   | "everyday-tools"
   | "media-tools"
   | "health-lifestyle"
+  | "ai-assistant"
   | "navigation";
 
 export type FeatureRoute =
@@ -45,6 +46,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   { id: "media-tools-player", nameKey: "mediaTools.player", descriptionKey: "mediaTools.playerDescription", category: "media-tools", parentId: "media-tools", route: "/media-tools/player", icon: "play-circle", keywords: { en: ["offline video player", "video playback"], my: ["အော့ဖ်လိုင်းဗီဒီယို", "ဗီဒီယိုဖွင့်စက်"] }, defaultOrder: 29, favouriteEligible: true, recentEligible: true },
   { id: "media-tools-settings", nameKey: "mediaTools.settings", descriptionKey: "mediaTools.settingsDescription", category: "media-tools", parentId: "media-tools", route: "/media-tools/settings", icon: "settings", keywords: { en: ["download settings", "wifi only", "storage"], my: ["ဒေါင်းလုဒ်ဆက်တင်", "သိုလှောင်မှု"] }, defaultOrder: 32, favouriteEligible: true, recentEligible: true },
   { id: "health-lifestyle", nameKey: "healthLifestyle.title", descriptionKey: "healthLifestyle.description", category: "health-lifestyle", route: "/health-lifestyle", icon: "heart", keywords: { en: ["health", "lifestyle", "wellness", "fitness"], my: ["ကျန်းမာရေး", "လူနေမှုပုံစံ", "ကျန်းမာကြံ့ခိုင်"] }, defaultOrder: 35, favouriteEligible: true, recentEligible: true },
+  { id: "ai-assistant", nameKey: "aiAssistant.title", descriptionKey: "aiAssistant.description", category: "ai-assistant", route: "/ai-assistant", icon: "sparkles", keywords: { en: ["AI", "assistant", "offline", "chat", "LLM", "local"], my: ["AI", "အကူ", "အော့ဖ်လိုင်း", "စကားပြော"] }, defaultOrder: 34, favouriteEligible: true, recentEligible: true },
   { id: "bmi-calculator", nameKey: "healthLifestyle.bmi.title", descriptionKey: "healthLifestyle.bmi.description", category: "health-lifestyle", parentId: "health-lifestyle", route: "/health-lifestyle/bmi-calculator", icon: "body", keywords: { en: ["BMI", "body mass index", "weight range"], my: ["BMI", "ကိုယ်အလေးချိန်ညွှန်းကိန်း"] }, defaultOrder: 36, favouriteEligible: true, recentEligible: true },
   { id: "calories-calculator", nameKey: "healthLifestyle.calories.title", descriptionKey: "healthLifestyle.calories.description", category: "health-lifestyle", parentId: "health-lifestyle", route: "/health-lifestyle/calories-calculator", icon: "flame", keywords: { en: ["calories", "BMR", "TDEE", "macros", "energy"], my: ["ကယ်လိုရီ", "စွမ်းအင်", "BMR", "TDEE"] }, defaultOrder: 37, favouriteEligible: true, recentEligible: true },
   { id: "calendar", nameKey: "home.myanmar-calendar", descriptionKey: "featurePreferences.descriptions.calendar", category: "calendar", route: "/myanmar-calendar", icon: "calendar", keywords: { en: ["calendar", "myanmar", "holidays", "date"], my: ["ပြက္ခဒိန်", "မြန်မာ", "ရက်"] }, defaultOrder: 30, favouriteEligible: true, recentEligible: true },

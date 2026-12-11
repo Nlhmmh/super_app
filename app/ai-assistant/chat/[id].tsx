@@ -1,0 +1,699 @@
+import { ChatHeader } from "@/components/ai-assistant/chat/ChatHeader";
+import { ChatWelcome } from "@/components/ai-assistant/chat/ChatWelcome";
+import { MessageComposer } from "@/components/ai-assistant/chat/MessageComposer";
+import { ReasoningPanel } from "@/components/ai-assistant/chat/ReasoningPanel";
+import { MarkdownRenderer } from "@/components/ai-assistant/markdown/MarkdownRenderer";
+import CustomModal from "@/components/CustomModal";
+import { ThemedText } from "@/components/ThemedText";
+import { ThemedView } from "@/components/ThemedView";
+import { useAIAssistant } from "@/contexts/AIAssistantContext";
+import {
+  getConversationMessages,
+  removeConversation,
+  renameConversation,
+  startConversation,
+} from "@/services/ai-assistant/conversation/ConversationService";
+import { useTheme } from "@/theme/ThemeContext";
+import type { AiStoredMessage } from "@/utils/ai-assistant/types";
+import * as Clipboard from "expo-clipboard";
+import { router, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  Alert,
+  FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  Share,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+export default function AIChatScreen() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ id: string }>();
+  const conversationId = params.id === "new" ? null : params.id;
+
+  const {
+    activeModel,
+    status,
+    streamingState,
+    lastMetrics,
+    lastGenerationError,
+    settings,
+    models,
+    conversations,
+    sendMessage,
+    regenerateMessage,
+    stopGeneration,
+    loadModel,
+    refreshConversations,
+  } = useAIAssistant();
+
+  const [messages, setMessages] = useState<AiStoredMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [error, setError] = useState("");
+  const [currentConversationId, setCurrentConversationId] = useState<string | null>(conversationId);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [pendingFirstMessage, setPendingFirstMessage] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
+  const listRef = useRef<FlatList<AiStoredMessage>>(null);
+  const nearBottomRef = useRef(true);
+  const generating = status === "generating";
+
+  const currentConversation = useMemo(
+    () => conversations.find((c) => c.id === currentConversationId) ?? null,
+    [conversations, currentConversationId],
+  );
+
+  useEffect(() => {
+    if (conversationId) {
+      setCurrentConversationId((prev) => (prev === conversationId ? prev : conversationId));
+      setPendingFirstMessage(false);
+      return;
+    }
+    // /chat/new: if a local send is in progress, don't wipe optimistic messages.
+    if (pendingFirstMessage || generating) return;
+    setCurrentConversationId((prev) => {
+      if (prev === null) return prev;
+      setMessages([]);
+      setError("");
+      return null;
+    });
+  }, [conversationId, pendingFirstMessage, generating]);
+
+
+
+  const refreshMessages = useCallback(async (targetId?: string | null) => {
+    const id = targetId ?? currentConversationId;
+    if (!id) return;
+    const next = await getConversationMessages(id);
+    setMessages(next);
+  }, [currentConversationId]);
+
+  useEffect(() => {
+    if (!currentConversationId) return;
+    void refreshMessages(currentConversationId);
+  }, [currentConversationId, refreshMessages]);
+
+  useEffect(() => {
+    if (status !== "generating" && currentConversationId) {
+      void refreshMessages(currentConversationId);
+    }
+  }, [status, currentConversationId, refreshMessages]);
+
+  useEffect(() => {
+    if (lastGenerationError) setError(lastGenerationError);
+  }, [lastGenerationError]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      if (Platform.OS === "android") {
+        // JS fallback for layouts where adjustResize doesn't move the composer enough.
+        setAndroidKeyboardHeight(e.endCoordinates?.height ?? 0);
+      }
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      if (Platform.OS === "android") setAndroidKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const streamingForThisChat =
+    generating &&
+    streamingState.conversationId === currentConversationId &&
+    !!streamingState.messageId;
+
+  const submit = async (textOverride?: string) => {
+    const text = (textOverride ?? input).trim();
+    if (!text || generating) return;
+    setError("");
+    setInput("");
+    const wasNewChat = !currentConversationId;
+    if (wasNewChat) setPendingFirstMessage(true);
+
+    const now = Date.now();
+    const optimisticUser: AiStoredMessage = {
+      id: `local-user-${now}`,
+      conversationId: currentConversationId ?? "pending",
+      modelId: activeModel?.id ?? null,
+      role: "user",
+      content: text,
+      tokenCount: Math.max(1, Math.ceil(text.length / 4)),
+      status: "complete",
+      error: null,
+      createdAt: now,
+    };
+    const optimisticAssistant: AiStoredMessage = {
+      id: `local-assistant-${now}`,
+      conversationId: currentConversationId ?? "pending",
+      modelId: activeModel?.id ?? null,
+      role: "assistant",
+      content: "",
+      tokenCount: 0,
+      status: "streaming",
+      error: null,
+      createdAt: now + 1,
+    };
+    setMessages((current) =>
+      wasNewChat ? [optimisticUser, optimisticAssistant] : [...current, optimisticUser, optimisticAssistant],
+    );
+
+    try {
+      const id = currentConversationId ?? (await startConversation(text)).id;
+      // keep local messages visible; URL sync is handled after state settles
+      if (wasNewChat) {
+        setCurrentConversationId(id);
+      }
+      await sendMessage(id, text);
+      await refreshMessages(id);
+      await refreshConversations();
+      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+      if (wasNewChat) {
+        router.setParams({ id } as never);
+      }
+      setPendingFirstMessage(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+      setInput(text);
+      if (wasNewChat) {
+        setPendingFirstMessage(false);
+        setCurrentConversationId(null);
+        setMessages([]);
+        router.setParams({ id: "new" } as never);
+      } else {
+        await refreshMessages(currentConversationId);
+      }
+    }
+  };
+
+  const onCopy = async (message: AiStoredMessage) => {
+    await Clipboard.setStringAsync(message.content);
+    setCopiedId(message.id);
+    setTimeout(() => setCopiedId((current) => (current === message.id ? null : current)), 1200);
+  };
+
+  const onShare = async (message: AiStoredMessage) => {
+    if (!message.content.trim()) return;
+    await Share.share({ message: message.content });
+  };
+
+  const onRegenerate = async (message: AiStoredMessage) => {
+    if (!currentConversationId || generating) return;
+    setError("");
+    try {
+      await regenerateMessage(currentConversationId, message.id);
+      await refreshMessages();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+    }
+  };
+
+  const onDeleteConversation = () => {
+    if (!currentConversationId) return;
+    Alert.alert(t("aiAssistant.deleteConversation"), t("aiAssistant.deleteConversationConfirm"), [
+      { text: t("general.cancel"), style: "cancel" },
+      {
+        text: t("aiAssistant.delete"),
+        style: "destructive",
+        onPress: async () => {
+          await removeConversation(currentConversationId);
+          await refreshConversations();
+          router.replace("/ai-assistant");
+        },
+      },
+    ]);
+  };
+
+  const modelLabel = activeModel
+    ? t("aiAssistant.activeModelReady", { model: activeModel.name })
+    : t("aiAssistant.noModelLoaded");
+
+  const displayMessages = useMemo(() => {
+    if (!generating) return messages;
+    if (streamingState.conversationId && currentConversationId && streamingState.conversationId !== currentConversationId) {
+      return messages;
+    }
+    const streamingId = streamingState.messageId;
+    if (streamingId) {
+      const hasStreamingMessage = messages.some((m) => m.id === streamingId);
+      if (hasStreamingMessage) {
+        return messages.map((message) => {
+          if (message.id !== streamingId) return message;
+          return {
+            ...message,
+            content: streamingState.text || message.content,
+            status: "streaming" as const,
+          };
+        });
+      }
+    }
+    // First-send case: local optimistic assistant row exists before real IDs are known.
+    const last = messages[messages.length - 1];
+    if (last?.role === "assistant" && last.status === "streaming") {
+      return messages.map((message, index) =>
+        index === messages.length - 1
+          ? { ...message, content: streamingState.text || message.content, status: "streaming" as const }
+          : message,
+      );
+    }
+    return messages;
+  }, [messages, generating, streamingState.messageId, streamingState.text, streamingState.conversationId, currentConversationId]);
+
+  const showWelcome = displayMessages.length === 0 && !pendingFirstMessage && !generating;
+
+  const footer = () => {
+    if (!generating || !streamingForThisChat) return <View style={{ height: 8 }} />;
+    // Streaming message is already merged into the list item by id.
+    if (displayMessages.some((m) => m.id === streamingState.messageId)) return <View style={{ height: 8 }} />;
+    return (
+      <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
+        <AssistantBubble
+          content={streamingState.text}
+          reasoning={streamingState.reasoning}
+          isReasoningOpen={streamingState.isReasoningOpen}
+          streaming
+          showReasoning={settings.showReasoning}
+          autoExpandReasoning={settings.autoExpandReasoning}
+          theme={theme}
+          t={t}
+        />
+      </View>
+    );
+  };
+
+  return (
+    <ThemedView style={{ flex: 1, backgroundColor: theme.background }} useTheme>
+      <View onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
+        <ChatHeader
+          title={currentConversation?.title || t("aiAssistant.chat")}
+          subtitle={`${t("aiAssistant.offline")} · ${activeModel?.name ?? t("aiAssistant.noModelLoaded")}`}
+          ready={status === "ready" || status === "generating"}
+          onPressModel={() => setModelPickerOpen(true)}
+          onPressNew={() => router.replace("/ai-assistant/chat/new")}
+          onPressMenu={() => setMenuOpen(true)}
+        />
+      </View>
+
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight : 0}
+      >
+        {!activeModel ? (
+          <View style={{ paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.outlineVariant }}>
+            <ThemedText style={{ color: theme.onSurfaceVariant, marginBottom: 10 }}>
+              {t("aiAssistant.loadModelFirst")}
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push("/ai-assistant/models")}
+              style={{
+                minHeight: 44,
+                borderRadius: 12,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: theme.primaryContainer,
+              }}
+            >
+              <ThemedText bold style={{ color: theme.onPrimaryContainer }}>{t("aiAssistant.models")}</ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={{ flex: 1 }}>
+        <FlatList
+          ref={listRef}
+          data={displayMessages}
+          keyExtractor={(message) => message.id}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16, gap: 18, flexGrow: 1 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          maintainVisibleContentPosition={displayMessages.length > 0 ? { minIndexForVisible: 0 } : undefined}
+          onScroll={(event) => {
+            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+            const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+            const nearBottom = distanceFromBottom < 120;
+            nearBottomRef.current = nearBottom;
+            if (showScrollToBottom === nearBottom) setShowScrollToBottom(!nearBottom);
+          }}
+          scrollEventThrottle={80}
+          ListEmptyComponent={showWelcome ? <ChatWelcome modelLabel={modelLabel} onSelectPrompt={(p) => setInput(p)} /> : undefined}
+          renderItem={({ item }) => {
+            if (item.role === "user") {
+              return <UserBubble text={item.content} theme={theme} />;
+            }
+            const isStreamingItem = generating && streamingState.messageId === item.id;
+            return (
+              <AssistantBubble
+                content={item.content}
+                reasoning={isStreamingItem ? streamingState.reasoning : undefined}
+                isReasoningOpen={isStreamingItem ? streamingState.isReasoningOpen : false}
+                streaming={isStreamingItem}
+                showReasoning={settings.showReasoning}
+                autoExpandReasoning={settings.autoExpandReasoning}
+                theme={theme}
+                t={t}
+                actions={
+                  !isStreamingItem && item.content ? (
+                    <MessageActions
+                      theme={theme}
+                      t={t}
+                      copied={copiedId === item.id}
+                      onCopy={() => void onCopy(item)}
+                      onRegenerate={() => void onRegenerate(item)}
+                      onShare={() => void onShare(item)}
+                    />
+                  ) : undefined
+                }
+                diagnostics={
+                  !isStreamingItem && settings.showDiagnostics && lastMetrics ? (
+                    <ThemedText style={{ fontSize: 11, color: theme.onSurfaceVariant, marginTop: 8 }}>
+                      {activeModel?.name ?? t("aiAssistant.model")} · {lastMetrics.generatedTokensPerSecond.toFixed(1)} {t("aiAssistant.tokensPerSecond")} · {(lastMetrics.totalMilliseconds / 1000).toFixed(1)}s
+                    </ThemedText>
+                  ) : undefined
+                }
+              />
+            );
+          }}
+          ListFooterComponent={footer}
+          onContentSizeChange={() => {
+            if (generating && nearBottomRef.current) {
+              listRef.current?.scrollToEnd({ animated: false });
+            }
+          }}
+        />
+        {showScrollToBottom ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("aiAssistant.scrollToBottom")}
+            onPress={() => listRef.current?.scrollToEnd({ animated: true })}
+            style={{
+              position: "absolute",
+              right: 16,
+              bottom: 96,
+              minWidth: 44,
+              minHeight: 44,
+              borderRadius: 22,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: theme.surfaceVariant,
+              borderWidth: 1,
+              borderColor: theme.outlineVariant,
+            }}
+          >
+            <ThemedText style={{ color: theme.onSurface }}>↓</ThemedText>
+          </Pressable>
+        ) : null}
+        </View>
+
+        {error ? (
+          <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+            <ThemedText style={{ color: theme.error, fontSize: 13 }}>{error}</ThemedText>
+          </View>
+        ) : null}
+
+        <View
+          style={{
+            paddingBottom:
+              Platform.OS === "android"
+                ? Math.max(insets.bottom, 8) + Math.max(0, androidKeyboardHeight - insets.bottom)
+                : Math.max(insets.bottom, 10),
+          }}
+        >
+          <MessageComposer
+            value={input}
+            onChangeText={setInput}
+            onSend={() => void submit()}
+            onStop={() => void stopGeneration()}
+            generating={generating}
+            canSend={!!activeModel && !!input.trim() && !generating}
+            modelLabel={activeModel?.name}
+          />
+        </View>
+      </KeyboardAvoidingView>
+
+      <CustomModal
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        title={t("aiAssistant.conversationOptions")}
+        centered
+        body={
+          <View style={{ gap: 8 }}>
+            <ModalAction label={t("aiAssistant.renameConversation")} onPress={() => { setMenuOpen(false); setRenameValue(currentConversation?.title ?? ""); setRenameOpen(true); }} theme={theme} />
+            <ModalAction label={t("aiAssistant.models")} onPress={() => { setMenuOpen(false); router.push("/ai-assistant/models"); }} theme={theme} />
+            <ModalAction label={t("aiAssistant.settings")} onPress={() => { setMenuOpen(false); router.push("/ai-assistant/settings"); }} theme={theme} />
+            <ModalAction label={t("aiAssistant.history")} onPress={() => { setMenuOpen(false); router.push("/ai-assistant/history"); }} theme={theme} />
+            <ModalAction label={t("aiAssistant.deleteConversation")} onPress={() => { setMenuOpen(false); onDeleteConversation(); }} theme={theme} destructive />
+          </View>
+        }
+      />
+
+      <CustomModal
+        open={renameOpen}
+        onClose={() => setRenameOpen(false)}
+        title={t("aiAssistant.renameConversation")}
+        centered
+        buttonTitle={t("aiAssistant.save")}
+        onConfirm={async () => {
+          if (!currentConversation) { setRenameOpen(false); return; }
+          await renameConversation(currentConversation, renameValue);
+          await refreshConversations();
+          setRenameOpen(false);
+        }}
+        body={
+          <TextInput
+            value={renameValue}
+            onChangeText={setRenameValue}
+            placeholder={t("aiAssistant.renameConversation")}
+            placeholderTextColor={theme.onSurfaceVariant}
+            style={{
+              minHeight: 48,
+              borderWidth: 1,
+              borderColor: theme.outlineVariant,
+              borderRadius: 12,
+              paddingHorizontal: 12,
+              color: theme.onSurface,
+              backgroundColor: theme.surface,
+            }}
+          />
+        }
+      />
+
+      <CustomModal
+        open={modelPickerOpen}
+        onClose={() => setModelPickerOpen(false)}
+        title={t("aiAssistant.selectModel")}
+        centered
+        body={
+          <View style={{ gap: 8 }}>
+            {models.filter((m) => m.status === "installed" || m.status === "ready").length === 0 ? (
+              <ThemedText style={{ color: theme.onSurfaceVariant }}>{t("aiAssistant.installModelPrompt")}</ThemedText>
+            ) : (
+              models
+                .filter((m) => m.status === "installed" || m.status === "ready")
+                .map((model) => (
+                  <Pressable
+                    key={model.id}
+                    accessibilityRole="button"
+                    onPress={async () => {
+                      try {
+                        if (generating) return;
+                        await loadModel(model);
+                        setModelPickerOpen(false);
+                      } catch (cause) {
+                        setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+                      }
+                    }}
+                    style={{
+                      minHeight: 52,
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor: activeModel?.id === model.id ? theme.primary : theme.outlineVariant,
+                      backgroundColor: activeModel?.id === model.id ? theme.primaryContainer : theme.surface,
+                      paddingHorizontal: 14,
+                      justifyContent: "center",
+                      gap: 2,
+                    }}
+                  >
+                    <ThemedText bold style={{ color: activeModel?.id === model.id ? theme.onPrimaryContainer : theme.onSurface }}>
+                      {model.name}
+                    </ThemedText>
+                    <ThemedText style={{ fontSize: 12, color: activeModel?.id === model.id ? theme.onPrimaryContainer : theme.onSurfaceVariant }}>
+                      {model.quantization} · {(model.fileSize / (1024 * 1024)).toFixed(0)} MB
+                    </ThemedText>
+                  </Pressable>
+                ))
+            )}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => { setModelPickerOpen(false); router.push("/ai-assistant/models"); }}
+              style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+            >
+              <ThemedText style={{ color: theme.primary }}>{t("aiAssistant.manageModels")}</ThemedText>
+            </Pressable>
+          </View>
+        }
+      />
+    </ThemedView>
+  );
+}
+
+function UserBubble({ text, theme }: { text: string; theme: any }) {
+  return (
+    <View style={{ alignItems: "flex-end" }}>
+      <View
+        style={{
+          maxWidth: "85%",
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderRadius: 18,
+          borderBottomRightRadius: 6,
+          backgroundColor: theme.primaryContainer,
+        }}
+      >
+        <ThemedText selectable style={{ color: theme.onPrimaryContainer, lineHeight: 22 }}>
+          {text}
+        </ThemedText>
+      </View>
+    </View>
+  );
+}
+
+function AssistantBubble({
+  content,
+  reasoning,
+  isReasoningOpen,
+  streaming,
+  showReasoning,
+  autoExpandReasoning,
+  theme,
+  t,
+  actions,
+  diagnostics,
+}: {
+  content: string;
+  reasoning?: string;
+  isReasoningOpen: boolean;
+  streaming: boolean;
+  showReasoning: boolean;
+  autoExpandReasoning: boolean;
+  theme: any;
+  t: (key: string) => string;
+  actions?: React.ReactNode;
+  diagnostics?: React.ReactNode;
+}) {
+  const hasReasoning = !!reasoning || isReasoningOpen;
+  return (
+    <View style={{ alignItems: "flex-start", gap: 10, paddingRight: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: theme.surfaceVariant }}>
+          <ThemedText style={{ fontSize: 12, color: theme.primary }}>✦</ThemedText>
+        </View>
+        <ThemedText style={{ fontSize: 13, color: theme.onSurfaceVariant }}>{t("aiAssistant.assistantLabel")}</ThemedText>
+      </View>
+      {showReasoning && hasReasoning ? (
+        <View style={{ width: "100%" }}>
+          <ReasoningPanel
+            reasoning={reasoning ?? ""}
+            isOpenByModel={isReasoningOpen}
+            defaultExpanded={autoExpandReasoning}
+          />
+        </View>
+      ) : null}
+      {content ? (
+        <View style={{ width: "100%" }}>
+          <MarkdownRenderer content={content} />
+        </View>
+      ) : streaming ? (
+        <ThemedText style={{ color: theme.onSurfaceVariant }}>{t("aiAssistant.thinking")}</ThemedText>
+      ) : null}
+      {streaming && content ? (
+        <ThemedText style={{ color: theme.primary }}>▍</ThemedText>
+      ) : null}
+      {actions}
+      {diagnostics}
+    </View>
+  );
+}
+
+function MessageActions({
+  theme,
+  t,
+  copied,
+  onCopy,
+  onRegenerate,
+  onShare,
+}: {
+  theme: any;
+  t: (key: string, opts?: any) => string;
+  copied: boolean;
+  onCopy: () => void;
+  onRegenerate: () => void;
+  onShare: () => void;
+}) {
+  const Action = ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{ minHeight: 36, paddingHorizontal: 8, justifyContent: "center" }}
+    >
+      <ThemedText style={{ fontSize: 12, color: theme.onSurfaceVariant }}>{label}</ThemedText>
+    </Pressable>
+  );
+  return (
+    <View style={{ flexDirection: "row", gap: 4, marginLeft: -8 }}>
+      <Action label={copied ? t("aiAssistant.copied") : t("aiAssistant.copy")} onPress={onCopy} />
+      <Action label={t("aiAssistant.regenerate")} onPress={onRegenerate} />
+      <Action label={t("aiAssistant.share")} onPress={onShare} />
+    </View>
+  );
+}
+
+function ModalAction({
+  label,
+  onPress,
+  theme,
+  destructive,
+}: {
+  label: string;
+  onPress: () => void;
+  theme: any;
+  destructive?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{
+        minHeight: 48,
+        borderRadius: 12,
+        paddingHorizontal: 12,
+        justifyContent: "center",
+        backgroundColor: theme.surface,
+        borderWidth: 1,
+        borderColor: theme.outlineVariant,
+      }}
+    >
+      <ThemedText style={{ color: destructive ? theme.error : theme.onSurface }}>{label}</ThemedText>
+    </Pressable>
+  );
+}

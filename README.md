@@ -169,6 +169,7 @@ Additional Myanmar stations are bundled in `utils/additionalStations.ts`, so tho
 
 ## Platform notes
 
+- Offline AI Assistant is available under `/ai-assistant`. It uses `llama.rn` with the React Native New Architecture and requires a development/build-time native app; Expo Go does not provide the inference runtime. GGUF models are stored in app-private document storage, downloaded or imported by the user, checksum-validated, and never bundled into the APK. Conversations use the local `ai-assistant.db` SQLite database and are not encrypted by this app. The initial catalog entry is a 484 MB Qwen3 0.6B Q4_K_M candidate; native initialization, Burmese quality, and device performance remain to be measured.
 - Audio background modes are configured in `app.json`.
 - Home haptics use Expo Haptics and can be disabled in Settings. Motion preferences are stored locally, default to Balanced, and always defer to the system reduced-motion setting. The mini-player artwork and entrance transitions use Reanimated; its decorative equalizer runs only during active playback while Home is visible. Android release-build performance has not been measured for these Home changes.
 - Android music-library access requests audio-file permission; iOS local tracks can be selected from Files.

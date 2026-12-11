@@ -1,0 +1,21 @@
+[
+  {
+    "id": "qwen3-0.6b-q4-k-m",
+    "name": "Qwen3 0.6B Q4_K_M",
+    "family": "Qwen3",
+    "description": "Small instruction-tuned candidate for initial Android validation.",
+    "parameterCount": "0.6B",
+    "quantization": "Q4_K_M",
+    "fileSize": 484219808,
+    "downloadUrl": "https://huggingface.co/lmstudio-community/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
+    "repositoryUrl": "https://huggingface.co/lmstudio-community/Qwen3-0.6B-GGUF",
+    "checksumSha256": "cd47557a67d7e8f2891d98b5e1dbf2988544569fdf4f1bdb30e92b71aa61b548",
+    "license": "Apache-2.0",
+    "contextLength": 32768,
+    "recommendedMemoryMb": 2048,
+    "supportedLanguages": ["English"],
+    "toolCalling": false,
+    "runtimeRequirements": "Android with 2 GB available memory",
+    "candidate": true
+  }
+]

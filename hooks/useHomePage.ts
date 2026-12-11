@@ -130,6 +130,7 @@ export function useHomePage() {
             "everyday-tools",
             "media-tools",
             "health-lifestyle",
+            "ai-assistant",
           ].includes(feature.category) && !feature.parentId,
       ),
     [],
