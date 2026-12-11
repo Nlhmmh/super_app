@@ -42,6 +42,7 @@
       "favicon": "./assets/images/icon.png"
     },
     "plugins": [
+      "./modules/gradle-memory/app.plugin.js",
       "./modules/media-downloader/app.plugin.js",
       [
         "llama.rn",
@@ -71,13 +72,6 @@
           "recordAudioAndroid": false
         }
       ],
-      [
-        "expo-sensors",
-        {
-          "motionPermission": "Allow Super App to count your steps and measure device motion."
-        }
-      ],
-      "expo-notifications",
       [
         "expo-sensors",
         {
