@@ -1,7 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { AiAssistantSettings } from "@/utils/ai-assistant/types";
 
-export const AI_SETTINGS_KEY = "ai-assistant.settings.v1";
+export const AI_SETTINGS_KEY = "ai-assistant.settings.v2";
+const LEGACY_AI_SETTINGS_KEY = "ai-assistant.settings.v1";
+const LEGACY_DEFAULT_CONTEXT_LENGTH = 2048;
 
 export const SUPER_AI_SYSTEM_PROMPT_FULL =
   "You are Super AI, a helpful and accurate offline AI assistant. Answer directly, clearly and naturally. Think briefly when necessary. Avoid repetitive reasoning, unnecessary self-reflection and overthinking. Prioritize completing a useful final answer. Be concise unless detailed explanations are requested. Respond in the user's language and acknowledge uncertainty when necessary.";
@@ -32,7 +34,7 @@ export const DEFAULT_AI_SETTINGS: AiAssistantSettings = {
   temperature: 0.7,
   topP: 0.9,
   topK: 40,
-  contextLength: 2048,
+  contextLength: 8000,
   maxOutputTokens: 512,
   repetitionPenalty: 1.1,
   threads: 4,
@@ -59,12 +61,12 @@ const PROFILES: Record<
   },
   "balanced": {
     threads: 4,
-    contextLength: 2048,
+    contextLength: 8000,
     maxOutputTokens: 512,
   },
   "performance": {
     threads: 6,
-    contextLength: 4096,
+    contextLength: 8192,
     maxOutputTokens: 1024,
   },
 };
@@ -109,8 +111,8 @@ export function sanitizeAiSettings(value: unknown): AiAssistantSettings {
     temperature: clampNumber(raw.temperature, 0, 2, DEFAULT_AI_SETTINGS.temperature),
     topP: clampNumber(raw.topP, 0.01, 1, DEFAULT_AI_SETTINGS.topP),
     topK: clampInt(raw.topK, 1, 200, DEFAULT_AI_SETTINGS.topK),
-    contextLength: clampInt(raw.contextLength, 256, 8192, DEFAULT_AI_SETTINGS.contextLength),
-    maxOutputTokens: clampInt(raw.maxOutputTokens, 1, 4096, DEFAULT_AI_SETTINGS.maxOutputTokens),
+    contextLength: clampInt(raw.contextLength, 256, 32768, DEFAULT_AI_SETTINGS.contextLength),
+    maxOutputTokens: clampInt(raw.maxOutputTokens, 1, 8192, DEFAULT_AI_SETTINGS.maxOutputTokens),
     repetitionPenalty: clampNumber(raw.repetitionPenalty, 0, 2, DEFAULT_AI_SETTINGS.repetitionPenalty),
     threads: clampInt(raw.threads, 1, 16, DEFAULT_AI_SETTINGS.threads),
     performanceProfile,
@@ -165,15 +167,26 @@ function isSettings(value: unknown): value is AiAssistantSettings {
 }
 
 export async function loadAiSettings(): Promise<AiAssistantSettings> {
-  const stored = await AsyncStorage.getItem(AI_SETTINGS_KEY);
+  const currentStored = await AsyncStorage.getItem(AI_SETTINGS_KEY);
+  const isLegacySettings = currentStored === null;
+  const stored = currentStored ??
+    (await AsyncStorage.getItem(LEGACY_AI_SETTINGS_KEY));
   if (!stored) return DEFAULT_AI_SETTINGS;
   try {
     const parsed = JSON.parse(stored) as unknown;
     const sanitized = sanitizeAiSettings(parsed);
-    if (!isSettings(parsed)) {
-      await AsyncStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(sanitized));
+    const settings =
+      isLegacySettings &&
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "contextLength" in parsed &&
+      parsed.contextLength === LEGACY_DEFAULT_CONTEXT_LENGTH
+        ? { ...sanitized, contextLength: DEFAULT_AI_SETTINGS.contextLength }
+        : sanitized;
+    if (isLegacySettings || !isSettings(parsed)) {
+      await AsyncStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings));
     }
-    return sanitized;
+    return settings;
   } catch (error) {
     console.error("Saved AI Assistant settings are invalid:", error);
     return DEFAULT_AI_SETTINGS;

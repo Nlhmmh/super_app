@@ -1,4 +1,7 @@
-import type { AiStoredMessage } from "@/utils/ai-assistant/types";
+import {
+  isAiGenerationTerminationReason,
+  type AiStoredMessage,
+} from "@/utils/ai-assistant/types";
 import { getAiDatabase } from "./aiDatabase";
 
 type MessageRow = {
@@ -23,6 +26,9 @@ function mapMessage(row: MessageRow): AiStoredMessage {
     tokenCount: row.token_count,
     status: row.status,
     error: row.error,
+    terminationReason: isAiGenerationTerminationReason(row.error)
+      ? row.error
+      : null,
     createdAt: row.created_at,
   };
 }

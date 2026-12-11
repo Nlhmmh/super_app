@@ -3,6 +3,7 @@ import { ChatWelcome } from "@/components/ai-assistant/chat/ChatWelcome";
 import { MessageComposer } from "@/components/ai-assistant/chat/MessageComposer";
 import { ReasoningPanel } from "@/components/ai-assistant/chat/ReasoningPanel";
 import { MarkdownRenderer } from "@/components/ai-assistant/markdown/MarkdownRenderer";
+import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
@@ -53,12 +54,14 @@ export default function AIChatScreen() {
     streamingState,
     reasoningByMessageId,
     lastMetrics,
+    lastMetricsMessageId,
     lastGenerationError,
     settings,
     models,
     conversations,
     sendMessage,
     regenerateMessage,
+    continueMessage,
     stopGeneration,
     loadModel,
     refreshConversations,
@@ -78,7 +81,8 @@ export default function AIChatScreen() {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const listRef = useRef<FlatList<AiStoredMessage>>(null);
   const nearBottomRef = useRef(true);
-  const generating = status === "generating";
+  const generating =
+    status === "generating" || streamingState.messageId !== null;
 
   const currentConversation = useMemo(
     () => conversations.find((c) => c.id === currentConversationId) ?? null,
@@ -225,6 +229,17 @@ export default function AIChatScreen() {
     setError("");
     try {
       await regenerateMessage(currentConversationId, message.id);
+      await refreshMessages();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+    }
+  };
+
+  const onContinue = async (message: AiStoredMessage) => {
+    if (!currentConversationId || generating) return;
+    setError("");
+    try {
+      await continueMessage(currentConversationId, message.id);
       await refreshMessages();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
@@ -387,6 +402,16 @@ export default function AIChatScreen() {
             const hasStreamingThinkingHeader =
               isStreamingItem &&
               hasPlainTextReasoningHeader(streamingState.rawText);
+            const stopStatus =
+              item.status === "incomplete"
+                ? t(
+                    item.terminationReason === "context-full"
+                      ? "aiAssistant.contextLimitReached"
+                      : "aiAssistant.outputLimitReached",
+                  )
+                : item.status === "cancelled" && item.content
+                  ? t("aiAssistant.cancelled")
+                  : undefined;
             return (
               <AssistantBubble
                 content={
@@ -415,22 +440,30 @@ export default function AIChatScreen() {
                 autoExpandReasoning={settings.autoExpandReasoning}
                 theme={theme}
                 t={t}
+                stopStatus={stopStatus}
                 actions={
-                  !isStreamingItem && item.content ? (
+                  !isStreamingItem &&
+                  (item.content || item.status === "incomplete") ? (
                     <MessageActions
                       theme={theme}
                       t={t}
+                      showContentActions={Boolean(item.content)}
+                      canContinue={item.status === "incomplete"}
                       copied={copiedId === item.id}
                       onCopy={() => void onCopy(item)}
                       onRegenerate={() => void onRegenerate(item)}
                       onShare={() => void onShare(item)}
+                      onContinue={() => void onContinue(item)}
                     />
                   ) : undefined
                 }
                 diagnostics={
-                  !isStreamingItem && settings.showDiagnostics && lastMetrics ? (
+                  !isStreamingItem &&
+                  settings.showDiagnostics &&
+                  item.id === lastMetricsMessageId &&
+                  lastMetrics ? (
                     <ThemedText style={{ fontSize: 11, color: theme.onSurfaceVariant, marginTop: 8 }}>
-                      {activeModel?.name ?? t("aiAssistant.model")} · {lastMetrics.generatedTokensPerSecond.toFixed(1)} {t("aiAssistant.tokensPerSecond")} · {(lastMetrics.totalMilliseconds / 1000).toFixed(1)}s
+                      {activeModel?.name ?? t("aiAssistant.model")} · {lastMetrics.promptTokens} {t("aiAssistant.promptTokens")} · {lastMetrics.reasoningTokens ?? "—"} {t("aiAssistant.reasoningTokens")} · {lastMetrics.outputTokens ?? "—"} {t("aiAssistant.outputTokens")} · {lastMetrics.contextUsagePercent?.toFixed(0) ?? "—"}% {t("aiAssistant.contextUsage")} · {t("aiAssistant.terminationReason")}: {t(`aiAssistant.stopReason.${item.terminationReason ?? lastMetrics.terminationReason ?? "unknown"}`)}{lastMetrics.promptTruncated ? ` · ${t("aiAssistant.contextShortened")}` : ""} · {lastMetrics.generatedTokensPerSecond.toFixed(1)} {t("aiAssistant.tokensPerSecond")} · {(lastMetrics.totalMilliseconds / 1000).toFixed(1)}s
                     </ThemedText>
                   ) : undefined
                 }
@@ -640,6 +673,7 @@ function AssistantBubble({
   t,
   actions,
   diagnostics,
+  stopStatus,
 }: {
   content: string;
   reasoning?: string;
@@ -652,6 +686,7 @@ function AssistantBubble({
   t: (key: string) => string;
   actions?: React.ReactNode;
   diagnostics?: React.ReactNode;
+  stopStatus?: string;
 }) {
   const hasReasoning = !!reasoning || isReasoningOpen;
   return (
@@ -679,6 +714,20 @@ function AssistantBubble({
       ) : streaming && (!showReasoning || !hasReasoning) ? (
         <ThemedText style={{ color: theme.onSurfaceVariant }}>{t("aiAssistant.thinking")}</ThemedText>
       ) : null}
+      {stopStatus ? (
+        <ThemedText
+          style={{
+            color: theme.onSurfaceVariant,
+            fontSize: 12,
+            backgroundColor: theme.surfaceVariant,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 10,
+          }}
+        >
+          {stopStatus}
+        </ThemedText>
+      ) : null}
       {streaming && content ? (
         <ThemedText style={{ color: theme.primary }}>▍</ThemedText>
       ) : null}
@@ -692,32 +741,50 @@ function MessageActions({
   theme,
   t,
   copied,
+  showContentActions,
+  canContinue,
   onCopy,
   onRegenerate,
   onShare,
+  onContinue,
 }: {
   theme: any;
   t: (key: string, opts?: any) => string;
   copied: boolean;
+  showContentActions: boolean;
+  canContinue: boolean;
   onCopy: () => void;
   onRegenerate: () => void;
   onShare: () => void;
+  onContinue: () => void;
 }) {
   const Action = ({ label, onPress }: { label: string; onPress: () => void }) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={{ minHeight: 36, paddingHorizontal: 8, justifyContent: "center" }}
+      style={{ minHeight: 44, paddingHorizontal: 8, justifyContent: "center" }}
     >
       <ThemedText style={{ fontSize: 12, color: theme.onSurfaceVariant }}>{label}</ThemedText>
     </Pressable>
   );
   return (
-    <View style={{ flexDirection: "row", gap: 4, marginLeft: -8 }}>
-      <Action label={copied ? t("aiAssistant.copied") : t("aiAssistant.copy")} onPress={onCopy} />
-      <Action label={t("aiAssistant.regenerate")} onPress={onRegenerate} />
-      <Action label={t("aiAssistant.share")} onPress={onShare} />
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: -8 }}>
+      {showContentActions ? (
+        <>
+          <Action label={copied ? t("aiAssistant.copied") : t("aiAssistant.copy")} onPress={onCopy} />
+          <Action label={t("aiAssistant.regenerate")} onPress={onRegenerate} />
+          <Action label={t("aiAssistant.share")} onPress={onShare} />
+        </>
+      ) : null}
+      {canContinue ? (
+        <CustomButton
+          title={t("aiAssistant.continueGenerating")}
+          onPress={onContinue}
+          variant="primary"
+          style={{ minHeight: 44 }}
+        />
+      ) : null}
     </View>
   );
 }

@@ -27,6 +27,22 @@ export function normalizeStreamText(
   return previous + next;
 }
 
+export function appendWithoutOverlap(
+  existing: string,
+  continuation: string,
+): string {
+  if (!existing || !continuation) return existing + continuation;
+  if (continuation.startsWith(existing)) return continuation;
+  if (existing.endsWith(continuation)) return existing;
+  const maxOverlap = Math.min(1024, existing.length, continuation.length);
+  for (let length = maxOverlap; length > 0; length -= 1) {
+    if (existing.endsWith(continuation.slice(0, length))) {
+      return existing + continuation.slice(length);
+    }
+  }
+  return existing + continuation;
+}
+
 function pickChunkText(chunk: RawGenerationChunk): string {
   const token = chunk.token ?? "";
   const content = chunk.content ?? "";

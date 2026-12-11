@@ -129,9 +129,13 @@ export default function AISettingsScreen() {
                   paddingHorizontal: 12,
                 }}
               />
-              {key === "maxOutputTokens" ? (
+              {key === "contextLength" || key === "maxOutputTokens" ? (
                 <ThemedText type={TextType.XSM} style={{ opacity: 0.7 }}>
-                  1-4096
+                  {t(
+                    key === "contextLength"
+                      ? "aiAssistant.contextLengthHint"
+                      : "aiAssistant.maxOutputTokensHint",
+                  )}
                 </ThemedText>
               ) : null}
             </View>

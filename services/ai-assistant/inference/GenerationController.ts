@@ -1,6 +1,7 @@
 import type {
   AiGenerationParameters,
   AiGenerationResult,
+  AiGenerationTerminationReason,
   AiMessage,
 } from "@/utils/ai-assistant/types";
 import type { InferenceEngine } from "./InferenceEngine";
@@ -11,11 +12,11 @@ export type GenerationUpdate = {
   text: string;
   reasoning: string;
   rawText: string;
-  status: "generating" | "complete" | "cancelled" | "error";
+  status: "generating" | "complete" | "incomplete" | "cancelled" | "error";
   result?: AiGenerationResult;
   error?: string;
+  terminationReason?: AiGenerationTerminationReason;
   isReasoningOpen?: boolean;
-  tokenLimitReached?: boolean;
 };
 
 export class GenerationController {
@@ -65,40 +66,61 @@ export class GenerationController {
       });
 
       this.flushPendingUpdate(onUpdate, activeRunId, "generating");
-      const status = this.cancelled || result.interrupted ? "cancelled" : "complete";
-      // Use the runtime's final content when available, but keep parsed separation.
-      const finalRaw = normalizeStreamText(this.pendingRawText, result.text || this.pendingRawText);
+      const terminationReason =
+        result.terminationReason ??
+        (result.contextFull
+          ? "context-full"
+          : result.stoppedByLimit
+            ? "output-limit"
+            : result.interrupted
+              ? "interrupted"
+              : "unknown");
+      const status = this.cancelled || result.interrupted
+        ? "cancelled"
+        : terminationReason === "output-limit" ||
+            terminationReason === "context-full"
+          ? "incomplete"
+          : "complete";
+      const finalRaw = result.rawText !== undefined
+        ? result.rawText || this.pendingRawText
+        : normalizeStreamText(
+            this.pendingRawText,
+            result.text || this.pendingRawText,
+          );
       const finalParsed = parseReasoningContent(finalRaw);
+      const finalAnswer =
+        finalParsed.answer ||
+        (result.text !== finalRaw ? result.text : "");
       const finalReasoning = result.reasoningText?.trim()
         ? result.reasoningText
         : finalParsed.reasoning;
-      const tokenLimitReached =
-        status === "complete" &&
-        !finalParsed.answer.trim() &&
-        Boolean(finalReasoning.trim()) &&
-        Boolean(result.truncated || result.contextFull || result.stoppedByLimit);
       onUpdate({
-        text: finalParsed.answer,
+        text: finalAnswer,
         reasoning: finalReasoning,
         rawText: finalRaw,
         status,
         result,
+        terminationReason,
         isReasoningOpen: false,
-        tokenLimitReached,
       });
       return result;
     } catch (error) {
       this.flushPendingUpdate(onUpdate, activeRunId, "generating");
       const parsed = parseReasoningContent(this.pendingRawText);
       const message = error instanceof Error ? error.message : "Generation failed.";
+      const terminationReason = /context (?:is )?full/i.test(message)
+        ? "context-full"
+        : undefined;
       onUpdate({
         text: parsed.answer,
         reasoning: parsed.reasoning,
         rawText: this.pendingRawText,
-        status: "error",
-        error: message,
+        status: terminationReason ? "incomplete" : "error",
+        error: terminationReason ? undefined : message,
+        terminationReason,
         isReasoningOpen: false,
       });
+      if (terminationReason) return null;
       throw error;
     } finally {
       if (this.flushTimer) {

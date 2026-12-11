@@ -119,7 +119,7 @@ export function getLlamaChatControls(
     controls.dry_penalty_last_n = 128;
   }
 
-  if (qwen35 && thinkingEnabled && profile.usesEmbeddedChatTemplate) {
+  if (qwen35 && thinkingEnabled && profile.supportsJinjaTemplate) {
     controls.thinking_budget_tokens = Math.min(
       QWEN35_THINKING_BUDGET,
       Math.max(0, maxTokens - QWEN35_FINAL_ANSWER_RESERVE),

@@ -11,7 +11,6 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { File } from "expo-file-system";
-import i18n from "@/i18n";
 import type {
   AiAssistantSettings,
   AiConversation,
@@ -31,6 +30,7 @@ import {
 } from "@/services/ai-assistant/aiSettingsStore";
 import { GenerationController } from "@/services/ai-assistant/inference/GenerationController";
 import { LlamaInferenceEngine } from "@/services/ai-assistant/inference/LlamaInferenceEngine";
+import { appendWithoutOverlap } from "@/services/ai-assistant/inference/StreamNormalizer";
 import {
   createMessage,
   getConversationMessages,
@@ -78,6 +78,7 @@ type AIAssistantContextValue = {
   reasoningByMessageId: Readonly<Record<string, AiReasoningRecord>>;
   streamingText: string;
   lastMetrics: AiGenerationMetrics | null;
+  lastMetricsMessageId: string | null;
   lastGenerationError: string | null;
   modelDownloadProgress: ModelDownloadProgress | null;
   saveSettings: (settings: AiAssistantSettings) => Promise<void>;
@@ -85,6 +86,7 @@ type AIAssistantContextValue = {
   unloadModel: () => Promise<void>;
   sendMessage: (conversationId: string | null, content: string) => Promise<string>;
   regenerateMessage: (conversationId: string, messageId: string) => Promise<void>;
+  continueMessage: (conversationId: string, messageId: string) => Promise<void>;
   stopGeneration: () => Promise<void>;
   deleteConversation: (id: string) => Promise<void>;
   clearHistory: () => Promise<void>;
@@ -110,14 +112,14 @@ function getModelSettings(
   const entry = getCatalogEntry(modelId);
   const resolvedSettings = {
     ...settings,
-    contextLength:
-      entry && settings.contextLength === DEFAULT_AI_SETTINGS.contextLength
-        ? entry.defaultContextLength
-        : settings.contextLength,
     maxOutputTokens:
       entry && settings.maxOutputTokens === DEFAULT_AI_SETTINGS.maxOutputTokens
         ? entry.defaultMaxOutputTokens
-        : settings.maxOutputTokens,
+        : !entry &&
+            profile?.family === "qwen3.5" &&
+            settings.maxOutputTokens === DEFAULT_AI_SETTINGS.maxOutputTokens
+          ? 1024
+          : settings.maxOutputTokens,
   };
   return {
     ...resolvedSettings,
@@ -138,6 +140,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
     Record<string, AiReasoningRecord>
   >({});
   const [lastMetrics, setLastMetrics] = useState<AiGenerationMetrics | null>(null);
+  const [lastMetricsMessageId, setLastMetricsMessageId] = useState<string | null>(null);
   const [modelDownloadProgress, setModelDownloadProgress] =
     useState<ModelDownloadProgress | null>(null);
   const [lastGenerationError, setLastGenerationError] = useState<string | null>(null);
@@ -159,8 +162,11 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
   const busyRef = useRef(false);
   const switchingModelRef = useRef(false);
   useEffect(() => {
-    busyRef.current = status === "generating" || generationController.isGenerating;
-  }, [status, generationController]);
+    busyRef.current =
+      status === "generating" ||
+      generationController.isGenerating ||
+      activeGenerationRef.current !== null;
+  }, [status, generationController, streamingState.messageId]);
 
   const refreshConversations = useCallback(async () => {
     setConversations(await getConversations());
@@ -252,14 +258,12 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
     };
   }, [engine]);
 
-  const saveSettings = useCallback(async (nextSettings: AiAssistantSettings) => {
-    const sanitized = sanitizeAiSettings(nextSettings);
-    await saveAiSettings(sanitized);
-    setSettings(sanitized);
-  }, []);
-
   const loadModel = useCallback(
-    async (model: AiModelRecord) => {
+    async (
+      model: AiModelRecord,
+      settingsOverride = settings,
+      forceReload = false,
+    ) => {
       if (generationController.isGenerating) {
         throw new Error("Stop the current response before switching models.");
       }
@@ -273,10 +277,20 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       if (!file.exists) {
         throw new Error("The selected model file is missing.");
       }
-      if (activeModel?.id === model.id && engine.status === "ready") return;
+      if (
+        activeModel?.id === model.id &&
+        engine.status === "ready" &&
+        !forceReload
+      ) {
+        return;
+      }
       switchingModelRef.current = true;
       try {
-        const modelSettings = getModelSettings(model.id, settings);
+        const modelSettings = getModelSettings(
+          model.id,
+          settingsOverride,
+          engine.getModelProfile(),
+        );
         if (engine.status === "ready") {
           await engine.unload();
           setActiveModel(null);
@@ -313,6 +327,34 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
     [activeModel?.id, engine, generationController, settings],
   );
 
+  const saveSettings = useCallback(
+    async (nextSettings: AiAssistantSettings) => {
+      const sanitized = sanitizeAiSettings(nextSettings);
+      const previousModelSettings = activeModel
+        ? getModelSettings(activeModel.id, settings, engine.getModelProfile())
+        : null;
+      const nextModelSettings = activeModel
+        ? getModelSettings(activeModel.id, sanitized, engine.getModelProfile())
+        : null;
+      const requiresReload = Boolean(
+        previousModelSettings &&
+          nextModelSettings &&
+          (previousModelSettings.contextLength !==
+            nextModelSettings.contextLength ||
+            previousModelSettings.threads !== nextModelSettings.threads),
+      );
+      if (requiresReload && generationController.isGenerating) {
+        throw new Error("Stop the current response before changing context settings.");
+      }
+      await saveAiSettings(sanitized);
+      setSettings(sanitized);
+      if (requiresReload && activeModel && engine.status === "ready") {
+        await loadModel(activeModel, sanitized, true);
+      }
+    },
+    [activeModel, engine, generationController, loadModel, settings],
+  );
+
   const unloadModel = useCallback(async () => {
     await engine.unload();
     setActiveModel(null);
@@ -327,15 +369,19 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       history: AiStoredMessage[];
       assistantMessage: AiStoredMessage;
       summary?: string;
+      continuation?: boolean;
     }): Promise<void> => {
       if (!activeModel) throw new Error("Load a model before chatting.");
       const runId = ++runIdRef.current;
       activeGenerationRef.current = { runId, conversationId: args.conversationId };
+      busyRef.current = true;
+      setLastMetrics(null);
+      setLastMetricsMessageId(null);
       setStreamingState({
         conversationId: args.conversationId,
         messageId: args.assistantMessage.id,
         rawText: "",
-        text: "",
+        text: args.assistantMessage.content,
         reasoning: "",
         isReasoningOpen: false,
         reasoningDurationMs: null,
@@ -347,35 +393,50 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
         settings,
         engine.getModelProfile(),
       );
-      const context = buildConversationContext(
-        args.history,
-        args.userPrompt,
-        modelSettings,
-        args.summary,
-      );
 
-      let lastPersisted = "";
-      const persist = async (message: AiStoredMessage, force = false) => {
-        if (!force && message.content === lastPersisted) return;
-        lastPersisted = message.content;
-        await saveMessageUpdate(message);
+      let lastPersisted = args.assistantMessage.content;
+      let persistenceError: unknown = null;
+      let persistenceQueue = Promise.resolve();
+      let finalUpdateReceived = false;
+      const persist = (message: AiStoredMessage, force = false) => {
+        persistenceQueue = persistenceQueue
+          .then(async () => {
+            if (!force && message.content === lastPersisted) return;
+            await saveMessageUpdate(message);
+            lastPersisted = message.content;
+          })
+          .catch((error: unknown) => {
+            persistenceError ??= error;
+          });
+        return persistenceQueue;
       };
 
       setLastGenerationError(null);
       let reasoningStartedAt: number | null = null;
       let reasoningDurationMs: number | null = null;
       try {
+        const context = buildConversationContext(
+          args.history,
+          args.userPrompt,
+          modelSettings,
+          args.summary,
+        );
         await generationController.generate(context.messages, {
           temperature: modelSettings.temperature,
           topP: modelSettings.topP,
           topK: modelSettings.topK,
-          maxTokens: modelSettings.maxOutputTokens,
+          maxTokens: context.outputTokenBudget,
           repetitionPenalty: modelSettings.repetitionPenalty,
           threads: modelSettings.threads,
-          thinkingMode: modelSettings.thinkingMode,
+          thinkingMode: args.continuation
+            ? "disabled"
+            : modelSettings.thinkingMode,
+          includeDiagnostics: modelSettings.showDiagnostics,
+          historyTruncated: context.omittedMessages > 0,
         }, async (update) => {
           if (runIdRef.current !== runId) return;
           if (activeGenerationRef.current?.runId !== runId) return;
+          if (update.status !== "generating") finalUpdateReceived = true;
 
           const now = Date.now();
           if (
@@ -407,8 +468,8 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
             reasoningDurationMs = now - reasoningStartedAt;
           }
 
-          const visibleText = update.tokenLimitReached
-            ? i18n.t("aiAssistant.reasoningLimitReached")
+          const visibleText = args.continuation
+            ? appendWithoutOverlap(args.assistantMessage.content, update.text)
             : update.text;
           setStreamingState((current) => ({
             conversationId: args.conversationId,
@@ -441,33 +502,61 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
             content: visibleText,
             tokenCount: estimateTokenCount(visibleText),
             status:
-              update.status === "complete"
+              update.status === "incomplete"
+                ? "incomplete"
+                : update.status === "complete"
                 ? "complete"
                 : update.status === "cancelled"
                   ? "cancelled"
                   : update.status === "error"
                     ? "error"
                     : "streaming",
-            error: update.error ?? null,
+            error:
+              update.status === "incomplete"
+                ? update.terminationReason ?? "unknown"
+                : update.error ?? null,
+            terminationReason: update.terminationReason ?? null,
           };
 
           if (update.status === "generating") {
-            // throttle DB writes to meaningful changes
-            if (update.text.length - lastPersisted.length >= 48 || update.text !== lastPersisted) {
+            if (visibleText.length - lastPersisted.length >= 48) {
               await persist(nextMessage);
             }
           } else {
-            if (update.result?.metrics) setLastMetrics(update.result.metrics);
+            if (update.result?.metrics) {
+              setLastMetrics(update.result.metrics);
+              setLastMetricsMessageId(args.assistantMessage.id);
+            }
             await persist(nextMessage, true);
           }
         });
+        await persistenceQueue;
+        if (persistenceError) throw persistenceError;
       } catch (error) {
         const message = error instanceof Error ? error.message : "Generation failed.";
-        setLastGenerationError(message);
+        if (!finalUpdateReceived) {
+          await persist(
+            {
+              ...args.assistantMessage,
+              status: "error",
+              error: message,
+              terminationReason: null,
+            },
+            true,
+          );
+        }
+        await persistenceQueue;
+        const persistenceMessage =
+          persistenceError instanceof Error
+            ? ` Could not save the partial response: ${persistenceError.message}`
+            : "";
+        setLastGenerationError(`${message}${persistenceMessage}`);
         throw error;
       } finally {
+        await persistenceQueue;
         if (activeGenerationRef.current?.runId === runId) {
           activeGenerationRef.current = null;
+          busyRef.current = false;
           setStreamingState(EMPTY_STREAMING_STATE);
         }
         await refreshConversations();
@@ -547,6 +636,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
         tokenCount: 0,
         status: "streaming",
         error: null,
+        terminationReason: null,
       };
       await saveMessageUpdate(assistantMessage);
       const history = messages.slice(0, Math.max(0, targetIndex - 1));
@@ -562,6 +652,62 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
         console.error("AI regeneration failed:", error);
         setLastGenerationError(message);
       });
+    },
+    [activeModel, runGeneration],
+  );
+
+  const continueMessage = useCallback(
+    async (conversationId: string, messageId: string): Promise<void> => {
+      if (busyRef.current) {
+        throw new Error("Wait for the current response to finish.");
+      }
+      if (!activeModel) throw new Error("Load a model before chatting.");
+      busyRef.current = true;
+      try {
+        const messages = await getConversationMessages(conversationId);
+        const targetIndex = messages.findIndex(
+          (message) => message.id === messageId,
+        );
+        if (targetIndex < 0) throw new Error("Message not found.");
+        const target = messages[targetIndex];
+        if (target.role !== "assistant" || target.status !== "incomplete") {
+          throw new Error("Only an incomplete assistant response can be continued.");
+        }
+
+        let userPrompt = "";
+        for (let index = targetIndex - 1; index >= 0; index -= 1) {
+          if (messages[index].role === "user") {
+            userPrompt = messages[index].content;
+            break;
+          }
+        }
+        if (!userPrompt.trim()) throw new Error("No user prompt found to continue.");
+
+        const assistantMessage: AiStoredMessage = {
+          ...target,
+          status: "streaming",
+          error: null,
+          terminationReason: null,
+        };
+        const conversation = (await getConversations()).find(
+          (item) => item.id === conversationId,
+        );
+        void runGeneration({
+          conversationId,
+          userPrompt: `${userPrompt}\n\nContinue your previous response from where it stopped. Do not repeat text already provided.`,
+          history: messages.slice(0, targetIndex + 1),
+          assistantMessage,
+          summary: conversation?.summary,
+          continuation: true,
+        }).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : "Generation failed.";
+          console.error("AI response continuation failed:", error);
+          setLastGenerationError(message);
+        });
+      } catch (error) {
+        if (activeGenerationRef.current === null) busyRef.current = false;
+        throw error;
+      }
     },
     [activeModel, runGeneration],
   );
@@ -598,6 +744,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       reasoningByMessageId,
       streamingText: streamingState.text,
       lastMetrics,
+      lastMetricsMessageId,
       lastGenerationError,
       modelDownloadProgress,
       saveSettings,
@@ -605,6 +752,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       unloadModel,
       sendMessage,
       regenerateMessage,
+      continueMessage,
       stopGeneration,
       deleteConversation,
       clearHistory,
@@ -625,6 +773,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       streamingState,
       reasoningByMessageId,
       lastMetrics,
+      lastMetricsMessageId,
       lastGenerationError,
       modelDownloadProgress,
       saveSettings,
@@ -632,6 +781,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       unloadModel,
       sendMessage,
       regenerateMessage,
+      continueMessage,
       stopGeneration,
       deleteConversation,
       clearHistory,

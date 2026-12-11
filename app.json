@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Super App Prod",
+    "name": "Super App",
     "slug": "super_app",
     "version": "1.0.0",
     "scheme": "super-app",
@@ -15,7 +15,7 @@
       "bundleIdentifier": "com.naylinhtet.super-app"
     },
     "android": {
-      "versionCode": 4,
+      "versionCode": 6,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png",
@@ -36,7 +36,7 @@
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
         "android.permission.READ_MEDIA_AUDIO"
       ],
-      "package": "com.naylinhtet.super_app_prod"
+      "package": "com.naylinhtet.super_app"
     },
     "web": {
       "favicon": "./assets/images/icon.png"

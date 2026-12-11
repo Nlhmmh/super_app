@@ -114,6 +114,7 @@ export function createMessage(
     tokenCount: 0,
     status,
     error: null,
+    terminationReason: null,
     createdAt: Date.now(),
   };
 }

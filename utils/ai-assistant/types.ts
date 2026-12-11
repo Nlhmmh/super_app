@@ -19,7 +19,30 @@ export type AiGenerationParameters = {
   repetitionPenalty: number;
   threads: number;
   thinkingMode?: AiThinkingMode;
+  includeDiagnostics?: boolean;
+  historyTruncated?: boolean;
 };
+
+export type AiGenerationTerminationReason =
+  | "eos"
+  | "stop-sequence"
+  | "output-limit"
+  | "context-full"
+  | "interrupted"
+  | "unknown";
+
+export function isAiGenerationTerminationReason(
+  value: unknown,
+): value is AiGenerationTerminationReason {
+  return (
+    value === "eos" ||
+    value === "stop-sequence" ||
+    value === "output-limit" ||
+    value === "context-full" ||
+    value === "interrupted" ||
+    value === "unknown"
+  );
+}
 
 export type AiGenerationMetrics = {
   promptTokens: number;
@@ -27,15 +50,24 @@ export type AiGenerationMetrics = {
   promptTokensPerSecond: number;
   generatedTokensPerSecond: number;
   totalMilliseconds: number;
+  reasoningTokens?: number | null;
+  outputTokens?: number | null;
+  contextLength?: number;
+  contextUsagePercent?: number;
+  promptTruncated?: boolean;
+  terminationReason?: AiGenerationTerminationReason;
 };
 
 export type AiGenerationResult = {
   text: string;
+  rawText?: string;
   reasoningText?: string;
   interrupted: boolean;
   truncated?: boolean;
   contextFull?: boolean;
   stoppedByLimit?: boolean;
+  terminationReason?: AiGenerationTerminationReason;
+  promptTruncated?: boolean;
   metrics: AiGenerationMetrics;
 };
 
@@ -59,6 +91,7 @@ export type AiMessageStatus =
   | "pending"
   | "streaming"
   | "complete"
+  | "incomplete"
   | "cancelled"
   | "error";
 
@@ -71,6 +104,7 @@ export type AiStoredMessage = {
   tokenCount: number;
   status: AiMessageStatus;
   error: string | null;
+  terminationReason?: AiGenerationTerminationReason | null;
   createdAt: number;
 };
 

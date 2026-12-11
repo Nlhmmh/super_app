@@ -7,15 +7,17 @@ import type {
   AiRuntimeInfo,
 } from "../utils/ai-assistant/types.ts";
 
-test("closes incomplete reasoning and reports an exhausted output limit", async () => {
+test("preserves partial output and reports native output-limit termination", async () => {
   const engine: InferenceEngine = {
     status: "ready",
     load: async () => ({}) as AiRuntimeInfo,
     unload: async () => {},
     generate: async () => ({
-      text: "<think>repeating reasoning without a closing tag",
+      text: "",
+      rawText: "<think>repeating reasoning without a closing tag",
       interrupted: false,
-      truncated: true,
+      stoppedByLimit: true,
+      terminationReason: "output-limit",
       metrics: {
         promptTokens: 2,
         generatedTokens: 128,
@@ -38,7 +40,9 @@ test("closes incomplete reasoning and reports an exhausted output limit", async 
   };
   const updates: {
     isReasoningOpen?: boolean;
-    tokenLimitReached?: boolean;
+    status?: string;
+    terminationReason?: string;
+    text?: string;
   }[] = [];
 
   await controller.generate(
@@ -48,5 +52,47 @@ test("closes incomplete reasoning and reports an exhausted output limit", async 
   );
 
   assert.equal(updates.at(-1)?.isReasoningOpen, false);
-  assert.equal(updates.at(-1)?.tokenLimitReached, true);
+  assert.equal(updates.at(-1)?.status, "incomplete");
+  assert.equal(updates.at(-1)?.terminationReason, "output-limit");
+  assert.equal(updates.at(-1)?.text, "");
+});
+
+test("does not mistake prompt truncation for an output-limit stop", async () => {
+  const engine: InferenceEngine = {
+    status: "ready",
+    load: async () => ({}) as AiRuntimeInfo,
+    unload: async () => {},
+    generate: async () => ({
+      text: "A complete answer.",
+      rawText: "A complete answer.",
+      interrupted: false,
+      truncated: true,
+      promptTruncated: true,
+      metrics: {
+        promptTokens: 2,
+        generatedTokens: 4,
+        promptTokensPerSecond: 5,
+        generatedTokensPerSecond: 2,
+        totalMilliseconds: 500,
+      },
+    }),
+    stop: async () => {},
+    getRuntimeInfo: () => null,
+  };
+  const updates: string[] = [];
+
+  await new GenerationController(engine).generate(
+    [{ role: "user", content: "Answer briefly" }],
+    {
+      temperature: 0.7,
+      topP: 0.9,
+      topK: 40,
+      maxTokens: 128,
+      repetitionPenalty: 1.1,
+      threads: 4,
+    },
+    (update) => updates.push(update.status),
+  );
+
+  assert.equal(updates.at(-1), "complete");
 });

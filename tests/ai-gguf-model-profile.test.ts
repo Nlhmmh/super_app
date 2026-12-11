@@ -24,12 +24,22 @@ test("disables Qwen 3.5 thinking by default and budgets enabled thinking", () =>
   const profile = detectGgufModelProfile(qwen35Metadata, true);
   const automatic = getLlamaChatControls(profile, "auto", 512);
   const enabled = getLlamaChatControls(profile, "enabled", 512);
+  const missingMetadataProfile = detectGgufModelProfile(
+    { "general.architecture": "qwen3_5", "general.name": "Qwen3.5 4B" },
+    true,
+  );
+  const metadataIndependentBudget = getLlamaChatControls(
+    missingMetadataProfile,
+    "enabled",
+    4000,
+  );
 
   assert.equal(automatic.jinja, true);
   assert.equal(automatic.enable_thinking, false);
   assert.equal(enabled.enable_thinking, true);
   assert.equal(enabled.thinking_budget_tokens, 192);
   assert.ok(enabled.thinking_budget_message);
+  assert.equal(metadataIndependentBudget.thinking_budget_tokens, 192);
   assert.equal(enabled.dry_multiplier, 0.8);
 });
 
