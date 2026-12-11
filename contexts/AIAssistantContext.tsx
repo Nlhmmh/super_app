@@ -11,6 +11,7 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { File } from "expo-file-system";
+import i18n from "@/i18n";
 import type {
   AiAssistantSettings,
   AiConversation,
@@ -47,6 +48,10 @@ import {
 } from "@/services/ai-assistant/models/ModelManager";
 import { getCatalogEntry } from "@/services/ai-assistant/models/ModelCatalog";
 import { clearConversations } from "@/services/ai-assistant/persistence/ConversationRepository";
+import {
+  applyModelSamplingDefaults,
+  type GgufModelProfile,
+} from "@/services/ai-assistant/inference/GgufModelProfile";
 
 const ACTIVE_MODEL_KEY = "ai-assistant.active-model.v1";
 
@@ -100,19 +105,23 @@ function estimateTokenCount(text: string): number {
 function getModelSettings(
   modelId: string,
   settings: AiAssistantSettings,
+  profile?: GgufModelProfile | null,
 ): AiAssistantSettings {
   const entry = getCatalogEntry(modelId);
-  if (!entry) return settings;
-  return {
+  const resolvedSettings = {
     ...settings,
     contextLength:
-      settings.contextLength === DEFAULT_AI_SETTINGS.contextLength
+      entry && settings.contextLength === DEFAULT_AI_SETTINGS.contextLength
         ? entry.defaultContextLength
         : settings.contextLength,
     maxOutputTokens:
-      settings.maxOutputTokens === DEFAULT_AI_SETTINGS.maxOutputTokens
+      entry && settings.maxOutputTokens === DEFAULT_AI_SETTINGS.maxOutputTokens
         ? entry.defaultMaxOutputTokens
         : settings.maxOutputTokens,
+  };
+  return {
+    ...resolvedSettings,
+    ...applyModelSamplingDefaults(resolvedSettings, profile?.family ?? "other"),
   };
 }
 
@@ -333,10 +342,15 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
         startedAt: Date.now(),
       });
 
+      const modelSettings = getModelSettings(
+        activeModel.id,
+        settings,
+        engine.getModelProfile(),
+      );
       const context = buildConversationContext(
         args.history,
         args.userPrompt,
-        getModelSettings(activeModel.id, settings),
+        modelSettings,
         args.summary,
       );
 
@@ -351,7 +365,6 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       let reasoningStartedAt: number | null = null;
       let reasoningDurationMs: number | null = null;
       try {
-        const modelSettings = getModelSettings(activeModel.id, settings);
         await generationController.generate(context.messages, {
           temperature: modelSettings.temperature,
           topP: modelSettings.topP,
@@ -359,6 +372,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
           maxTokens: modelSettings.maxOutputTokens,
           repetitionPenalty: modelSettings.repetitionPenalty,
           threads: modelSettings.threads,
+          thinkingMode: modelSettings.thinkingMode,
         }, async (update) => {
           if (runIdRef.current !== runId) return;
           if (activeGenerationRef.current?.runId !== runId) return;
@@ -393,11 +407,14 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
             reasoningDurationMs = now - reasoningStartedAt;
           }
 
+          const visibleText = update.tokenLimitReached
+            ? i18n.t("aiAssistant.reasoningLimitReached")
+            : update.text;
           setStreamingState((current) => ({
             conversationId: args.conversationId,
             messageId: args.assistantMessage.id,
             rawText: update.rawText,
-            text: update.text,
+            text: visibleText,
             reasoning: update.reasoning,
             isReasoningOpen: Boolean(update.isReasoningOpen),
             reasoningDurationMs:
@@ -421,8 +438,8 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
 
           const nextMessage: AiStoredMessage = {
             ...args.assistantMessage,
-            content: update.text,
-            tokenCount: estimateTokenCount(update.text),
+            content: visibleText,
+            tokenCount: estimateTokenCount(visibleText),
             status:
               update.status === "complete"
                 ? "complete"
@@ -458,6 +475,7 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
     },
     [
       activeModel,
+      engine,
       generationController,
       refreshConversations,
       settings,

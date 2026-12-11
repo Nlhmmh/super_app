@@ -4,8 +4,8 @@ import type {
   AiMessage,
 } from "@/utils/ai-assistant/types";
 import type { InferenceEngine } from "./InferenceEngine";
-import { normalizeStreamText } from "./StreamNormalizer";
-import { parseReasoningContent } from "./ReasoningParser";
+import { normalizeStreamText } from "./StreamNormalizer.ts";
+import { parseReasoningContent } from "./ReasoningParser.ts";
 
 export type GenerationUpdate = {
   text: string;
@@ -15,6 +15,7 @@ export type GenerationUpdate = {
   result?: AiGenerationResult;
   error?: string;
   isReasoningOpen?: boolean;
+  tokenLimitReached?: boolean;
 };
 
 export class GenerationController {
@@ -68,13 +69,22 @@ export class GenerationController {
       // Use the runtime's final content when available, but keep parsed separation.
       const finalRaw = normalizeStreamText(this.pendingRawText, result.text || this.pendingRawText);
       const finalParsed = parseReasoningContent(finalRaw);
+      const finalReasoning = result.reasoningText?.trim()
+        ? result.reasoningText
+        : finalParsed.reasoning;
+      const tokenLimitReached =
+        status === "complete" &&
+        !finalParsed.answer.trim() &&
+        Boolean(finalReasoning.trim()) &&
+        Boolean(result.truncated || result.contextFull || result.stoppedByLimit);
       onUpdate({
         text: finalParsed.answer,
-        reasoning: finalParsed.reasoning,
+        reasoning: finalReasoning,
         rawText: finalRaw,
         status,
         result,
-        isReasoningOpen: finalParsed.isReasoningOpen,
+        isReasoningOpen: false,
+        tokenLimitReached,
       });
       return result;
     } catch (error) {
@@ -87,7 +97,7 @@ export class GenerationController {
         rawText: this.pendingRawText,
         status: "error",
         error: message,
-        isReasoningOpen: parsed.isReasoningOpen,
+        isReasoningOpen: false,
       });
       throw error;
     } finally {

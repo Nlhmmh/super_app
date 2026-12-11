@@ -12,6 +12,11 @@ import type {
   AiModelLoadOptions,
   AiRuntimeInfo,
 } from "@/utils/ai-assistant/types";
+import {
+  detectGgufModelProfile,
+  getLlamaChatControls,
+  type GgufModelProfile,
+} from "./GgufModelProfile";
 import type {
   AiGenerationCallbacks,
   InferenceEngine,
@@ -83,7 +88,11 @@ function mapResult(result: NativeCompletionResult): AiGenerationResult {
   const timings = result.timings;
   return {
     text: result.content || result.text,
+    reasoningText: result.reasoning_content,
     interrupted: result.interrupted,
+    truncated: result.truncated,
+    contextFull: result.context_full,
+    stoppedByLimit: result.stopped_limit > 0,
     metrics: {
       promptTokens: timings.prompt_n,
       generatedTokens: timings.predicted_n,
@@ -97,6 +106,7 @@ function mapResult(result: NativeCompletionResult): AiGenerationResult {
 
 export class LlamaInferenceEngine implements InferenceEngine {
   private context: LlamaContext | null = null;
+  private modelProfile: GgufModelProfile | null = null;
   private runtimeInfo: AiRuntimeInfo | null = null;
   private currentStatus: AiInferenceStatus = "idle";
   private statusListener: ((status: AiInferenceStatus) => void) | undefined;
@@ -111,6 +121,10 @@ export class LlamaInferenceEngine implements InferenceEngine {
 
   getRuntimeInfo(): AiRuntimeInfo | null {
     return this.runtimeInfo;
+  }
+
+  getModelProfile(): GgufModelProfile | null {
+    return this.modelProfile;
   }
 
   private setStatus(status: AiInferenceStatus): void {
@@ -130,9 +144,10 @@ export class LlamaInferenceEngine implements InferenceEngine {
     }
     validateLoadOptions(options);
     this.setStatus("loading");
+    this.modelProfile = null;
 
     try {
-      await loadLlamaModelInfo(modelPath);
+      const ggufMetadata = await loadLlamaModelInfo(modelPath);
       const context = await initLlama({
         model: modelPath,
         n_ctx: options.contextLength,
@@ -144,6 +159,11 @@ export class LlamaInferenceEngine implements InferenceEngine {
         flash_attn_type: "off",
       });
       this.context = context;
+      this.modelProfile = detectGgufModelProfile(
+        ggufMetadata,
+        context.model.chatTemplates.jinja.default ||
+          context.model.chatTemplates.jinja.toolUse,
+      );
       const runtimeInfo: AiRuntimeInfo = {
         gpuEnabled: context.gpu,
         reasonNoGpu: context.reasonNoGPU,
@@ -154,6 +174,7 @@ export class LlamaInferenceEngine implements InferenceEngine {
       this.setStatus("ready");
       return runtimeInfo;
     } catch (error) {
+      this.modelProfile = null;
       this.setStatus("error");
       throw error;
     }
@@ -168,6 +189,7 @@ export class LlamaInferenceEngine implements InferenceEngine {
     this.setStatus("unloading");
     const context = this.context;
     this.context = null;
+    this.modelProfile = null;
     try {
       await context.release();
       this.runtimeInfo = null;
@@ -197,9 +219,16 @@ export class LlamaInferenceEngine implements InferenceEngine {
     this.setStatus("generating");
 
     try {
+      const profile = this.modelProfile ?? detectGgufModelProfile({}, false);
+      const chatControls = getLlamaChatControls(
+        profile,
+        parameters.thinkingMode ?? "auto",
+        parameters.maxTokens,
+      );
       const result = await context.completion(
         {
           messages: messages.map((message) => ({ ...message })),
+          ...chatControls,
           n_predict: parameters.maxTokens,
           n_threads: parameters.threads,
           temperature: parameters.temperature,

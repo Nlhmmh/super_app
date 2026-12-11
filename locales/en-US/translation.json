@@ -378,6 +378,7 @@
     "thinkingAuto": "Auto",
     "thinkingEnabled": "Enabled",
     "thinkingDisabled": "Disabled",
+    "reasoningLimitReached": "I couldn't finish an answer within the response limit. Try again with thinking disabled or a shorter prompt.",
     "autoExpandReasoning": "Expand reasoning automatically",
     "showDiagnostics": "Show inference diagnostics",
     "diagnostics": "Diagnostics",

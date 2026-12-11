@@ -13,9 +13,9 @@ import {
   renameConversation,
   startConversation,
 } from "@/services/ai-assistant/conversation/ConversationService";
+import { parseReasoningContent } from "@/services/ai-assistant/inference/ReasoningParser";
 import { useTheme } from "@/theme/ThemeContext";
 import { formatFileSize } from "@/utils/ai-assistant/formatFileSize";
-import { parseReasoningContent } from "@/services/ai-assistant/inference/ReasoningParser";
 import type { AiStoredMessage } from "@/utils/ai-assistant/types";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
@@ -352,7 +352,7 @@ export default function AIChatScreen() {
           keyExtractor={(message) => message.id}
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16, gap: 18, flexGrow: 1 }}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          // keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
           maintainVisibleContentPosition={displayMessages.length > 0 ? { minIndexForVisible: 0 } : undefined}
           onScroll={(event) => {
             const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;

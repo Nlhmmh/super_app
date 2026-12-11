@@ -18,6 +18,7 @@ export type AiGenerationParameters = {
   maxTokens: number;
   repetitionPenalty: number;
   threads: number;
+  thinkingMode?: AiThinkingMode;
 };
 
 export type AiGenerationMetrics = {
@@ -30,7 +31,11 @@ export type AiGenerationMetrics = {
 
 export type AiGenerationResult = {
   text: string;
+  reasoningText?: string;
   interrupted: boolean;
+  truncated?: boolean;
+  contextFull?: boolean;
+  stoppedByLimit?: boolean;
   metrics: AiGenerationMetrics;
 };
 

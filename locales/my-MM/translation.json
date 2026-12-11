@@ -378,6 +378,7 @@
     "thinkingAuto": "အလိုအလျောက်",
     "thinkingEnabled": "ဖွင့်",
     "thinkingDisabled": "ပိတ်",
+    "reasoningLimitReached": "အဖြေကန့်သတ်ချက်အတွင်း အဖြေကို မပြီးဆုံးနိုင်ခဲ့ပါ။ စဉ်းစားမှုကို ပိတ်ပြီး သို့မဟုတ် ပိုတိုသော prompt ဖြင့် ထပ်ကြိုးစားပါ။",
     "autoExpandReasoning": "စဉ်းစားမှုကို အလိုအလျောက်ဖွင့်ရန်",
     "showDiagnostics": "Inference အချက်အလက် ပြရန်",
     "diagnostics": "အချက်အလက်",
