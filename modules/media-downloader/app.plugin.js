@@ -17,15 +17,26 @@ const PROGUARD_RULES = [
 
 module.exports = function withMediaDownloader(config) {
   config = withGradleProperties(config, (config) => {
-    const key = "expo.useLegacyPackaging";
-    const property = config.modResults.find(
-      (item) => item.type === "property" && item.key === key,
-    );
+    // The release APK bundles llama.rn's multi-variant native libraries for
+    // every ABI; packaging it with the template's 2 GB daemon heap can fail
+    // with "Java heap space" in :app:packageRelease (ApkFlinger). Raise the
+    // heap for the Gradle daemon (and Kotlin compile) accordingly.
+    const properties = {
+      "expo.useLegacyPackaging": "true",
+      "org.gradle.jvmargs":
+        "-Xmx4096m -XX:MaxMetaspaceSize=1024m -XX:ReservedCodeCacheSize=320m",
+    };
 
-    if (property) {
-      property.value = "true";
-    } else {
-      config.modResults.push({ type: "property", key, value: "true" });
+    for (const [key, value] of Object.entries(properties)) {
+      const property = config.modResults.find(
+        (item) => item.type === "property" && item.key === key,
+      );
+
+      if (property) {
+        property.value = value;
+      } else {
+        config.modResults.push({ type: "property", key, value });
+      }
     }
 
     return config;
