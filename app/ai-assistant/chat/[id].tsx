@@ -14,6 +14,7 @@ import {
   startConversation,
 } from "@/services/ai-assistant/conversation/ConversationService";
 import { useTheme } from "@/theme/ThemeContext";
+import { formatFileSize } from "@/utils/ai-assistant/formatFileSize";
 import type { AiStoredMessage } from "@/utils/ai-assistant/types";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
@@ -537,7 +538,7 @@ export default function AIChatScreen() {
                       {model.name}
                     </ThemedText>
                     <ThemedText style={{ fontSize: 12, color: activeModel?.id === model.id ? theme.onPrimaryContainer : theme.onSurfaceVariant }}>
-                      {model.quantization} · {(model.fileSize / (1024 * 1024)).toFixed(0)} MB
+                      {model.quantization} · {formatFileSize(model.fileSize)}
                     </ThemedText>
                   </Pressable>
                 ))

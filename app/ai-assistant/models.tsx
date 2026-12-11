@@ -6,6 +6,10 @@ import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useAIAssistant } from "@/contexts/AIAssistantContext";
 import { AI_MODEL_CATALOG } from "@/services/ai-assistant/models/ModelCatalog";
+import {
+  formatFileSize,
+  formatRecommendedMemory,
+} from "@/utils/ai-assistant/formatFileSize";
 import type { AiModelRecord } from "@/utils/ai-assistant/types";
 import * as DocumentPicker from "expo-document-picker";
 import { useState } from "react";
@@ -118,8 +122,8 @@ export default function AIModelsScreen() {
                 <ThemedText type={TextType.SM}>{entry.description}</ThemedText>
                 <ThemedText type={TextType.XSM}>
                   {entry.quantization} ·{" "}
-                  {(entry.fileSize / 1024 / 1024).toFixed(0)} MB ·{" "}
-                  {entry.license}
+                  {formatFileSize(entry.fileSize)} ·{" "}
+                  {entry.license} · {formatRecommendedMemory(entry.recommendedMemoryMb)}
                 </ThemedText>
                 {entry.candidate ? (
                   <ThemedText type={TextType.XSM}>

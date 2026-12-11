@@ -1,3 +1,4 @@
+import { describeSizeMismatch } from "@/utils/ai-assistant/formatFileSize";
 import { File, FileMode } from "expo-file-system";
 import { hasGgufHeader } from "./GgufHeader";
 
@@ -25,7 +26,7 @@ export async function validateModelFile(
     throw new Error("The model file is empty.");
   }
   if (expectedSize !== undefined && file.size !== expectedSize) {
-    throw new Error("The downloaded model size does not match the catalog.");
+    throw new Error(describeSizeMismatch(expectedSize, file.size));
   }
   const handle = file.open(FileMode.ReadOnly);
   try {
