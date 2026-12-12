@@ -67,6 +67,7 @@ export function CountryCodeProvider({
     } catch (err) {
       console.error("Failed to clear country code", err);
       setError("Failed to clear country code");
+      throw err;
     } finally {
       setIsLoading(false);
     }

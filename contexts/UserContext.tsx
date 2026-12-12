@@ -94,6 +94,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.error("Failed to clear user", err);
       setError("Failed to clear user");
+      throw err;
     } finally {
       setIsLoading(false);
     }

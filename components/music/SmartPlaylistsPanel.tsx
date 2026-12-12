@@ -1,3 +1,11 @@
+import { SmartPlaylistRuleEditor } from "./SmartPlaylistRuleEditor";
+import {
+  EMPTY_FORM,
+  formFromSmartPlaylist,
+  filterSmartPlaylistTracks,
+  validateSmartPlaylistForm,
+  type SmartForm,
+} from "@/services/music/smartPlaylistRules";
 import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
@@ -11,14 +19,8 @@ import { useInteractionPreferences } from "@/contexts/InteractionPreferencesCont
 import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  ScrollView,
-  TextInput,
-} from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, FlatList, ScrollView } from "react-native";
 import { useTranslation } from "react-i18next";
 import { askNotificationPermission } from "@/utils/permission";
 import {
@@ -30,33 +32,12 @@ import {
   listSmartPlaylists,
   saveSmartPlaylist,
   type SavedSmartPlaylist,
-  type SmartPlaylistCriteria,
 } from "@/services/music/smartPlaylistStore";
 
 type PresetId = "recent" | "most" | "added" | "favorites";
 type SmartSelection =
   | { kind: "preset"; id: PresetId; name: string }
   | { kind: "saved"; id: string; name: string };
-type SmartForm = {
-  name: string;
-  artist: string;
-  genre: string;
-  minDuration: string;
-  maxDuration: string;
-  addedWithin: string;
-  minimumPlays: string;
-};
-
-const EMPTY_FORM: SmartForm = {
-  name: "",
-  artist: "",
-  genre: "",
-  minDuration: "",
-  maxDuration: "",
-  addedWithin: "",
-  minimumPlays: "",
-};
-
 const PRESETS: { id: PresetId; icon: keyof typeof Ionicons.glyphMap }[] = [
   { id: "recent", icon: "time-outline" },
   { id: "most", icon: "trending-up-outline" },
@@ -65,42 +46,6 @@ const PRESETS: { id: PresetId; icon: keyof typeof Ionicons.glyphMap }[] = [
 ];
 
 const SMART_PLAYLIST_LOAD_TIMEOUT_MS = 15_000;
-
-const getCreationTimeMs = (timestamp: number) =>
-  timestamp > 0 && timestamp < 1_000_000_000_000 ? timestamp * 1000 : timestamp;
-
-const criteriaFromForm = (form: SmartForm): SmartPlaylistCriteria => {
-  const criteria: SmartPlaylistCriteria = {};
-  if (form.artist.trim()) criteria.artist = form.artist.trim();
-  if (form.genre.trim()) criteria.genre = form.genre.trim();
-  const minDurationMinutes = Number(form.minDuration);
-  if (form.minDuration.trim() && Number.isFinite(minDurationMinutes)) {
-    criteria.minDurationMinutes = minDurationMinutes;
-  }
-  const maxDurationMinutes = Number(form.maxDuration);
-  if (form.maxDuration.trim() && Number.isFinite(maxDurationMinutes)) {
-    criteria.maxDurationMinutes = maxDurationMinutes;
-  }
-  const addedWithinDays = Number(form.addedWithin);
-  if (form.addedWithin.trim() && Number.isFinite(addedWithinDays)) {
-    criteria.addedWithinDays = addedWithinDays;
-  }
-  const minimumPlays = Number(form.minimumPlays);
-  if (form.minimumPlays.trim() && Number.isFinite(minimumPlays)) {
-    criteria.minimumPlays = minimumPlays;
-  }
-  return criteria;
-};
-
-const formFromSmartPlaylist = (playlist: SavedSmartPlaylist): SmartForm => ({
-  name: playlist.name,
-  artist: playlist.criteria.artist ?? "",
-  genre: playlist.criteria.genre ?? "",
-  minDuration: playlist.criteria.minDurationMinutes?.toString() ?? "",
-  maxDuration: playlist.criteria.maxDurationMinutes?.toString() ?? "",
-  addedWithin: playlist.criteria.addedWithinDays?.toString() ?? "",
-  minimumPlays: playlist.criteria.minimumPlays?.toString() ?? "",
-});
 
 export default function SmartPlaylistsPanel({
   tracks,
@@ -123,6 +68,13 @@ export default function SmartPlaylistsPanel({
   const [editingId, setEditingId] = useState<string | undefined>();
   const [form, setForm] = useState<SmartForm>(EMPTY_FORM);
   const [error, setError] = useState("");
+  const requestId = useRef(0);
+  useEffect(
+    () => () => {
+      requestId.current++;
+    },
+    [],
+  );
 
   const refreshSaved = useCallback(async () => {
     try {
@@ -143,6 +95,7 @@ export default function SmartPlaylistsPanel({
   );
 
   const openSmartPlaylist = async (nextSelection: SmartSelection) => {
+    const request = ++requestId.current;
     setSelection(nextSelection);
     setLoading(true);
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -177,47 +130,20 @@ export default function SmartPlaylistsPanel({
               (playlist) => playlist.id === nextSelection.id,
             );
             if (saved) {
-              const aggregates = await getTopPlayedTracks(0, 10000);
+              const rules = saved.criteria;
+              const aggregates =
+                rules.minimumPlays === undefined
+                  ? []
+                  : await getTopPlayedTracks(0, 10000);
               const playCountByUri = new Map(
                 aggregates.map((item) => [item.uri, item.playCount]),
               );
-              const rules = saved.criteria;
-              result = tracks.filter((track) => {
-                const artist = track.artist?.toLocaleLowerCase() ?? "";
-                const genre = track.genre?.toLocaleLowerCase() ?? "";
-                const duration = track.duration ?? 0;
-                const creationTime =
-                  typeof track.creationTime === "number"
-                    ? getCreationTimeMs(track.creationTime)
-                    : 0;
-                const meetsArtist =
-                  !rules.artist ||
-                  artist.includes(rules.artist.toLocaleLowerCase());
-                const meetsGenre =
-                  !rules.genre ||
-                  genre.includes(rules.genre.toLocaleLowerCase());
-                const meetsMinDuration =
-                  rules.minDurationMinutes === undefined ||
-                  duration >= rules.minDurationMinutes * 60;
-                const meetsMaxDuration =
-                  rules.maxDurationMinutes === undefined ||
-                  duration <= rules.maxDurationMinutes * 60;
-                const meetsAddedDate =
-                  rules.addedWithinDays === undefined ||
-                  creationTime >=
-                    Date.now() - rules.addedWithinDays * 24 * 60 * 60 * 1000;
-                const meetsPlayCount =
-                  rules.minimumPlays === undefined ||
-                  (playCountByUri.get(track.uri) ?? 0) >= rules.minimumPlays;
-                return (
-                  meetsArtist &&
-                  meetsGenre &&
-                  meetsMinDuration &&
-                  meetsMaxDuration &&
-                  meetsAddedDate &&
-                  meetsPlayCount
-                );
-              });
+              result = filterSmartPlaylistTracks(
+                tracks,
+                rules,
+                playCountByUri,
+                Date.now(),
+              );
             }
           }
           return result;
@@ -229,14 +155,15 @@ export default function SmartPlaylistsPanel({
           );
         }),
       ]);
-      setSmartTracks(selectedTracks);
+      if (requestId.current === request) setSmartTracks(selectedTracks);
     } catch (loadError) {
+      if (requestId.current !== request) return;
       console.error("Failed to evaluate smart playlist:", loadError);
       Alert.alert(t("general.error"), t("music.smart-playlist-error"));
       setSmartTracks([]);
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
-      setLoading(false);
+      if (requestId.current === request) setLoading(false);
     }
   };
 
@@ -246,32 +173,12 @@ export default function SmartPlaylistsPanel({
   };
 
   const saveRule = async () => {
-    const name = form.name.trim();
-    const criteria = criteriaFromForm(form);
-    if (!name) {
-      setError(t("music.playlist-name-required"));
+    const draft = validateSmartPlaylistForm(form);
+    if ("error" in draft) {
+      setError(t(draft.error));
       return;
     }
-    if (Object.keys(criteria).length === 0) {
-      setError(t("music.smart-playlist-rule-required"));
-      return;
-    }
-    if (
-      Object.values(criteria).some(
-        (value) => typeof value === "number" && value < 0,
-      )
-    ) {
-      setError(t("music.smart-playlist-nonnegative-error"));
-      return;
-    }
-    if (
-      criteria.minDurationMinutes !== undefined &&
-      criteria.maxDurationMinutes !== undefined &&
-      criteria.minDurationMinutes > criteria.maxDurationMinutes
-    ) {
-      setError(t("music.smart-playlist-duration-error"));
-      return;
-    }
+    const { name, criteria } = draft;
     try {
       await saveSmartPlaylist(name, criteria, editingId);
       triggerHapticFeedback("success", hapticsReady && hapticsEnabled);
@@ -450,72 +357,22 @@ export default function SmartPlaylistsPanel({
         </ScrollView>
       </ThemedView>
 
-      <CustomModal
+      <SmartPlaylistRuleEditor
         open={editorOpen}
+        editing={Boolean(editingId)}
+        form={form}
+        error={error}
+        onChange={updateForm}
         onClose={() => setEditorOpen(false)}
-        centered
-        flexStart
-        title={
-          editingId
-            ? t("music.edit-smart-playlist")
-            : t("music.create-smart-playlist")
-        }
-        buttonTitle={t("music.save-smart-playlist")}
-        onConfirm={() => void saveRule()}
-        errMsg={error}
-        body={
-          <ScrollView style={{ maxHeight: 480 }}>
-            <ThemedView style={{ gap: 10 }}>
-              <SmartTextField
-                label={t("music.smart-name")}
-                value={form.name}
-                onChangeText={(value) => updateForm("name", value)}
-              />
-              <SmartTextField
-                label={t("music.smart-artist-filter")}
-                value={form.artist}
-                onChangeText={(value) => updateForm("artist", value)}
-              />
-              <SmartTextField
-                label={t("music.smart-genre-filter")}
-                value={form.genre}
-                onChangeText={(value) => updateForm("genre", value)}
-              />
-              <SmartTextField
-                label={t("music.smart-min-duration")}
-                value={form.minDuration}
-                onChangeText={(value) => updateForm("minDuration", value)}
-                keyboardType="decimal-pad"
-              />
-              <SmartTextField
-                label={t("music.smart-max-duration")}
-                value={form.maxDuration}
-                onChangeText={(value) => updateForm("maxDuration", value)}
-                keyboardType="decimal-pad"
-              />
-              <SmartTextField
-                label={t("music.smart-added-days")}
-                value={form.addedWithin}
-                onChangeText={(value) => updateForm("addedWithin", value)}
-                keyboardType="number-pad"
-              />
-              <SmartTextField
-                label={t("music.smart-minimum-plays")}
-                value={form.minimumPlays}
-                onChangeText={(value) => updateForm("minimumPlays", value)}
-                keyboardType="number-pad"
-              />
-              <ThemedText type={TextType.XSM}>
-                {t("music.smart-criteria-hint")}
-              </ThemedText>
-            </ThemedView>
-          </ScrollView>
-        }
+        onSave={() => void saveRule()}
       />
 
       <CustomModal
         open={Boolean(selection)}
-        onClose={() => setSelection(null)}
+        onClose={() => {
+          requestId.current++;
+          setSelection(null);
+        }}
         centered
         flexStart
         title={selection?.name}
@@ -627,38 +484,5 @@ function SmartPlaylistChip({
       }}
       iconColor={theme.onSecondaryContainer}
     />
-  );
-}
-
-function SmartTextField({
-  label,
-  value,
-  onChangeText,
-  keyboardType = "default",
-}: {
-  label: string;
-  value: string;
-  onChangeText: (value: string) => void;
-  keyboardType?: "default" | "number-pad" | "decimal-pad";
-}) {
-  const { theme } = useTheme();
-  return (
-    <ThemedView style={{ gap: 4 }}>
-      <ThemedText type={TextType.SM}>{label}</ThemedText>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        keyboardType={keyboardType}
-        placeholderTextColor={theme.outline}
-        style={{
-          color: theme.text,
-          borderColor: theme.outline,
-          borderWidth: 1,
-          borderRadius: 12,
-          paddingHorizontal: 12,
-          paddingVertical: 9,
-        }}
-      />
-    </ThemedView>
   );
 }

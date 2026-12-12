@@ -227,6 +227,7 @@ export function AudioPlayerProvider({
     } catch (err) {
       console.error("Failed to clear current station", err);
       setError("Failed to clear current station");
+      throw err;
     }
   }, []);
 
@@ -1458,23 +1459,27 @@ export function AudioPlayerProvider({
     clearVisualizerLockScreen();
     playAttemptIdRef.current += 1;
     clearPendingPlayTimeout();
-    await clearCurrentStation();
-    playerRef.pause();
-    clearPlaylistLockScreen();
-    playerRef.clear();
-    queueRef.current = [];
-    originalQueueRef.current = [];
-    setQueue([]);
-    shuffleEnabledRef.current = false;
-    setShuffleEnabledState(false);
+    try {
+      await clearCurrentStation();
+    } finally {
+      playerRef.pause();
+      clearPlaylistLockScreen();
+      playerRef.clear();
+      setCurrentTrack(null);
+      queueRef.current = [];
+      originalQueueRef.current = [];
+      setQueue([]);
+      shuffleEnabledRef.current = false;
+      setShuffleEnabledState(false);
 
-    pendingPlayTrackUriRef.current = null;
-    playbackStartedRef.current = false;
-    failedTrackUriRef.current = null;
-    setIsPlaying(false);
-    setIsLoading(false);
-    setPosition(0);
-    setDuration(0);
+      pendingPlayTrackUriRef.current = null;
+      playbackStartedRef.current = false;
+      failedTrackUriRef.current = null;
+      setIsPlaying(false);
+      setIsLoading(false);
+      setPosition(0);
+      setDuration(0);
+    }
   }, [
     closeListenSession,
     visualizerPlayer,

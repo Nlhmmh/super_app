@@ -69,6 +69,7 @@ export function LanguageCodeProvider({
     } catch (err) {
       console.error("Failed to clear language code", err);
       setError("Failed to clear language code");
+      throw err;
     } finally {
       setIsLoading(false);
     }

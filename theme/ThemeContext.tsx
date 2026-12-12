@@ -90,6 +90,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     } catch (err) {
       console.error("Failed to clear scheme", err);
       setError("Failed to clear scheme");
+      throw err;
     } finally {
       setIsLoading(false);
     }
