@@ -10,6 +10,7 @@ import { getMusicTrackTitle as formatMusicTrackTitle } from "../components/music
 import { shouldClearPlaylistPlaybackIntent } from "../components/music/musicPlaybackUtils.ts";
 import { calculateWaveform } from "../components/music/visualizerProcessing.ts";
 import {
+  getMusicProgressDuration,
   getMusicPlayerHeightAfterGesture,
   getMusicProgressRatio,
   shouldExpandMusicPlayerAfterGesture,
@@ -125,4 +126,21 @@ test("queue traversal and reordering preserve playback boundaries", () => {
     [tracks[1], tracks[2], tracks[0]],
   );
   assert.equal(tracks[0].uri, "first");
+});
+
+test("mini player follows playback intervals and snaps on discontinuities", () => {
+  assert.equal(getMusicProgressDuration(500, 750), 250);
+  assert.equal(getMusicProgressDuration(500, 1500), 1000);
+  assert.equal(getMusicProgressDuration(500, 500), 0);
+  assert.equal(getMusicProgressDuration(500, 250), 0);
+  assert.equal(getMusicProgressDuration(500, 9000), 0);
+  assert.equal(getMusicProgressDuration(NaN, 500), 0);
+});
+
+test("player accepts deliberate slow pulls in both directions on tall screens", () => {
+  assert.equal(shouldExpandMusicPlayerAfterGesture(100, 640, -0.2), true);
+  assert.equal(shouldExpandMusicPlayerAfterGesture(30, 640, -0.2), false);
+  assert.equal(shouldExpandMusicPlayerAfterGesture(540, 640, 0.2, true), false);
+  assert.equal(shouldExpandMusicPlayerAfterGesture(610, 640, 0.2, true), true);
+  assert.equal(shouldExpandMusicPlayerAfterGesture(0, 0, -1), false);
 });

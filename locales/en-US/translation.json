@@ -242,6 +242,25 @@
     }
   },
   "aiAssistant": {
+    "home": {
+      "greeting": "Hi! How can I help you today?",
+      "privacy": "Your chats stay on this device.",
+      "install": "Install a model",
+      "select": "Choose a model",
+      "chat": "New conversation",
+      "wait": "Preparing assistant…",
+      "history": "History",
+      "settings": "Settings",
+      "selectHint": "Choose a model to start chatting.",
+      "empty": "No conversations yet",
+      "emptyHint": "Your recent chats will appear here.",
+      "idle": "Idle",
+      "loading": "Loading",
+      "ready": "Ready",
+      "generating": "Generating",
+      "unloading": "Unloading",
+      "error": "Error"
+    },
     "title": "Offline AI Assistant",
     "description": "Chat privately with a local GGUF model. No cloud AI service is required after the model is installed.",
     "welcome": "Your private offline assistant",

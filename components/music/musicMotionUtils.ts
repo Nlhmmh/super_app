@@ -24,8 +24,20 @@ export function shouldExpandMusicPlayerAfterGesture(
   draggedDistance: number,
   availableDistance: number,
   velocityY: number,
+  wasExpanded = false,
 ): boolean {
+  if (availableDistance <= 0) return wasExpanded;
   if (velocityY < -0.5) return true;
   if (velocityY > 0.5) return false;
-  return draggedDistance > availableDistance / 2;
+  // A deliberate pull should work equally well on short and tall screens.
+  const threshold = Math.min(72, availableDistance / 2);
+  return wasExpanded
+    ? availableDistance - draggedDistance < threshold
+    : draggedDistance >= threshold;
+}
+
+// Match ordinary playback updates. Snap on backward seeks or large jumps.
+export function getMusicProgressDuration(previousMs: number, currentMs: number) {
+  const delta = currentMs - previousMs;
+  return delta > 0 && delta <= 1000 ? delta : 0;
 }

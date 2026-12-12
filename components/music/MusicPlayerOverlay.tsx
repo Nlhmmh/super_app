@@ -51,7 +51,8 @@ import TouchableOpacity from "@/components/PressedButton";
 import Animated,{
 Easing,
 FadeInDown,
-interpolate,
+cancelAnimation,
+useDerivedValue,
 useAnimatedStyle,
 useSharedValue,
 withSpring,
@@ -179,33 +180,32 @@ const MusicPlayerOverlay = ({
     MINI_PLAYER_HEIGHT,
     Math.min(containerHeight * 0.9, 760),
   );
-  const expandedHeight = Math.min(
-    maxExpandedHeight,
-    Math.max(MINI_PLAYER_HEIGHT, expandedContentHeight + 96),
-  );
+  // Keep the scroll viewport stable while the outer sheet reveals its contents.
+  const expandedHeight = expandedContentHeight > 0
+    ? Math.min(maxExpandedHeight, Math.max(MINI_PLAYER_HEIGHT, expandedContentHeight + 96))
+    : maxExpandedHeight;
   const sheetStyle = useAnimatedStyle(() => ({
     height: sheetHeight.value,
   }));
+  const expansion = useDerivedValue(() => {
+    const travel = Math.max(1, expandedHeight - MINI_PLAYER_HEIGHT);
+    return Math.min(1, Math.max(0, (sheetHeight.value - MINI_PLAYER_HEIGHT) / travel));
+  });
+  const animateSheet = motionSettings.enabled;
+  // Crossfade over the first part of the drag so the sheet never looks empty.
+  const reveal = useDerivedValue(() =>
+    Math.min(1, Math.max(0, (expansion.value - 0.04) / 0.2)),
+  );
   const miniStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      sheetHeight.value,
-      [MINI_PLAYER_HEIGHT, expandedHeight],
-      [1, 0],
-    ),
+    opacity: 1 - reveal.value,
+    transform: [{ translateY: animateSheet ? -reveal.value * 12 : 0 }],
   }));
   const expandedStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      sheetHeight.value,
-      [MINI_PLAYER_HEIGHT, expandedHeight],
-      [0, 1],
-    ),
+    opacity: reveal.value,
+    transform: [{ translateY: animateSheet ? (1 - reveal.value) * 18 : 0 }],
   }));
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      sheetHeight.value,
-      [MINI_PLAYER_HEIGHT, expandedHeight],
-      [0, 0.3],
-    ),
+    opacity: expansion.value * 0.3,
   }));
   const displayModeIndicatorStyle = useAnimatedStyle(() => ({
     transform: [
@@ -263,6 +263,7 @@ const MusicPlayerOverlay = ({
       PanResponder.create({
         onPanResponderGrant: () => {
           isDraggingPlayer.current = true;
+          cancelAnimation(sheetHeight);
           gestureStartHeight.current = sheetHeight.value;
         },
         onMoveShouldSetPanResponderCapture: (_event, gestureState) => {
@@ -304,9 +305,12 @@ const MusicPlayerOverlay = ({
             draggedDistance,
             expandedHeight - MINI_PLAYER_HEIGHT,
             gestureState.vy,
+            expanded,
           );
           if (expanded && scrollOffsetRef.current > 1) {
-            setExpanded(true);
+            sheetHeight.value = motionSettings.enabled
+              ? withSpring(expandedHeight, motion.music.playerSpring)
+              : expandedHeight;
             return;
           }
           if (shouldExpand !== expanded) {
@@ -325,10 +329,10 @@ const MusicPlayerOverlay = ({
         },
         onPanResponderTerminate: () => {
           isDraggingPlayer.current = false;
-          sheetHeight.value = withSpring(
-            expanded ? expandedHeight : MINI_PLAYER_HEIGHT,
-            motion.music.playerSpring,
-          );
+          const target = expanded ? expandedHeight : MINI_PLAYER_HEIGHT;
+          sheetHeight.value = motionSettings.enabled
+            ? withSpring(target, motion.music.playerSpring)
+            : target;
         },
       }),
     [
@@ -590,7 +594,7 @@ const MusicPlayerOverlay = ({
               position: "absolute",
               left: 12,
               right: 12,
-              bottom: 8,
+              top: 8,
               height: 64,
             },
             miniStyle,
@@ -630,9 +634,9 @@ const MusicPlayerOverlay = ({
             >
               <Animated.View
                 key={track.uri}
-                entering={FadeInDown.duration(
-                  motionSettings.transitionDuration,
-                )}
+                entering={motionSettings.activeTrackTransitions && !expanded
+                  ? FadeInDown.duration(motionSettings.transitionDuration)
+                  : undefined}
               >
                 <TitleText
                   title={track.title ?? ""}
@@ -695,7 +699,7 @@ const MusicPlayerOverlay = ({
               top: 10,
               left: 12,
               right: 12,
-              bottom: 12,
+              height: Math.max(0, expandedHeight - 22),
             },
             expandedStyle,
           ]}
@@ -751,7 +755,13 @@ const MusicPlayerOverlay = ({
                 paddingBottom: 8,
               }}
             >
-              <ThemedView style={{ width: "100%", alignItems: "center" }}>
+              <Animated.View
+                key={track.uri}
+                entering={motionSettings.activeTrackTransitions && expanded
+                  ? FadeInDown.duration(motionSettings.transitionDuration)
+                  : undefined}
+                style={{ width: "100%", alignItems: "center" }}
+              >
                 <TitleText
                   title={track.title ?? ""}
                   trackId={track.uri}
@@ -771,7 +781,7 @@ const MusicPlayerOverlay = ({
                 >
                   {artist}
                 </ThemedText>
-              </ThemedView>
+              </Animated.View>
 
               <ThemedView
                 style={{ width: "100%", alignItems: "center", gap: 8 }}
@@ -877,13 +887,11 @@ const MusicPlayerOverlay = ({
                 />
               </ThemedView>
 
-              {expanded ? (
-                <MusicProgressBar
-                  duration={duration}
-                  trackId={track.uri}
-                  onSeek={onSeek}
-                />
-              ) : null}
+              <MusicProgressBar
+                duration={duration}
+                trackId={track.uri}
+                onSeek={onSeek}
+              />
 
               <MusicPlaybackControls
                 isPlaying={isPlaying}

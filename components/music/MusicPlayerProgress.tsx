@@ -1,6 +1,6 @@
 import { TextType,ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import { getMusicProgressRatio } from "@/components/music/musicMotionUtils";
+import { getMusicProgressDuration, getMusicProgressRatio } from "@/components/music/musicMotionUtils";
 import { useAudioPosition } from "@/contexts/AudioPlayerContext";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { useTheme } from "@/theme/ThemeContext";
@@ -138,7 +138,9 @@ export const MusicMiniProgress = memo(function MusicMiniProgress({
   trackId: string;
 }) {
   const position = useAudioPosition();
-  const previousTrackId = useRef(trackId);
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const { enabled } = resolveMusicMotionPreferences(motionPreferences, reducedMotion);
+  const previous = useRef({ trackId, position, duration });
   const progress = useSharedValue(0);
   const motionStyle = useAnimatedStyle(() => ({
     width: `${progress.value * 100}%`,
@@ -146,17 +148,16 @@ export const MusicMiniProgress = memo(function MusicMiniProgress({
 
   useEffect(() => {
     const target = getMusicProgressRatio(position, duration);
-    const trackChanged = previousTrackId.current !== trackId;
-    previousTrackId.current = trackId;
-    progress.value = trackChanged
-      ? 0
-      : !playing
-        ? target
-        : withTiming(target, {
-            duration: 450,
-            easing: Easing.linear,
-          });
-  }, [duration, playing, position, progress, trackId]);
+    const last = previous.current;
+    previous.current = { trackId, position, duration };
+    const interval = enabled && playing && last.trackId === trackId &&
+      last.duration === duration && duration > 0
+      ? getMusicProgressDuration(last.position, position)
+      : 0;
+    progress.value = interval
+      ? withTiming(target, { duration: interval, easing: Easing.linear })
+      : target;
+  }, [duration, enabled, playing, position, progress, trackId]);
 
   if (duration <= 0) return null;
 

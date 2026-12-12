@@ -47,7 +47,10 @@ export default memo(function MusicPlayerDisplay({
     return () => setVisualizerVisible(false);
   }, [displayMode, expanded, setVisualizerVisible]);
 
-  return displayMode === "artwork" ? (
+  // Keep the display space occupied while visualizer sampling starts or is idle.
+  const showArtwork = displayMode === "artwork" ||
+    (!visualizerEnabled && !visualizerError);
+  return showArtwork ? (
     <MusicTrackArtwork
       uri={uri}
       artwork={artwork}
