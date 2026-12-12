@@ -1,362 +1,52 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  BATTERY_THRESHOLDS,
+  DURATION_OPTIONS,
+  useFlashlight,
+} from "@/hooks/utilities/useFlashlight";
 import { Ionicons } from "@expo/vector-icons";
-import * as Battery from "expo-battery";
-import { CameraView, useCameraPermissions } from "expo-camera";
-import * as Haptics from "expo-haptics";
-import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { CameraView } from "expo-camera";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Switch,
-  TextInput,
-} from "react-native";
+import { ActivityIndicator, Alert, Switch, TextInput } from "react-native";
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomScrollView from "@/components/CustomScrollView";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import TouchableOpacity from "@/components/PressedButton";
 import CustomButton from "@/components/CustomButton";
-import { createSosPattern, getAutoOffDeadline, remainingTimeSeconds } from "@/services/flashlight";
 import { useTheme } from "@/theme/ThemeContext";
 
-const STORAGE_KEY = "flashlight.preferences.v1";
-const KEEP_AWAKE_TAG = "device-utilities-flashlight";
-const DURATION_OPTIONS = [30, 60, 300, 600, 900, 1800] as const;
-const BATTERY_THRESHOLDS = [0, 5, 10, 15, 20] as const;
-
-type Preferences = {
-  durationSeconds: number;
-  lowBatteryThreshold: number;
-  keepAwake: boolean;
-  haptics: boolean;
-};
-
-const DEFAULT_PREFERENCES: Preferences = {
-  durationSeconds: 300,
-  lowBatteryThreshold: 0,
-  keepAwake: true,
-  haptics: true,
-};
-
-function isPreferences(value: unknown): value is Preferences {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<Preferences>;
-  return (
-    Number.isInteger(candidate.durationSeconds) &&
-    (candidate.durationSeconds ?? 0) > 0 &&
-    (candidate.durationSeconds ?? 0) <= 180 * 60 &&
-    BATTERY_THRESHOLDS.includes(candidate.lowBatteryThreshold as (typeof BATTERY_THRESHOLDS)[number]) &&
-    typeof candidate.keepAwake === "boolean" &&
-    typeof candidate.haptics === "boolean"
-  );
-}
-
 function formatDuration(seconds: number, t: TFunction) {
-  if (seconds < 60) return t("utilities.flashlight.seconds", { count: seconds });
+  if (seconds < 60)
+    return t("utilities.flashlight.seconds", { count: seconds });
   return t("utilities.flashlight.minutes", { count: Math.ceil(seconds / 60) });
 }
 
 export default function FlashlightScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const [permission, requestCameraPermission] = useCameraPermissions();
-  const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
-  const [customMinutes, setCustomMinutes] = useState("5");
-  const [active, setActive] = useState(false);
-  const [cameraSessionActive, setCameraSessionActive] = useState(false);
-  const [cameraTorchEnabled, setCameraTorchEnabled] = useState(false);
-  const [remainingSeconds, setRemainingSeconds] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [sosActive, setSosActive] = useState(false);
-  const deadlineRef = useRef<number | null>(null);
-  const focusedRef = useRef(false);
-  const enabledRef = useRef(false);
-  const busyRef = useRef(false);
-  const sosRef = useRef(false);
-  const cameraSessionRef = useRef(false);
-  const cameraReadyRef = useRef(false);
-  const pendingStartRef = useRef<{ sos: boolean } | null>(null);
-  const cameraMountTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const operationRef = useRef<Promise<void>>(Promise.resolve());
-  const preferencesRef = useRef(preferences);
-  preferencesRef.current = preferences;
-
-  const updatePreferences = useCallback((updates: Partial<Preferences>) => {
-    setPreferences((current) => ({ ...current, ...updates }));
-  }, []);
-
-  useEffect(() => {
-    let activeRequest = true;
-    void (async () => {
-      try {
-        const stored = await AsyncStorage.getItem(STORAGE_KEY);
-        if (!activeRequest) return;
-        if (stored) {
-          const parsed: unknown = JSON.parse(stored);
-          if (isPreferences(parsed)) {
-            setPreferences(parsed);
-            setCustomMinutes(String(Math.max(1, Math.ceil(parsed.durationSeconds / 60))));
-          }
-        }
-      } catch (loadError) {
-        console.error("Failed to load flashlight settings:", loadError);
-        if (activeRequest) setError(t("utilities.flashlight.load-error"));
-      } finally {
-        if (activeRequest) {
-          setLoading(false);
-          setPreferencesLoaded(true);
-        }
-      }
-    })();
-    return () => {
-      activeRequest = false;
-    };
-  }, [t]);
-
-  useEffect(() => {
-    if (!preferencesLoaded) return;
-    void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(preferences)).catch((saveError) => {
-      console.error("Failed to save flashlight settings:", saveError);
-      setError(t("utilities.flashlight.save-error"));
-    });
-  }, [preferences, preferencesLoaded, t]);
-
-  const stop = useCallback(async () => {
-    pendingStartRef.current = null;
-    deadlineRef.current = null;
-    enabledRef.current = false;
-    sosRef.current = false;
-    cameraReadyRef.current = false;
-    cameraSessionRef.current = false;
-    if (cameraMountTimeoutRef.current) {
-      clearTimeout(cameraMountTimeoutRef.current);
-      cameraMountTimeoutRef.current = null;
-    }
-    setRemainingSeconds(0);
-    setActive(false);
-    setSosActive(false);
-    setCameraTorchEnabled(false);
-    setCameraSessionActive(false);
-    busyRef.current = false;
-    setBusy(false);
-  }, []);
-
-  const enqueueOperation = useCallback((operation: () => Promise<void>) => {
-    operationRef.current = operationRef.current
-      .catch(() => undefined)
-      .then(operation);
-    return operationRef.current;
-  }, []);
-
-  const stopQueued = useCallback(() => enqueueOperation(stop), [enqueueOperation, stop]);
-
-  useFocusEffect(
-    useCallback(() => {
-      focusedRef.current = true;
-      const subscription = AppState.addEventListener("change", (nextState) => {
-        if (nextState !== "active") void stopQueued();
-      });
-      return () => {
-        focusedRef.current = false;
-        subscription.remove();
-        void stopQueued();
-      };
-    }, [stopQueued]),
-  );
-
-  const handleCameraReady = useCallback(() => {
-    cameraReadyRef.current = true;
-    if (cameraMountTimeoutRef.current) {
-      clearTimeout(cameraMountTimeoutRef.current);
-      cameraMountTimeoutRef.current = null;
-    }
-    const pendingStart = pendingStartRef.current;
-    if (!pendingStart) return;
-    pendingStartRef.current = null;
-    if (!focusedRef.current || AppState.currentState !== "active") {
-      void stopQueued();
-      return;
-    }
-
-    enabledRef.current = true;
-    setCameraTorchEnabled(true);
-    setActive(true);
-    setBusy(false);
-    busyRef.current = false;
-    deadlineRef.current = getAutoOffDeadline(preferencesRef.current.durationSeconds);
-    setRemainingSeconds(preferencesRef.current.durationSeconds);
-    if (preferencesRef.current.haptics) {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch((hapticError) =>
-        console.error("Failed to provide flashlight haptic feedback:", hapticError),
-      );
-    }
-    if (pendingStart.sos) {
-      sosRef.current = true;
-      setSosActive(true);
-    }
-  }, [stopQueued]);
-
-  const handleCameraError = useCallback(
-    (event: { message: string }) => {
-      console.error("Expo Camera could not start the flashlight camera session:", event.message);
-      pendingStartRef.current = null;
-      setError(t("utilities.flashlight.camera-error"));
-      void stopQueued();
-    },
-    [stopQueued, t],
-  );
-
-  useEffect(() => {
-    if ((!active && !sosActive) || !preferences.keepAwake) return;
-    let cancelled = false;
-    void activateKeepAwakeAsync(KEEP_AWAKE_TAG)
-      .then(() => {
-        if (cancelled || (!enabledRef.current && !sosRef.current)) {
-          return deactivateKeepAwake(KEEP_AWAKE_TAG);
-        }
-      })
-      .catch((awakeError) => {
-        console.error("Failed to keep the screen awake:", awakeError);
-        setError(t("utilities.flashlight.keep-awake-error"));
-      });
-    return () => {
-      cancelled = true;
-      void deactivateKeepAwake(KEEP_AWAKE_TAG).catch((awakeError) => {
-        console.error("Failed to release keep-awake mode:", awakeError);
-      });
-    };
-  }, [active, preferences.keepAwake, sosActive, t]);
-
-  useEffect(() => {
-    if (!active && !sosActive) return;
-    const updateCountdown = () => {
-      const deadline = deadlineRef.current;
-      if (deadline === null) return;
-      const seconds = remainingTimeSeconds(deadline);
-      setRemainingSeconds(seconds);
-      if (seconds === 0) {
-        deadlineRef.current = null;
-        void stopQueued();
-      }
-    };
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 500);
-    return () => clearInterval(interval);
-  }, [active, sosActive, stopQueued]);
-
-  useEffect(() => {
-    if ((!active && !sosActive) || preferences.lowBatteryThreshold === 0) return;
-    let cancelled = false;
-    const checkBattery = async () => {
-      try {
-        const level = await Battery.getBatteryLevelAsync();
-        if (
-          !cancelled &&
-          level >= 0 &&
-          level * 100 <= preferencesRef.current.lowBatteryThreshold
-        ) {
-          setError(t("utilities.flashlight.low-battery-stopped"));
-          void stopQueued();
-        }
-      } catch (batteryError) {
-        console.error("Failed to check battery level for flashlight:", batteryError);
-      }
-    };
-    void checkBattery();
-    const interval = setInterval(() => void checkBattery(), 15_000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [active, preferences.lowBatteryThreshold, sosActive, stopQueued, t]);
-
-  useEffect(() => {
-    if (!sosActive || !cameraReadyRef.current) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const pattern = createSosPattern();
-    let index = 0;
-    const pulse = () => {
-      if (cancelled || !sosRef.current) return;
-      if (!focusedRef.current || AppState.currentState !== "active") {
-        void stopQueued();
-        return;
-      }
-      const current = pattern[index];
-      enabledRef.current = current.on;
-      setCameraTorchEnabled(current.on);
-      index = (index + 1) % pattern.length;
-      timer = setTimeout(pulse, current.durationMs);
-    };
-    pulse();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [sosActive, stopQueued]);
-
-  const start = useCallback(
-    async (sos = false) => {
-      if (busyRef.current || enabledRef.current || sosRef.current || !focusedRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      setError("");
-      try {
-        const permissionResponse = await requestCameraPermission();
-        if (!permissionResponse.granted) {
-          setError(t("utilities.flashlight.permission-denied"));
-          return;
-        }
-        if (!focusedRef.current || AppState.currentState !== "active") return;
-        if (preferencesRef.current.lowBatteryThreshold > 0) {
-          const level = await Battery.getBatteryLevelAsync();
-          if (level >= 0 && level * 100 <= preferencesRef.current.lowBatteryThreshold) {
-            setError(t("utilities.flashlight.low-battery"));
-            return;
-          }
-        }
-        if (!focusedRef.current || AppState.currentState !== "active") return;
-        pendingStartRef.current = { sos };
-        cameraReadyRef.current = false;
-        cameraSessionRef.current = true;
-        setCameraSessionActive(true);
-        cameraMountTimeoutRef.current = setTimeout(() => {
-          if (pendingStartRef.current) {
-            handleCameraError({ message: "Camera initialization timed out." });
-          }
-        }, 10_000);
-      } catch (startError) {
-        console.error("Failed to start flashlight camera session:", startError);
-        setError(t("utilities.flashlight.start-error"));
-      } finally {
-        if (pendingStartRef.current === null) {
-          busyRef.current = false;
-          setBusy(false);
-        }
-      }
-    },
-    [handleCameraError, requestCameraPermission, t],
-  );
-
-  const flashlightActive = active || sosActive;
-
-  const toggle = () => {
-    if (preferences.haptics) {
-      void Haptics.selectionAsync().catch((hapticError) =>
-        console.error("Failed to provide flashlight haptic feedback:", hapticError),
-      );
-    }
-    if (flashlightActive || pendingStartRef.current) void stopQueued();
-    else void start();
-  };
+  const {
+    active,
+    busy,
+    cameraSessionId,
+    cameraTorchEnabled,
+    customMinutes,
+    error,
+    flashlightActive,
+    handleCameraError,
+    handleCameraReady,
+    loading,
+    permission,
+    preferences,
+    remainingSeconds,
+    saveCustomDuration,
+    selectDuration,
+    setCustomMinutes,
+    sosActive,
+    start,
+    toggle,
+    updatePreferences,
+  } = useFlashlight();
 
   const confirmSos = () => {
     Alert.alert(
@@ -373,21 +63,6 @@ export default function FlashlightScreen() {
     );
   };
 
-  const selectDuration = (seconds: number) => {
-    updatePreferences({ durationSeconds: seconds });
-    setCustomMinutes(String(Math.ceil(seconds / 60)));
-  };
-
-  const saveCustomDuration = () => {
-    const minutes = Number(customMinutes);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) {
-      setError(t("utilities.flashlight.invalid-duration"));
-      return;
-    }
-    updatePreferences({ durationSeconds: minutes * 60 });
-    setError("");
-  };
-
   const formatCountdown = (seconds: number) => {
     const minutes = Math.floor(seconds / 60);
     const remainder = seconds % 60;
@@ -396,15 +71,16 @@ export default function FlashlightScreen() {
 
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
-      {cameraSessionActive && (
+      {cameraSessionId !== null && (
         <CameraView
           accessibilityElementsHidden
-          active={cameraSessionActive}
+          key={cameraSessionId}
+          active
           enableTorch={cameraTorchEnabled}
           facing="back"
           importantForAccessibility="no-hide-descendants"
-          onCameraReady={handleCameraReady}
-          onMountError={handleCameraError}
+          onCameraReady={() => handleCameraReady(cameraSessionId)}
+          onMountError={(event) => handleCameraError(cameraSessionId, event)}
           pointerEvents="none"
           style={{
             position: "absolute",
@@ -528,7 +204,9 @@ export default function FlashlightScreen() {
                     value={customMinutes}
                     onChangeText={setCustomMinutes}
                     keyboardType="number-pad"
-                    accessibilityLabel={t("utilities.flashlight.custom-minutes")}
+                    accessibilityLabel={t(
+                      "utilities.flashlight.custom-minutes",
+                    )}
                     editable={!flashlightActive && !busy}
                     placeholder={t("utilities.flashlight.custom-minutes")}
                     placeholderTextColor={theme.onSurfaceVariant}
@@ -567,9 +245,11 @@ export default function FlashlightScreen() {
                     <TouchableOpacity
                       key={threshold}
                       accessibilityRole="radio"
-                      accessibilityLabel={threshold === 0
-                        ? t("utilities.flashlight.disabled")
-                        : `${threshold}%`}
+                      accessibilityLabel={
+                        threshold === 0
+                          ? t("utilities.flashlight.disabled")
+                          : `${threshold}%`
+                      }
                       accessibilityState={{
                         selected: preferences.lowBatteryThreshold === threshold,
                         checked: preferences.lowBatteryThreshold === threshold,
@@ -613,18 +293,22 @@ export default function FlashlightScreen() {
               />
             </>
           )}
-          {error !== "" && <ThemedText type={TextType.ERROR}>{error}</ThemedText>}
+          {error !== "" && (
+            <ThemedText type={TextType.ERROR}>{error}</ThemedText>
+          )}
           {!permission?.granted && !loading && (
             <ThemedText type={TextType.XSM}>
               {t("utilities.flashlight.permission-note")}
             </ThemedText>
           )}
           <CustomButton
-            title={flashlightActive
-              ? t("utilities.flashlight.stop")
-              : busy
-                ? t("utilities.flashlight.starting")
-                : t("utilities.flashlight.start")}
+            title={
+              flashlightActive
+                ? t("utilities.flashlight.stop")
+                : busy
+                  ? t("utilities.flashlight.starting")
+                  : t("utilities.flashlight.start")
+            }
             onPress={toggle}
             variant={flashlightActive ? "destructive" : "primary"}
             size="large"

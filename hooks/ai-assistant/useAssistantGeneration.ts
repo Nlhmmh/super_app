@@ -1,3 +1,4 @@
+import { stopAndWaitForReply } from "@/services/ai-assistant/inference/stopAndWaitForReply";
 import { createAssistantReplyPersistence } from "@/services/ai-assistant/conversation/AssistantReplyPersistence";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type {
@@ -79,6 +80,17 @@ export function useAssistantGeneration({
     conversationId: string | null;
   } | null>(null);
   const runIdRef = useRef(0);
+  const replyCompletion = useRef<Promise<void> | null>(null);
+
+  const trackReplyCompletion = useCallback(
+    (reply: Promise<void>, release: () => void) => {
+      replyCompletion.current = reply.finally(() => {
+        release();
+        replyCompletion.current = null;
+      });
+    },
+    [],
+  );
   const runGeneration = useCallback(
     async (args: {
       conversationId: string;
@@ -313,24 +325,31 @@ export function useAssistantGeneration({
 
         // run in background so first-send UI can switch out of welcome state immediately
         scheduled = true;
-        void runGeneration({
-          conversationId: conversation.id,
-          userPrompt: normalized,
-          history,
-          assistantMessage,
-          summary: conversation.summary,
-        })
-          .catch((error: unknown) => {
+        trackReplyCompletion(
+          runGeneration({
+            conversationId: conversation.id,
+            userPrompt: normalized,
+            history,
+            assistantMessage,
+            summary: conversation.summary,
+          }).catch((error: unknown) => {
             console.error("AI generation failed:", error);
-          })
-          .finally(release);
+          }),
+          release,
+        );
 
         return conversation.id;
       } finally {
         if (!scheduled) release();
       }
     },
-    [activeModel, activity, refreshConversations, runGeneration],
+    [
+      activeModel,
+      activity,
+      refreshConversations,
+      runGeneration,
+      trackReplyCompletion,
+    ],
   );
 
   const regenerateMessage = useCallback(
@@ -372,29 +391,34 @@ export function useAssistantGeneration({
           (item) => item.id === conversationId,
         );
         scheduled = true;
-        void runGeneration({
-          conversationId,
-          userPrompt,
-          history,
-          assistantMessage,
-          summary: conversation?.summary,
-        })
-          .catch((error: unknown) => {
+        trackReplyCompletion(
+          runGeneration({
+            conversationId,
+            userPrompt,
+            history,
+            assistantMessage,
+            summary: conversation?.summary,
+          }).catch((error: unknown) => {
             const message =
               error instanceof Error ? error.message : "Generation failed.";
             console.error("AI regeneration failed:", error);
             setLastGenerationError(message);
-          })
-          .finally(release);
+          }),
+          release,
+        );
       } finally {
         if (!scheduled) release();
       }
     },
-    [activeModel, activity, runGeneration],
+    [activeModel, activity, runGeneration, trackReplyCompletion],
   );
 
   const stopGeneration = useCallback(
-    () => generationController.stop(),
+    () =>
+      stopAndWaitForReply(
+        () => generationController.stop(),
+        replyCompletion.current,
+      ),
     [generationController],
   );
 

@@ -1,3 +1,9 @@
+import {
+  createDefaultPreferences,
+  updateFeaturePreferences,
+  PREFERENCES_KEY,
+} from "../features/featurePreferences.ts";
+import { createFeaturePreferencesStore } from "../services/featurePreferencesStore.ts";
 import { existsSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -78,4 +84,61 @@ test("registry routes and feature translations resolve in both locales", () => {
       }
     }
   }
+});
+
+test("a stale drag order retains new favourites and removes duplicate IDs", () => {
+  const preferences = {
+    ...createDefaultPreferences(),
+    favouriteIds: ["music", "calendar", "ai-assistant"],
+  };
+  const reordered = updateFeaturePreferences(preferences, {
+    type: "reorder-favourites",
+    featureIds: ["calendar", "music", "calendar", "missing"],
+  });
+  assert.deepEqual(reordered.favouriteIds, [
+    "calendar",
+    "music",
+    "ai-assistant",
+  ]);
+  assert.deepEqual(preferences.favouriteIds, [
+    "music",
+    "calendar",
+    "ai-assistant",
+  ]);
+});
+
+test("a provider restarted during rapid reordering reads the latest saved order", async () => {
+  let raw: string | null = null;
+  const writes: string[] = [];
+  let releaseFirstWrite: () => void = () => {};
+  const firstWrite = new Promise<void>((resolve) => {
+    releaseFirstWrite = resolve;
+  });
+  const store = createFeaturePreferencesStore({
+    async getItem() {
+      return raw;
+    },
+    async setItem(key, value) {
+      assert.equal(key, PREFERENCES_KEY);
+      writes.push(value);
+      if (writes.length === 1) await firstWrite;
+      raw = value;
+    },
+  });
+  const initial = {
+    ...createDefaultPreferences(),
+    favouriteIds: ["music", "calendar"],
+  };
+  const reordered = updateFeaturePreferences(initial, {
+    type: "reorder-favourites",
+    featureIds: ["calendar", "music"],
+  });
+  const first = store.save(initial);
+  const second = store.save(reordered);
+  const restarted = store.load();
+  await Promise.resolve();
+  assert.equal(writes.length, 1);
+  releaseFirstWrite();
+  await Promise.all([first, second]);
+  assert.deepEqual((await restarted).favouriteIds, ["calendar", "music"]);
 });

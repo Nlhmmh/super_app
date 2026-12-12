@@ -1,13 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { FEATURE_MAP } from "./featureRegistry";
+import { FEATURE_MAP } from "./featureRegistry.ts";
 
 export type DashboardSectionId =
-  | "profile"
-  | "search"
-  | "favourites"
-  | "recent"
-  | "modules"
-  | "useful-links";
+  "profile" | "search" | "favourites" | "recent" | "modules" | "useful-links";
 
 export type DashboardSection = {
   id: DashboardSectionId;
@@ -77,7 +71,10 @@ export function cleanPreferences(raw: unknown): FeaturePreferences {
     : [];
   const searchHistory = Array.isArray(value.searchHistory)
     ? value.searchHistory
-        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        .filter(
+          (item): item is string =>
+            typeof item === "string" && item.trim().length > 0,
+        )
         .slice(0, 10)
     : [];
   const ids = new Set(DEFAULT_DASHBOARD.map((section) => section.id));
@@ -91,7 +88,9 @@ export function cleanPreferences(raw: unknown): FeaturePreferences {
       )
     : [];
   const dashboard = DEFAULT_DASHBOARD.map((fallback) => {
-    const supplied = suppliedDashboard.find((section) => section.id === fallback.id);
+    const supplied = suppliedDashboard.find(
+      (section) => section.id === fallback.id,
+    );
     return supplied ? { ...supplied } : { ...fallback };
   }).sort((a, b) => {
     const ai = suppliedDashboard.findIndex((section) => section.id === a.id);
@@ -109,20 +108,6 @@ export function cleanPreferences(raw: unknown): FeaturePreferences {
     searchHistory,
     dashboard,
   };
-}
-
-export async function loadFeaturePreferences(): Promise<FeaturePreferences> {
-  try {
-    const stored = await AsyncStorage.getItem(PREFERENCES_KEY);
-    return stored ? cleanPreferences(JSON.parse(stored)) : createDefaultPreferences();
-  } catch (error) {
-    console.error("Failed to load feature preferences:", error);
-    return createDefaultPreferences();
-  }
-}
-
-export async function saveFeaturePreferences(preferences: FeaturePreferences): Promise<void> {
-  await AsyncStorage.setItem(PREFERENCES_KEY, JSON.stringify(cleanPreferences(preferences)));
 }
 
 export function toggleFavourite(ids: string[], featureId: string): string[] {
@@ -146,4 +131,66 @@ export function recordRecentUsage(
   return [nextEntry, ...recent.filter((entry) => entry.featureId !== featureId)]
     .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
     .slice(0, maximum);
+}
+
+export type FeaturePreferenceAction =
+  | { type: "toggle-favourite" | "remove-recent"; featureId: string }
+  | { type: "reorder-favourites"; featureIds: string[] }
+  | { type: "record-usage"; featureId: string; at: number }
+  | { type: "add-search"; query: string }
+  | { type: "set-dashboard"; dashboard: DashboardSection[] }
+  | { type: "clear-recent" | "clear-search" | "reset-dashboard" };
+
+export function updateFeaturePreferences(
+  current: FeaturePreferences,
+  action: FeaturePreferenceAction,
+): FeaturePreferences {
+  switch (action.type) {
+    case "toggle-favourite":
+      return {
+        ...current,
+        favouriteIds: toggleFavourite(current.favouriteIds, action.featureId),
+      };
+    case "reorder-favourites": {
+      const order = new Set(
+        action.featureIds.filter((id) => current.favouriteIds.includes(id)),
+      );
+      for (const id of current.favouriteIds) order.add(id);
+      return { ...current, favouriteIds: [...order] };
+    }
+    case "record-usage":
+      return {
+        ...current,
+        recent: recordRecentUsage(current.recent, action.featureId, action.at),
+      };
+    case "remove-recent":
+      return {
+        ...current,
+        recent: current.recent.filter(
+          (entry) => entry.featureId !== action.featureId,
+        ),
+      };
+    case "clear-recent":
+      return { ...current, recent: [] };
+    case "add-search": {
+      const query = action.query.trim();
+      if (!query) return current;
+      return {
+        ...current,
+        searchHistory: [
+          query,
+          ...current.searchHistory.filter((item) => item !== query),
+        ].slice(0, 10),
+      };
+    }
+    case "clear-search":
+      return { ...current, searchHistory: [] };
+    case "set-dashboard":
+      return {
+        ...current,
+        dashboard: action.dashboard.map((section) => ({ ...section })),
+      };
+    case "reset-dashboard":
+      return { ...current, dashboard: createDefaultPreferences().dashboard };
+  }
 }

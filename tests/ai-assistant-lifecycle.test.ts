@@ -1,3 +1,4 @@
+import { stopAndWaitForReply } from "../services/ai-assistant/inference/stopAndWaitForReply.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -67,4 +68,25 @@ test("the reopened chat uses the complete saved answer even when an older draft 
     applySavedAssistantMessage([draft], draft.conversationId, published),
     [final],
   );
+});
+
+test("stopping waits for the saved reply before the model can switch", async () => {
+  const activity = createAssistantActivity();
+  const release = activity.acquire("generation");
+  let saveReply: () => void = () => {};
+  const saved = new Promise<void>((resolve) => {
+    saveReply = resolve;
+  }).then(release);
+
+  let stopped = false;
+  const switchModel = stopAndWaitForReply(async () => {
+    stopped = true;
+  }, saved).then(() => activity.acquire("model"));
+  await Promise.resolve();
+  assert.equal(stopped, true);
+  assert.throws(() => activity.acquire("model"), /Stop the current response/);
+  saveReply();
+  const finishSwitch = await switchModel;
+  finishSwitch();
+  assert.equal(activity.isBusy(), false);
 });

@@ -22,13 +22,31 @@ export function createSosPattern(unitMs = 100): SosPulse[] {
   return pattern;
 }
 
-export function remainingTimeSeconds(deadline: number, now = Date.now()): number {
+export function remainingTimeSeconds(
+  deadline: number,
+  now = Date.now(),
+): number {
   return Math.max(0, Math.ceil((deadline - now) / 1000));
 }
 
-export function getAutoOffDeadline(durationSeconds: number, now = Date.now()): number {
+export function getAutoOffDeadline(
+  durationSeconds: number,
+  now = Date.now(),
+): number {
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
     throw new RangeError("Flashlight duration must be a positive number.");
   }
   return now + durationSeconds * 1000;
+}
+
+/** A permission or battery check can finish after its start request was stopped. */
+export function createFlashlightStartGate() {
+  let generation = 0;
+  return {
+    begin: () => ++generation,
+    isCurrent: (attempt: number) => attempt === generation,
+    invalidate: () => {
+      generation++;
+    },
+  };
 }

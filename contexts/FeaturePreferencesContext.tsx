@@ -1,22 +1,25 @@
+import { createFeaturePreferencesStore } from "@/services/featurePreferencesStore";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from "react";
 import {
   createDefaultPreferences,
-  loadFeaturePreferences,
-  recordRecentUsage,
-  saveFeaturePreferences,
-  toggleFavourite,
+  updateFeaturePreferences,
+  type FeaturePreferenceAction,
   type DashboardSection,
   type FeaturePreferences,
   type RecentFeature,
 } from "@/features/featurePreferences";
+
+const featurePreferencesStore = createFeaturePreferencesStore(AsyncStorage);
 
 type FeaturePreferencesContextValue = {
   preferences: FeaturePreferences;
@@ -34,111 +37,70 @@ type FeaturePreferencesContextValue = {
   resetDashboard: () => void;
 };
 
-const FeaturePreferencesContext = createContext<FeaturePreferencesContextValue | null>(null);
+const FeaturePreferencesContext =
+  createContext<FeaturePreferencesContextValue | null>(null);
 
 export function FeaturePreferencesProvider({ children }: PropsWithChildren) {
   const [preferences, setPreferences] = useState(createDefaultPreferences);
   const [loaded, setLoaded] = useState(false);
+  const pending = useRef<FeaturePreferenceAction[]>([]);
+  const currentPreferences = useRef<FeaturePreferences | null>(null);
+  const publish = useCallback((next: FeaturePreferences) => {
+    currentPreferences.current = next;
+    setPreferences(next);
+    void featurePreferencesStore
+      .save(next)
+      .catch((error: unknown) =>
+        console.error("Failed to save feature preferences:", error),
+      );
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    void loadFeaturePreferences().then((stored) => {
-      if (!cancelled) {
-        setPreferences(stored);
-        setLoaded(true);
-      }
+    void featurePreferencesStore.load().then((stored) => {
+      if (cancelled) return;
+      const initial = pending.current.reduce(updateFeaturePreferences, stored);
+      pending.current = [];
+      publish(initial);
+      setLoaded(true);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [publish]);
 
-  useEffect(() => {
-    if (!loaded) return;
-    void saveFeaturePreferences(preferences).catch((error) =>
-      console.error("Failed to save feature preferences:", error),
-    );
-  }, [loaded, preferences]);
-
-  const update = useCallback((updater: (current: FeaturePreferences) => FeaturePreferences) => {
-    setPreferences((current) => updater(current));
-  }, []);
-
-  const toggleFeatureFavourite = useCallback(
-    (featureId: string) =>
-      update((current) => ({
-        ...current,
-        favouriteIds: toggleFavourite(current.favouriteIds, featureId),
-      })),
-    [update],
+  const dispatch = useCallback(
+    (action: FeaturePreferenceAction) => {
+      const current = currentPreferences.current;
+      if (!current) {
+        pending.current.push(action);
+        return;
+      }
+      const next = updateFeaturePreferences(current, action);
+      if (next !== current) publish(next);
+    },
+    [publish],
   );
 
-  const reorderFavourites = useCallback(
-    (featureIds: string[]) =>
-      update((current) => ({
-        ...current,
-        favouriteIds: featureIds.filter((id) => current.favouriteIds.includes(id)),
-      })),
-    [update],
-  );
-
-  const recordFeatureUsage = useCallback(
-    (featureId: string) =>
-      update((current) => ({
-        ...current,
-        recent: recordRecentUsage(current.recent, featureId),
-      })),
-    [update],
-  );
-
-  const removeRecent = useCallback(
-    (featureId: string) =>
-      update((current) => ({
-        ...current,
-        recent: current.recent.filter((entry) => entry.featureId !== featureId),
-      })),
-    [update],
-  );
-
-  const clearRecent = useCallback(
-    () => update((current) => ({ ...current, recent: [] })),
-    [update],
-  );
-
-  const addSearchHistory = useCallback(
-    (query: string) =>
-      update((current) => {
-        const normalized = query.trim();
-        if (!normalized) return current;
-        return {
-          ...current,
-          searchHistory: [
-            normalized,
-            ...current.searchHistory.filter((item) => item !== normalized),
-          ].slice(0, 10),
-        };
-      }),
-    [update],
-  );
-
-  const clearSearchHistory = useCallback(
-    () => update((current) => ({ ...current, searchHistory: [] })),
-    [update],
-  );
-
-  const setDashboard = useCallback(
-    (dashboard: DashboardSection[]) =>
-      update((current) => ({ ...current, dashboard })),
-    [update],
-  );
-
-  const resetDashboard = useCallback(
-    () =>
-      update((current) => ({
-        ...current,
-        dashboard: createDefaultPreferences().dashboard,
-      })),
-    [update],
+  const actions = useMemo(
+    () => ({
+      toggleFeatureFavourite: (featureId: string) =>
+        dispatch({ type: "toggle-favourite", featureId }),
+      reorderFavourites: (featureIds: string[]) =>
+        dispatch({ type: "reorder-favourites", featureIds }),
+      recordFeatureUsage: (featureId: string) =>
+        dispatch({ type: "record-usage", featureId, at: Date.now() }),
+      removeRecent: (featureId: string) =>
+        dispatch({ type: "remove-recent", featureId }),
+      clearRecent: () => dispatch({ type: "clear-recent" }),
+      addSearchHistory: (query: string) =>
+        dispatch({ type: "add-search", query }),
+      clearSearchHistory: () => dispatch({ type: "clear-search" }),
+      setDashboard: (dashboard: DashboardSection[]) =>
+        dispatch({ type: "set-dashboard", dashboard }),
+      resetDashboard: () => dispatch({ type: "reset-dashboard" }),
+    }),
+    [dispatch],
   );
 
   const value = useMemo(
@@ -147,29 +109,9 @@ export function FeaturePreferencesProvider({ children }: PropsWithChildren) {
       loaded,
       favouriteIds: preferences.favouriteIds,
       recent: preferences.recent,
-      toggleFeatureFavourite,
-      reorderFavourites,
-      recordFeatureUsage,
-      removeRecent,
-      clearRecent,
-      addSearchHistory,
-      clearSearchHistory,
-      setDashboard,
-      resetDashboard,
+      ...actions,
     }),
-    [
-      preferences,
-      loaded,
-      toggleFeatureFavourite,
-      reorderFavourites,
-      recordFeatureUsage,
-      removeRecent,
-      clearRecent,
-      addSearchHistory,
-      clearSearchHistory,
-      setDashboard,
-      resetDashboard,
-    ],
+    [actions, loaded, preferences],
   );
 
   return (
@@ -181,6 +123,9 @@ export function FeaturePreferencesProvider({ children }: PropsWithChildren) {
 
 export function useFeaturePreferences() {
   const value = useContext(FeaturePreferencesContext);
-  if (!value) throw new Error("useFeaturePreferences must be used within FeaturePreferencesProvider");
+  if (!value)
+    throw new Error(
+      "useFeaturePreferences must be used within FeaturePreferencesProvider",
+    );
   return value;
 }
