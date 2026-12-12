@@ -1,4 +1,11 @@
-import { getNextQueuedDownload } from "@/services/media-tools/downloadQueue";
+import { APP_BACKGROUNDED_MESSAGE } from "@/services/media-tools/providers/downloadLifecycle";
+import { runDirectDownload } from "@/services/media-tools/providers/runDirectDownload";
+import { runYoutubeDownload } from "@/services/media-tools/providers/runYoutubeDownload";
+import {
+  getNextQueuedDownload,
+  isActiveDownloadStatus,
+  recoverInterruptedDownload,
+} from "@/services/media-tools/downloadQueue";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Directory, DownloadTask, File, Paths } from "expo-file-system";
 import * as Network from "expo-network";
@@ -13,23 +20,14 @@ import React, {
 } from "react";
 import { AppState, Platform } from "react-native";
 import {
-  downloadYoutubeVideo,
-  type YoutubeDownloadProgress,
-} from "@/modules/media-downloader/src";
-import {
   clearMediaDownloadHistory,
   getMediaDatabase,
   listMediaDownloads,
   removeMediaDownload,
   saveMediaDownload,
-  type DownloadStatus,
   type MediaDownload,
 } from "@/services/media-tools/mediaDatabase";
-import {
-  createDirectDownloadTask,
-  inspectDirectMediaUrl,
-  restoreDirectDownloadTask,
-} from "@/services/media-tools/providers/DirectDownloadProvider";
+import { inspectDirectMediaUrl } from "@/services/media-tools/providers/DirectDownloadProvider";
 import {
   filenameFromUrl,
   sanitizeMediaFilename,
@@ -37,7 +35,6 @@ import {
 import { normalizeMediaUrl } from "@/utils/media-tools/urlValidator";
 import {
   deleteMediaFile,
-  finalizeMediaFile,
   getMediaFileInfo,
   renameMediaFile,
   storeMediaInDownloads,
@@ -45,10 +42,7 @@ import {
 
 const WIFI_ONLY_KEY = "media-tools.wifi-only";
 const DOWNLOAD_FOLDER = "media-tools";
-const PROGRESS_INTERVAL_MS = 900;
 const EXTRA_STORAGE_BYTES = 16 * 1024 * 1024;
-const APP_BACKGROUNDED_MESSAGE =
-  "Paused while the app is in the background. Resume when the app is open.";
 
 type DownloadInput = {
   url: string;
@@ -82,14 +76,6 @@ type DownloadManagerValue = {
 };
 
 const DownloadManagerContext = createContext<DownloadManagerValue | null>(null);
-
-function isActive(status: DownloadStatus): boolean {
-  return (
-    status === "preparing" ||
-    status === "downloading" ||
-    status === "processing"
-  );
-}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The download failed.";
@@ -129,27 +115,6 @@ function withExtension(name: string, mimeType: string): string {
   return extension && /^[a-z0-9]{2,5}$/.test(extension)
     ? `${name}.${extension}`
     : name;
-}
-
-function getMimeType(filename: string, mediaType: "video" | "audio"): string {
-  const extension = filename.split(".").pop()?.toLowerCase();
-  const audioMimeTypes: Record<string, string> = {
-    aac: "audio/aac",
-    flac: "audio/flac",
-    m4a: "audio/mp4",
-    mp3: "audio/mpeg",
-    opus: "audio/opus",
-    wav: "audio/wav",
-    webm: "audio/webm",
-  };
-  const videoMimeTypes: Record<string, string> = {
-    mkv: "video/x-matroska",
-    mp4: "video/mp4",
-    webm: "video/webm",
-  };
-  return mediaType === "audio"
-    ? (audioMimeTypes[extension ?? ""] ?? "audio/octet-stream")
-    : (videoMimeTypes[extension ?? ""] ?? "video/octet-stream");
 }
 
 export function DownloadManagerProvider({
@@ -211,11 +176,31 @@ export function DownloadManagerProvider({
         if (!item) break;
         activeIdRef.current = item.id;
 
-        let task: DownloadTask | null = null;
-        let nativeFile: File | null = null;
+        const lifecycle = {
+          update: (changes: Partial<MediaDownload>) =>
+            updateItem(item.id, changes),
+          isDownloading: () =>
+            itemsRef.current.some(
+              (download) =>
+                download.id === item.id && download.status === "downloading",
+            ),
+          setSpeed: (speed: number) =>
+            setSpeeds((current) => ({ ...current, [item.id]: speed })),
+          canContinue: () => {
+            const latest = itemsRef.current.find(
+              (download) => download.id === item.id,
+            );
+            return (
+              !!latest &&
+              latest.status !== "paused" &&
+              latest.status !== "cancelled"
+            );
+          },
+        };
         try {
           if (wifiOnlyRef.current) {
             const networkState = await Network.getNetworkStateAsync();
+            if (!lifecycle.canContinue()) continue;
             if (networkState.type !== Network.NetworkStateType.WIFI) {
               await updateItem(item.id, {
                 status: "paused",
@@ -227,6 +212,7 @@ export function DownloadManagerProvider({
           }
 
           await updateItem(item.id, { status: "preparing", error: null });
+          if (!lifecycle.canContinue()) continue;
           if (!appIsActiveRef.current) {
             await updateItem(item.id, {
               status: "paused",
@@ -245,195 +231,20 @@ export function DownloadManagerProvider({
           const directory = mediaDirectory();
           directory.create({ intermediates: true, idempotent: true });
           if (item.provider === "youtube") {
-            if (!item.formatId) {
-              throw new Error(
-                "The selected YouTube format is missing. Analyze the video again.",
-              );
-            }
-            await updateItem(item.id, {
-              status: "downloading",
-              downloadedBytes: 0,
-              expectedBytes: null,
-            });
-            let lastProgressUpdate = 0;
-            let previousProgress: { at: number; bytes: number } | null = null;
-            const result = await downloadYoutubeVideo(
-              item.downloadUrl,
-              item.formatId,
-              item.id,
-              (progress: YoutubeDownloadProgress) => {
-                const now = Date.now();
-                if (now - lastProgressUpdate < PROGRESS_INTERVAL_MS) return;
-                lastProgressUpdate = now;
-                if (previousProgress && now > previousProgress.at) {
-                  const rate = Math.max(
-                    0,
-                    ((progress.downloadedBytes - previousProgress.bytes) *
-                      1000) /
-                      (now - previousProgress.at),
-                  );
-                  setSpeeds((current) => ({ ...current, [item.id]: rate }));
-                }
-                previousProgress = {
-                  at: now,
-                  bytes: progress.downloadedBytes,
-                };
-                void updateItem(item.id, {
-                  status: "downloading",
-                  downloadedBytes: progress.downloadedBytes,
-                  expectedBytes: progress.expectedBytes,
-                }).catch((error: unknown) => {
-                  console.error(
-                    "Could not save YouTube download progress:",
-                    error,
-                  );
-                });
+            await runYoutubeDownload(item, directory, lifecycle);
+          } else {
+            await runDirectDownload(
+              item,
+              directory,
+              getTemporaryFile(item.id),
+              {
+                ...lifecycle,
+                registerTask: (task) => taskRefs.current.set(item.id, task),
+                isAppActive: () => appIsActiveRef.current,
               },
             );
-            nativeFile = new File(result.fileUri);
-            if (
-              !nativeFile.exists ||
-              nativeFile.size <= 0 ||
-              nativeFile.size !== result.sizeBytes
-            ) {
-              throw new Error(
-                "The native downloader returned an incomplete media file.",
-              );
-            }
-            await updateItem(item.id, { status: "processing" });
-            const originalExtension =
-              result.filename.split(".").pop()?.toLowerCase() ?? "";
-            const extension = /^[a-z0-9]{2,5}$/.test(originalExtension)
-              ? originalExtension
-              : item.mediaType === "audio"
-                ? "m4a"
-                : "mkv";
-            const nameWithoutExtension = sanitizeMediaFilename(
-              item.filename.replace(/\.[a-z0-9]{2,5}$/i, ""),
-            );
-            const filename = `${nameWithoutExtension}.${extension}`;
-            const mimeType = getMimeType(filename, item.mediaType);
-            const storedFile = await finalizeMediaFile({
-              source: nativeFile,
-              directory,
-              filename,
-              mimeType,
-              expectedSize: result.sizeBytes,
-              errorMessage:
-                "The downloaded media could not be verified in device storage.",
-            });
-            await updateItem(item.id, {
-              filename: storedFile.filename,
-              mimeType,
-              status: "completed",
-              downloadedBytes: storedFile.sizeBytes,
-              expectedBytes: storedFile.sizeBytes,
-              fileUri: storedFile.fileUri,
-              error: null,
-            });
-            continue;
           }
-          const temporaryFile = getTemporaryFile(item.id);
-          let lastProgressUpdate = 0;
-          let responseTotalBytes = item.expectedBytes;
-          let previousProgress: { at: number; bytes: number } | null = null;
-          const onProgress = (progress: {
-            bytesWritten: number;
-            totalBytes: number;
-          }) => {
-            const now = Date.now();
-            if (
-              now - lastProgressUpdate < PROGRESS_INTERVAL_MS &&
-              progress.totalBytes !== progress.bytesWritten
-            )
-              return;
-            lastProgressUpdate = now;
-            if (progress.totalBytes > 0)
-              responseTotalBytes = progress.totalBytes;
-            if (previousProgress && now > previousProgress.at) {
-              const rate = Math.max(
-                0,
-                ((progress.bytesWritten - previousProgress.bytes) * 1000) /
-                  (now - previousProgress.at),
-              );
-              setSpeeds((current) => ({ ...current, [item.id]: rate }));
-            }
-            previousProgress = { at: now, bytes: progress.bytesWritten };
-            void updateItem(item.id, {
-              status: "downloading",
-              downloadedBytes: progress.bytesWritten,
-              expectedBytes:
-                progress.totalBytes > 0
-                  ? progress.totalBytes
-                  : item.expectedBytes,
-            }).catch((error: unknown) => {
-              console.error("Could not save media download progress:", error);
-            });
-          };
-
-          task = item.resumeState
-            ? restoreDirectDownloadTask(item.resumeState, onProgress)
-            : createDirectDownloadTask(
-                item.downloadUrl,
-                temporaryFile,
-                onProgress,
-              );
-          taskRefs.current.set(item.id, task);
-          if (!appIsActiveRef.current) {
-            await updateItem(item.id, {
-              status: "paused",
-              error: APP_BACKGROUNDED_MESSAGE,
-            });
-            continue;
-          }
-          await updateItem(item.id, { status: "downloading", error: null });
-          const downloadedFile = item.resumeState
-            ? await task.resumeAsync()
-            : await task.downloadAsync();
-
-          const latest = itemsRef.current.find(
-            (download) => download.id === item.id,
-          );
-          if (
-            !downloadedFile ||
-            latest?.status === "paused" ||
-            latest?.status === "cancelled"
-          ) {
-            continue;
-          }
-          await updateItem(item.id, { status: "processing" });
-          if (!downloadedFile.exists || downloadedFile.size <= 0) {
-            throw new Error("The server returned an empty or incomplete file.");
-          }
-          if (
-            responseTotalBytes !== null &&
-            downloadedFile.size !== responseTotalBytes
-          ) {
-            throw new Error(
-              "The downloaded file size did not match the server response.",
-            );
-          }
-
-          const storedFile = await finalizeMediaFile({
-            source: downloadedFile,
-            directory,
-            filename: item.filename,
-            mimeType: item.mimeType,
-            expectedSize: downloadedFile.size,
-            errorMessage:
-              "The completed file could not be verified in storage.",
-          });
-          await updateItem(item.id, {
-            filename: storedFile.filename,
-            status: "completed",
-            downloadedBytes: storedFile.sizeBytes,
-            expectedBytes: storedFile.sizeBytes,
-            fileUri: storedFile.fileUri,
-            resumeState: null,
-            error: null,
-          });
         } catch (error) {
-          if (nativeFile?.exists) deleteFileIfPresent(nativeFile);
           const latest = itemsRef.current.find(
             (download) => download.id === item.id,
           );
@@ -447,6 +258,7 @@ export function DownloadManagerProvider({
           }
         } finally {
           setSpeeds((current) => ({ ...current, [item.id]: 0 }));
+          const task = taskRefs.current.get(item.id);
           taskRefs.current.delete(item.id);
           task?.release();
           if (activeIdRef.current === item.id) activeIdRef.current = null;
@@ -473,24 +285,12 @@ export function DownloadManagerProvider({
       if (!active) return;
       const reconciled = await Promise.all(
         stored.map(async (item) => {
-          if (
-            item.status === "downloading" ||
-            item.status === "preparing" ||
-            item.status === "processing"
-          ) {
-            if (item.resumeState) {
-              const paused = { ...item, status: "paused" as const };
-              await saveMediaDownload(paused);
-              return paused;
-            }
-            const interrupted = {
-              ...item,
-              status: "failed" as const,
-              error: "The app closed before this download could be resumed.",
-            };
-            deleteFileIfPresent(getTemporaryFile(item.id));
-            await saveMediaDownload(interrupted);
-            return interrupted;
+          const recovery = recoverInterruptedDownload(item);
+          if (recovery) {
+            if (recovery.discardPartial)
+              deleteFileIfPresent(getTemporaryFile(item.id));
+            await saveMediaDownload(recovery.item);
+            return recovery.item;
           }
           if (item.status === "completed" && item.fileUri) {
             const info = await getMediaFileInfo(item.fileUri);
@@ -731,7 +531,7 @@ export function DownloadManagerProvider({
     async (id: string) => {
       const item = itemsRef.current.find((download) => download.id === id);
       if (!item) return;
-      if (item.provider === "youtube" && isActive(item.status)) {
+      if (item.provider === "youtube" && isActiveDownloadStatus(item.status)) {
         throw new Error(
           "Cancelling an active YouTube download is not supported yet.",
         );
@@ -767,7 +567,7 @@ export function DownloadManagerProvider({
   const remove = useCallback(
     async (id: string, deleteFile = false) => {
       const item = itemsRef.current.find((download) => download.id === id);
-      if (!item || isActive(item.status)) return;
+      if (!item || isActiveDownloadStatus(item.status)) return;
       if (item.fileUri && (deleteFile || Platform.OS === "ios")) {
         await deleteMediaFile(item.fileUri);
       }
@@ -809,7 +609,7 @@ export function DownloadManagerProvider({
     publish(
       itemsRef.current.filter(
         (item) =>
-          isActive(item.status) ||
+          isActiveDownloadStatus(item.status) ||
           item.status === "queued" ||
           item.status === "paused",
       ),

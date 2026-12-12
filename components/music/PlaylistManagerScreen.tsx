@@ -1,61 +1,63 @@
+import PlaylistTrackPicker from "./PlaylistTrackPicker";
+import PlaylistEmptyMessage from "./PlaylistEmptyMessage";
+import { parseM3U } from "@/services/music/m3u";
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
 import HeaderActionButton from "@/components/HeaderActionButton";
 import IconButton from "@/components/IconButton";
-import MusicLibraryControls from "@/components/music/MusicLibraryControls";
 import MusicPageNav from "@/components/music/MusicPageNav";
 import SmartPlaylistsPanel from "@/components/music/SmartPlaylistsPanel";
 import PressedButton from "@/components/PressedButton";
-import { TextType, ThemedText } from "@/components/ThemedText";
+import { TextType,ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useMusicLibrary } from "@/components/music/useMusicLibrary";
 import type { AudioTrack } from "@/contexts";
 import { useAudioPlayer } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
 import {
-  getStaggerDelay,
-  motion,
-  resolveMusicMotionPreferences,
+getStaggerDelay,
+motion,
+resolveMusicMotionPreferences,
 } from "@/theme/motion";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import { File, Paths } from "expo-file-system";
+import { File,Paths } from "expo-file-system";
 import {
-  launchImageLibraryAsync,
-  PermissionStatus,
-  requestMediaLibraryPermissionsAsync,
+launchImageLibraryAsync,
+PermissionStatus,
+requestMediaLibraryPermissionsAsync,
 } from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
-import DraggableFlatList, {
-  ScaleDecorator,
-  type RenderItemParams,
+import DraggableFlatList,{
+ScaleDecorator,
+type RenderItemParams,
 } from "react-native-draggable-flatlist";
 import * as Sharing from "expo-sharing";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, TextInput } from "react-native";
+import { useCallback,useEffect,useMemo,useState } from "react";
+import { ActivityIndicator,Alert,FlatList,TextInput } from "react-native";
 import { useTranslation } from "react-i18next";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated,{ FadeInDown } from "react-native-reanimated";
 import { askNotificationPermission } from "@/utils/permission";
 import {
-  addTracksToPlaylist,
-  createPlaylist,
-  createPlaylistWithTracks,
-  deletePlaylist,
-  duplicatePlaylist,
-  exportPlaylistM3U,
-  getPlaylist,
-  getPlaylistTracks,
-  listPlaylists,
-  removeTrackFromPlaylist,
-  reorderPlaylistTracks,
-  renamePlaylist,
-  updatePlaylistCover,
-  type Playlist,
-  type PlaylistTrack,
+addTracksToPlaylist,
+createPlaylist,
+createPlaylistWithTracks,
+deletePlaylist,
+duplicatePlaylist,
+exportPlaylistM3U,
+getPlaylist,
+getPlaylistTracks,
+listPlaylists,
+removeTrackFromPlaylist,
+reorderPlaylistTracks,
+renamePlaylist,
+updatePlaylistCover,
+type Playlist,
+type PlaylistTrack,
 } from "@/services/music/playlistStore";
 
 type NameDialog = {
@@ -440,8 +442,6 @@ export default function PlaylistManagerScreen() {
     );
   };
 
-  const filteredLibraryTracks = library.visibleTracks;
-
   const sortedPlaylists = useMemo(() => {
     const sorted = [...playlists];
     if (sortMode === "name") {
@@ -801,7 +801,7 @@ export default function PlaylistManagerScreen() {
                 loading ? (
                   <ActivityIndicator color={theme.primary} />
                 ) : (
-                  <EmptyMessage
+                  <PlaylistEmptyMessage
                     title={t("music.playlist-empty-title")}
                     description={t("music.playlist-empty-description")}
                   />
@@ -882,7 +882,7 @@ export default function PlaylistManagerScreen() {
                   </ThemedView>
                 }
                 ListEmptyComponent={
-                  <EmptyMessage
+                  <PlaylistEmptyMessage
                     title={t("music.playlists-empty-title")}
                     description={t("music.playlists-empty-description")}
                   />
@@ -952,116 +952,14 @@ export default function PlaylistManagerScreen() {
         }
       />
 
-      <CustomModal
+      <PlaylistTrackPicker
         open={addTracksOpen}
         onClose={() => setAddTracksOpen(false)}
-        centered
-        flexStart
-        title={t("music.add-tracks")}
-        buttonTitle={t("music.add-selected-tracks", {
-          count: selectedTrackUris.length,
-        })}
-        buttonLoading={busy}
+        library={library}
+        selectedTrackUris={selectedTrackUris}
+        busy={busy}
         onConfirm={() => void handleAddSelectedTracks()}
-        body={
-          <ThemedView style={{ height: 480, gap: 10 }}>
-            <MusicLibraryControls
-              searchText={library.searchText}
-              setSearchText={library.handleSearchChange}
-              trackCount={
-                library.showFavoritesOnly
-                  ? library.favoriteTracks.length
-                  : library.tracks.length
-              }
-              sortMode={library.sortMode}
-              sortOptions={library.sortOptions}
-              onSortChange={library.handleSortChange}
-              hideShortTracks={library.hideShortTracks}
-              setHideShortTracks={library.setHideShortTracks}
-              hideTracksUnder30Seconds={library.hideTracksUnder30Seconds}
-              setHideTracksUnder30Seconds={library.setHideTracksUnder30Seconds}
-              hideCallRecordings={library.hideCallRecordings}
-              setHideCallRecordings={library.setHideCallRecordings}
-              showFavoritesOnly={library.showFavoritesOnly}
-              favoritesLoaded={library.favoritesLoaded}
-              onToggleFavorites={() =>
-                library.setShowFavoritesOnly(!library.showFavoritesOnly)
-              }
-              viewMode={library.viewMode}
-              setViewMode={library.setViewMode}
-              showViewModeControls={false}
-            />
-            {library.permissionGranted === false ? (
-              <ThemedView style={{ gap: 12, padding: 16 }}>
-                <ThemedText>{t("music.permission-description")}</ThemedText>
-                <CustomButton
-                  title={t("music.grant-permission")}
-                  onPress={() => void library.requestMusicPermission()}
-                />
-              </ThemedView>
-            ) : (
-              <FlatList
-                data={filteredLibraryTracks}
-                keyExtractor={(track) => track.uri}
-                style={{ flex: 1 }}
-                contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
-                keyboardShouldPersistTaps="handled"
-                renderItem={({ item }) => {
-                  const selected = selectedTrackUris.includes(item.uri);
-                  return (
-                    <PressedButton
-                      accessibilityRole="button"
-                      accessibilityLabel={`${item.title}, ${item.artist || t("music.unknown-artist")}`}
-                      accessibilityState={{ selected }}
-                      onPress={() => toggleTrackSelection(item.uri)}
-                      style={{
-                        minHeight: 44,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 10,
-                        padding: 12,
-                        borderRadius: 14,
-                        borderWidth: 1,
-                        borderColor: theme.outline,
-                        backgroundColor: theme.primaryContainer,
-                      }}
-                    >
-                      <Ionicons
-                        name={selected ? "checkbox" : "square-outline"}
-                        size={22}
-                        color={
-                          selected ? theme.primary : theme.onPrimaryContainer
-                        }
-                      />
-                      <ThemedView style={{ flex: 1 }}>
-                        <ThemedText
-                          bold
-                          numberOfLines={1}
-                          style={{ color: theme.onPrimaryContainer }}
-                        >
-                          {item.title}
-                        </ThemedText>
-                        <ThemedText
-                          type={TextType.SM}
-                          numberOfLines={1}
-                          style={{ color: theme.onPrimaryContainer }}
-                        >
-                          {item.artist || t("music.unknown-artist")}
-                        </ThemedText>
-                      </ThemedView>
-                    </PressedButton>
-                  );
-                }}
-                ListEmptyComponent={
-                  <EmptyMessage
-                    title={t("music.library-tracks-empty-title")}
-                    description={t("music.library-tracks-empty-description")}
-                  />
-                }
-              />
-            )}
-          </ThemedView>
-        }
+        onToggleTrack={toggleTrackSelection}
       />
 
       <CustomModal
@@ -1216,95 +1114,4 @@ function ActionMenuItem({
       textColor={color ?? theme.onSecondaryContainer}
     />
   );
-}
-
-function EmptyMessage({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  const { motionPreferences, reducedMotion } = useInteractionPreferences();
-  const motionSettings = resolveMusicMotionPreferences(
-    motionPreferences,
-    reducedMotion,
-  );
-  const { theme } = useTheme();
-  return (
-    <ThemedView style={{ alignItems: "center", gap: 8, padding: 32 }}>
-      <Animated.View
-        entering={
-          motionSettings.entranceAnimations
-            ? FadeInDown.duration(motion.music.emptyStateDuration)
-            : undefined
-        }
-        style={{
-          width: 64,
-          height: 64,
-          borderRadius: 32,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: theme.primaryContainer,
-        }}
-      >
-        <Ionicons
-          name="musical-notes"
-          size={30}
-          color={theme.onPrimaryContainer}
-        />
-      </Animated.View>
-      <ThemedText bold>{title}</ThemedText>
-      <ThemedText type={TextType.SM} style={{ textAlign: "center" }}>
-        {description}
-      </ThemedText>
-    </ThemedView>
-  );
-}
-
-function parseM3U(content: string, libraryTracks: AudioTrack[]) {
-  const tracks: AudioTrack[] = [];
-  const seenUris = new Set<string>();
-  const trackByUri = new Map(
-    libraryTracks.map((track) => [track.uri, track] as const),
-  );
-  let title = "";
-  let artist: string | undefined;
-  let duration: number | undefined;
-
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (line.startsWith("#EXTINF:")) {
-      const comma = line.indexOf(",");
-      const metadata = comma >= 0 ? line.slice(comma + 1).trim() : "";
-      const seconds = Number(line.slice("#EXTINF:".length, comma));
-      duration = Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
-      const separator = metadata.indexOf(" - ");
-      artist = separator > 0 ? metadata.slice(0, separator).trim() : undefined;
-      title = separator > 0 ? metadata.slice(separator + 3).trim() : metadata;
-      continue;
-    }
-    if (line.startsWith("#")) continue;
-    if (!/^(file|content):\/\//i.test(line) || seenUris.has(line)) {
-      title = "";
-      artist = undefined;
-      duration = undefined;
-      continue;
-    }
-    seenUris.add(line);
-    const existing = trackByUri.get(line);
-    tracks.push({
-      ...(existing ?? {}),
-      uri: line,
-      title: existing?.title || title || line.split("/").pop() || line,
-      artist: existing?.artist || artist,
-      duration: existing?.duration ?? duration,
-      kind: "music",
-    });
-    title = "";
-    artist = undefined;
-    duration = undefined;
-  }
-  return tracks;
 }

@@ -1,17 +1,20 @@
-import { getNextQueuedDownload } from "../services/media-tools/downloadQueue.ts";
+import {
+getNextQueuedDownload,
+recoverInterruptedDownload,
+} from "../services/media-tools/downloadQueue.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  filenameFromUrl,
-  sanitizeMediaFilename,
+filenameFromUrl,
+sanitizeMediaFilename,
 } from "../utils/media-tools/filenameSanitizer.ts";
 import {
-  isSupportedMediaMimeType,
-  normalizeMediaUrl,
+isSupportedMediaMimeType,
+normalizeMediaUrl,
 } from "../utils/media-tools/urlValidator.ts";
 import {
-  getRecommendedYoutubeFormat,
-  getYoutubeFormats,
+getRecommendedYoutubeFormat,
+getYoutubeFormats,
 } from "../utils/media-tools/youtubeFormats.ts";
 import { getDownloadProgressRatio } from "../utils/media-tools/downloadProgress.ts";
 import { FEATURE_MAP } from "../features/featureRegistry.ts";
@@ -208,4 +211,28 @@ test("the queue starts the oldest queued item and skips paused or failed work", 
   const next = { status: "queued", createdAt: 3 };
   assert.equal(getNextQueuedDownload([next, paused, failed, first]), first);
   assert.equal(getNextQueuedDownload([paused, failed]), undefined);
+});
+
+test("restart preserves resumable partials and discards incomplete downloads without resume state", () => {
+  const resumeState = { offset: 2048 };
+  const resumable = {
+    status: "downloading",
+    resumeState,
+    error: null,
+    downloadedBytes: 2048,
+  };
+  assert.deepEqual(recoverInterruptedDownload(resumable), {
+    item: { ...resumable, status: "paused" },
+    discardPartial: false,
+  });
+  const interrupted = recoverInterruptedDownload({
+    ...resumable,
+    resumeState: null,
+  });
+  assert.equal(interrupted?.item.status, "failed");
+  assert.equal(interrupted?.discardPartial, true);
+  assert.equal(
+    recoverInterruptedDownload({ ...resumable, status: "completed" }),
+    null,
+  );
 });

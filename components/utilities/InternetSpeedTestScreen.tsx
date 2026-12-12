@@ -1,60 +1,23 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useState } from "react";
+import type { SpeedTestResult } from "@/services/speed-test/history";
+import { useInternetSpeedTest } from "@/hooks/utilities/useInternetSpeedTest";
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomScrollView from "@/components/CustomScrollView";
-import { TextType, ThemedText } from "@/components/ThemedText";
+import { TextType,ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import CustomButton from "@/components/CustomButton";
 import IconButton from "@/components/IconButton";
 import PressedButton from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
-import { NetworkStateType, useNetworkState } from "expo-network";
+import { NetworkStateType,useNetworkState } from "expo-network";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ActivityIndicator,
-  Alert,
-  View,
-  useWindowDimensions,
+ActivityIndicator,
+Alert,
+View,
+useWindowDimensions,
 } from "react-native";
-
-const HISTORY_KEY = "internet-speed-test-history-v1";
-const DOWNLOAD_CHUNK_BYTES = 200_000;
-const UPLOAD_CHUNK_BYTES = 500_000;
-const MAX_RESULTS = 100;
-const TEST_URL = "https://speed.cloudflare.com";
-
-type TestStage = "idle" | "latency" | "download" | "upload" | "saving";
-
-type SpeedTestResult = {
-  id: string;
-  at: number;
-  downloadMbps: number;
-  uploadMbps: number | null;
-  latencyMs: number;
-  jitterMs: number;
-  connectionType: NetworkStateType;
-};
-
-function isSpeedTestResult(value: unknown): value is SpeedTestResult {
-  if (!value || typeof value !== "object") return false;
-  const result = value as Partial<SpeedTestResult>;
-  return (
-    typeof result.id === "string" &&
-    typeof result.at === "number" &&
-    typeof result.downloadMbps === "number" &&
-    (result.uploadMbps === null || typeof result.uploadMbps === "number") &&
-    typeof result.latencyMs === "number" &&
-    typeof result.jitterMs === "number" &&
-    typeof result.connectionType === "string"
-  );
-}
-
-function average(values: number[]) {
-  return values.length
-    ? values.reduce((total, value) => total + value, 0) / values.length
-    : 0;
-}
 
 function formatSpeed(value: number, useBurmese: boolean) {
   const formatted = value >= 100 ? value.toFixed(0) : value.toFixed(1);
@@ -80,226 +43,31 @@ export default function InternetSpeedTestScreen() {
     networkState.type ?? NetworkStateType.UNKNOWN
   ).toLowerCase();
   const connectionType = t(`utilities.network.type-label.${connectionTypeKey}`);
-  const [results, setResults] = useState<SpeedTestResult[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(true);
-  const [historyFailed, setHistoryFailed] = useState(false);
-  const [historySaveFailed, setHistorySaveFailed] = useState(false);
-  const [stage, setStage] = useState<TestStage>("idle");
-  const [currentSpeed, setCurrentSpeed] = useState(0);
-  const [speedSamples, setSpeedSamples] = useState<number[]>([]);
-  const [progress, setProgress] = useState(0);
-  const [latencyMs, setLatencyMs] = useState<number | null>(null);
-  const [jitterMs, setJitterMs] = useState<number | null>(null);
-  const [downloadMbps, setDownloadMbps] = useState<number | null>(null);
-  const [uploadMbps, setUploadMbps] = useState<number | null>(null);
-  const [testError, setTestError] = useState("");
-  const [uploadFailed, setUploadFailed] = useState(false);
-  const [cancelled, setCancelled] = useState(false);
-  const controllerRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void AsyncStorage.getItem(HISTORY_KEY)
-      .then((raw) => {
-        if (!raw) return [];
-        const parsed: unknown = JSON.parse(raw);
-        if (!Array.isArray(parsed) || !parsed.every(isSpeedTestResult)) {
-          throw new Error("Invalid speed-test history");
-        }
-        return parsed.slice(-MAX_RESULTS).reverse();
-      })
-      .then((savedResults) => {
-        if (active) setResults(savedResults);
-      })
-      .catch((error) => {
-        console.error("Failed to load speed-test history:", error);
-        if (active) setHistoryFailed(true);
-      })
-      .finally(() => {
-        if (active) setHistoryLoading(false);
-      });
-    return () => {
-      active = false;
-      controllerRef.current?.abort();
-    };
-  }, []);
-
-  const saveResults = async (nextResults: SpeedTestResult[]) => {
-    setResults(nextResults);
-    try {
-      await AsyncStorage.setItem(
-        HISTORY_KEY,
-        JSON.stringify(nextResults.slice(0, MAX_RESULTS).reverse()),
-      );
-      setHistorySaveFailed(false);
-    } catch (error) {
-      console.error("Failed to save speed-test history:", error);
-      setHistorySaveFailed(true);
-    }
-  };
-
-  const measureLatency = async (signal: AbortSignal) => {
-    const measurements: number[] = [];
-    for (let index = 0; index < 5; index++) {
-      const start = Date.now();
-      const response = await fetch(
-        `${TEST_URL}/__down?bytes=0&cache=${Date.now()}-${index}`,
-        { signal, headers: { "Cache-Control": "no-cache" } },
-      );
-      if (!response.ok)
-        throw new Error(`Latency probe failed: ${response.status}`);
-      await response.arrayBuffer();
-      measurements.push(Date.now() - start);
-      setProgress((index + 1) / 12);
-    }
-    const latency = average(measurements);
-    const jitter = average(
-      measurements
-        .slice(1)
-        .map((value, index) => Math.abs(value - measurements[index])),
-    );
-    setLatencyMs(latency);
-    setJitterMs(jitter);
-    return { latency, jitter };
-  };
-
-  const measureDownload = async (
-    signal: AbortSignal,
-    addSample: (value: number) => void,
-  ) => {
-    const samples: number[] = [];
-    for (let index = 0; index < 5; index++) {
-      const start = Date.now();
-      const response = await fetch(
-        `${TEST_URL}/__down?bytes=${DOWNLOAD_CHUNK_BYTES}&cache=${Date.now()}-${index}`,
-        { signal, headers: { "Cache-Control": "no-cache" } },
-      );
-      if (!response.ok) {
-        throw new Error(`Download test failed: ${response.status}`);
-      }
-      const data = await response.arrayBuffer();
-      const elapsed = Math.max(1, Date.now() - start);
-      const measured = (data.byteLength * 8) / (elapsed * 1000);
-      samples.push(measured);
-      addSample(measured);
-      setProgress((5 + index + 1) / 12);
-    }
-    return average(samples);
-  };
-
-  const measureUpload = async (
-    signal: AbortSignal,
-    addSample: (value: number) => void,
-  ) => {
-    const payload = new Uint8Array(UPLOAD_CHUNK_BYTES);
-    const samples: number[] = [];
-    for (let index = 0; index < 2; index++) {
-      const start = Date.now();
-      const response = await fetch(`${TEST_URL}/__up`, {
-        method: "POST",
-        body: payload,
-        signal,
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "Cache-Control": "no-cache",
-        },
-      });
-      if (!response.ok)
-        throw new Error(`Upload test failed: ${response.status}`);
-      await response.arrayBuffer();
-      const elapsed = Math.max(1, Date.now() - start);
-      const measured = (payload.byteLength * 8) / (elapsed * 1000);
-      samples.push(measured);
-      addSample(measured);
-      setProgress((10 + index + 1) / 12);
-    }
-    return average(samples);
-  };
-
-  const startTest = async () => {
-    if (networkState.isConnected === false) {
-      setTestError(t("utilities.speed-test.no-connection"));
-      return;
-    }
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, 60_000);
-    setTestError("");
-    setUploadFailed(false);
-    setCancelled(false);
-    setLatencyMs(null);
-    setJitterMs(null);
-    setDownloadMbps(null);
-    setUploadMbps(null);
-    setCurrentSpeed(0);
-    setSpeedSamples([]);
-    setProgress(0);
-    let latency = 0;
-    let jitter = 0;
-    let download = 0;
-    let upload: number | null = null;
-    const addSample = (sample: number) => {
-      setCurrentSpeed(sample);
-      setSpeedSamples((current) => [...current.slice(-29), sample]);
-    };
-    try {
-      setStage("latency");
-      ({ latency, jitter } = await measureLatency(controller.signal));
-      setStage("download");
-      download = await measureDownload(controller.signal, addSample);
-      setDownloadMbps(download);
-      setStage("upload");
-      try {
-        upload = await measureUpload(controller.signal, addSample);
-        setUploadMbps(upload);
-      } catch (error) {
-        if (controller.signal.aborted) throw error;
-        console.error("Speed-test upload measurement failed:", error);
-        setUploadFailed(true);
-      }
-      if (!controller.signal.aborted) {
-        setStage("saving");
-        setProgress(1);
-        const result: SpeedTestResult = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          at: Date.now(),
-          downloadMbps: download,
-          uploadMbps: upload,
-          latencyMs: latency,
-          jitterMs: jitter,
-          connectionType: networkState.type ?? NetworkStateType.UNKNOWN,
-        };
-        await saveResults([result, ...results].slice(0, MAX_RESULTS));
-      }
-    } catch (error) {
-      if (controller.signal.aborted && !timedOut) {
-        setCancelled(true);
-      } else {
-        console.error("Internet speed test failed:", error);
-        setTestError(
-          timedOut
-            ? t("utilities.speed-test.timeout")
-            : t("utilities.speed-test.failed"),
-        );
-      }
-    } finally {
-      clearTimeout(timeout);
-      controllerRef.current = null;
-      setStage("idle");
-      setProgress(1);
-    }
-  };
-
-  const cancelTest = () => controllerRef.current?.abort();
-
-  const deleteResult = async (id: string) => {
-    const next = results.filter((result) => result.id !== id);
-    await saveResults(next);
-  };
+  const {
+    results,
+    historyLoading,
+    historyFailed,
+    historySaveFailed,
+    stage,
+    currentSpeed,
+    speedSamples,
+    progress,
+    latencyMs,
+    jitterMs,
+    downloadMbps,
+    uploadMbps,
+    failure,
+    uploadFailed,
+    cancelled,
+    startTest,
+    cancelTest,
+    deleteResult,
+    clearResults,
+  } = useInternetSpeedTest(
+    networkState.isConnected,
+    networkState.type ?? NetworkStateType.UNKNOWN,
+  );
+  const testError = failure ? t(`utilities.speed-test.${failure}`) : "";
 
   const clearHistory = () => {
     Alert.alert(
@@ -310,7 +78,7 @@ export default function InternetSpeedTestScreen() {
         {
           text: t("utilities.speed-test.clear"),
           style: "destructive",
-          onPress: () => void saveResults([]),
+          onPress: () => void clearResults(),
         },
       ],
     );
@@ -460,14 +228,19 @@ export default function InternetSpeedTestScreen() {
 
           <PressedButton
             accessibilityRole="button"
-            accessibilityLabel={stage === "idle"
-              ? t("utilities.speed-test.start")
-              : t("utilities.speed-test.cancel")}
+            accessibilityLabel={
+              stage === "idle"
+                ? t("utilities.speed-test.start")
+                : t("utilities.speed-test.cancel")
+            }
             accessibilityState={{
-              disabled: stage === "saving" || (stage === "idle" && historyLoading),
+              disabled:
+                stage === "saving" || (stage === "idle" && historyLoading),
               busy: stage !== "idle",
             }}
-            disabled={stage === "saving" || (stage === "idle" && historyLoading)}
+            disabled={
+              stage === "saving" || (stage === "idle" && historyLoading)
+            }
             onPress={stage === "idle" ? () => void startTest() : cancelTest}
             style={{
               minHeight: 52,
