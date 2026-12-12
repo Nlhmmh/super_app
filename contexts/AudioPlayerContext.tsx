@@ -1,3 +1,9 @@
+import { usePlaybackHistory } from "@/hooks/music/usePlaybackHistory";
+import { usePlaybackLockScreen } from "@/hooks/music/usePlaybackLockScreen";
+import {
+  isMusicTrack,
+  hasSameLockScreenOptions,
+} from "@/services/music/playbackLockScreen";
 import {
   prepareNativePlayback,
   requestVisualizerPermission,
@@ -17,11 +23,6 @@ import {
   type AudioPlaylistStatus,
   type AudioPlaylistLoopMode,
 } from "expo-audio";
-import {
-  addPlaybackTime,
-  createPlaybackEvent,
-  finishPlaybackEvent,
-} from "@/services/music/playbackHistoryStore";
 import { shouldClearPlaylistPlaybackIntent } from "@/components/music/musicPlaybackUtils";
 import React, {
   createContext,
@@ -57,19 +58,6 @@ export type AudioTrack = {
   kind?: "radio" | "music";
   [key: string]: unknown;
 };
-
-const isMusicTrack = (track: AudioTrack) =>
-  track.kind === "music" || !track.station;
-
-const hasSameLockScreenOptions = (
-  activeTrack: AudioTrack | null,
-  activeQueueLength: number,
-  nextTrack: AudioTrack,
-  nextQueueLength: number,
-) =>
-  activeTrack !== null &&
-  isMusicTrack(activeTrack) === isMusicTrack(nextTrack) &&
-  activeQueueLength > 1 === nextQueueLength > 1;
 
 type AudioPlayerContextValue = {
   currentTrack: AudioTrack | null;
@@ -130,7 +118,6 @@ export function AudioPlayerProvider({
     useState<AudioPlaylistLoopMode>("none");
   const [shuffleEnabled, setShuffleEnabledState] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
   const [visualizerEnabled, setVisualizerEnabled] = useState(false);
   const [visualizerError, setVisualizerError] = useState<string | null>(null);
 
@@ -143,7 +130,13 @@ export function AudioPlayerProvider({
   const queueRef = useRef<AudioTrack[]>([]);
   const originalQueueRef = useRef<AudioTrack[]>([]);
   const shuffleEnabledRef = useRef(false);
-  const activeMetadataTrackRef = useRef<AudioTrack | null>(null);
+  const {
+    getActiveMetadataTrack,
+    clearPlaylistLockScreen,
+    clearVisualizerLockScreen,
+    setLockScreenControls,
+    setVisualizerLockScreen,
+  } = usePlaybackLockScreen(playerRef, visualizerPlayer, queueRef);
   const pendingPlayTrackUriRef = useRef<string | null>(null);
   const playbackStartedRef = useRef(false);
   const pendingPlayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -151,124 +144,18 @@ export function AudioPlayerProvider({
   );
   const playAttemptIdRef = useRef(0);
   const failedTrackUriRef = useRef<string | null>(null);
-  const listenSessionRef = useRef<{
-    id: string;
-    track: AudioTrack;
-    lastPosition: number;
-    pendingSeconds: number;
-  } | null>(null);
   const visualizerModeRef = useRef(false);
   const visualizerAutoStartAttemptedRef = useRef(false);
   const visualizerIndexRef = useRef(0);
   const repeatModeRef = useRef<AudioPlaylistLoopMode>("none");
   const volumeRef = useRef(1);
-  const trackingOperationsRef = useRef<Promise<void>>(Promise.resolve());
+  const {
+    historyError,
+    closeForTrackChange,
+    closeListenSession,
+    trackListenProgress,
+  } = usePlaybackHistory();
 
-  const enqueueTrackingOperation = useCallback(
-    (operation: () => Promise<void>) => {
-      trackingOperationsRef.current = trackingOperationsRef.current
-        .then(operation)
-        .then(() =>
-          setHistoryError((currentError) =>
-            currentError ? null : currentError,
-          ),
-        )
-        .catch((trackingError: unknown) => {
-          console.error(
-            "Failed to record music playback history:",
-            trackingError,
-          );
-          setHistoryError(
-            trackingError instanceof Error
-              ? trackingError.message
-              : "Failed to record playback history",
-          );
-        });
-    },
-    [],
-  );
-
-  const closeListenSession = useCallback(
-    (reason: "completed" | "skipped" | "paused" | "stopped") => {
-      const session = listenSessionRef.current;
-      if (!session) return;
-      listenSessionRef.current = null;
-      const pendingSeconds = session.pendingSeconds;
-      const endedAt = Date.now();
-      enqueueTrackingOperation(async () => {
-        if (pendingSeconds > 0) {
-          await addPlaybackTime(session.id, pendingSeconds);
-        }
-        await finishPlaybackEvent(session.id, endedAt, reason);
-      });
-    },
-    [enqueueTrackingOperation],
-  );
-
-  const trackListenProgress = useCallback(
-    (
-      track: AudioTrack | null,
-      status: Pick<
-        AudioStatus,
-        "playing" | "isLoaded" | "isBuffering" | "currentTime" | "didJustFinish"
-      >,
-    ) => {
-      if (status.isBuffering) return;
-      const shouldTrack =
-        status.playing &&
-        status.isLoaded &&
-        !status.didJustFinish &&
-        track !== null &&
-        isMusicTrack(track);
-      const activeSession = listenSessionRef.current;
-      if (
-        activeSession &&
-        (!shouldTrack || activeSession.track.uri !== track?.uri)
-      ) {
-        closeListenSession(
-          status.didJustFinish
-            ? "completed"
-            : status.playing
-              ? "skipped"
-              : "paused",
-        );
-      }
-
-      if (shouldTrack && track) {
-        const session = listenSessionRef.current;
-        if (!session) {
-          const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-          listenSessionRef.current = {
-            id,
-            track,
-            lastPosition: status.currentTime,
-            pendingSeconds: 0,
-          };
-          enqueueTrackingOperation(() =>
-            createPlaybackEvent(id, track, Date.now()),
-          );
-        } else if (session.track.uri === track.uri) {
-          const delta = status.currentTime - session.lastPosition;
-          session.lastPosition = status.currentTime;
-          if (delta > 0 && delta <= 2.5) {
-            session.pendingSeconds += delta;
-          }
-          if (session.pendingSeconds >= 15) {
-            const pendingSeconds = session.pendingSeconds;
-            session.pendingSeconds = 0;
-            enqueueTrackingOperation(() =>
-              addPlaybackTime(session.id, pendingSeconds),
-            );
-          }
-        }
-      }
-
-      if (status.didJustFinish && listenSessionRef.current) {
-        closeListenSession("completed");
-      }
-    },
-    [closeListenSession, enqueueTrackingOperation],
-  );
   const clearPendingPlayTimeout = useCallback(() => {
     if (pendingPlayTimeoutRef.current) {
       clearTimeout(pendingPlayTimeoutRef.current);
@@ -285,15 +172,14 @@ export function AudioPlayerProvider({
       failedTrackUriRef.current = uri;
       playlistWasPlayingRef.current = false;
       playerRef.pause();
-      playerRef.clearLockScreenControls();
-      activeMetadataTrackRef.current = null;
+      clearPlaylistLockScreen();
       setIsPlaying(false);
       setIsLoading(false);
       setPosition(0);
       setDuration(0);
       setError(message);
     },
-    [clearPendingPlayTimeout, playerRef],
+    [clearPendingPlayTimeout, playerRef, clearPlaylistLockScreen],
   );
 
   const loadCurrentStation = useCallback(async () => {
@@ -344,36 +230,6 @@ export function AudioPlayerProvider({
     }
   }, []);
 
-  const setLockScreenControls = useCallback(
-    (track: AudioTrack | null) => {
-      if (!track) return;
-
-      const isMusic = isMusicTrack(track);
-      const artist =
-        typeof track.artist === "string" && track.artist.trim()
-          ? track.artist.trim()
-          : undefined;
-      const metadata = {
-        title: track.title || "Audio",
-        artist: artist || (track.station ? "Super App" : undefined),
-        albumTitle: track.album || (track.station ? "Radio" : undefined),
-        artworkUrl: track.artwork || undefined,
-      };
-
-      if (activeMetadataTrackRef.current) {
-        playerRef.updateLockScreenMetadata(metadata);
-      } else {
-        playerRef.setActiveForLockScreen(true, metadata, {
-          isLiveStream: !isMusic,
-          showNextTrack: isMusic && queueRef.current.length > 1,
-          showPreviousTrack: isMusic && queueRef.current.length > 1,
-        });
-      }
-      activeMetadataTrackRef.current = track;
-    },
-    [playerRef],
-  );
-
   const waitForVisualizerLoad = useCallback(async () => {
     if (visualizerPlayer.isLoaded) return;
     await new Promise<void>((resolve, reject) => {
@@ -418,9 +274,7 @@ export function AudioPlayerProvider({
       if (!track || !isMusicTrack(track)) {
         throw new Error("The selected queue item is not a local music track");
       }
-      if (listenSessionRef.current?.track.uri !== track.uri) {
-        closeListenSession(endReason);
-      }
+      closeForTrackChange(track.uri, endReason);
       visualizerIndexRef.current = index;
       setCurrentTrack(track);
       setPosition(startPosition * 1000);
@@ -431,20 +285,16 @@ export function AudioPlayerProvider({
       visualizerPlayer.volume = volumeRef.current;
       visualizerPlayer.loop = repeatModeRef.current === "single";
       await visualizerPlayer.seekTo(startPosition);
-      visualizerPlayer.setActiveForLockScreen(
-        true,
-        {
-          title: track.title || "Audio",
-          artist: track.artist,
-          albumTitle: track.album,
-          artworkUrl: track.artwork,
-        },
-        { showNextTrack: false, showPreviousTrack: false },
-      );
+      setVisualizerLockScreen(track);
       if (shouldPlay) visualizerPlayer.play();
       return track;
     },
-    [closeListenSession, visualizerPlayer, waitForVisualizerLoad],
+    [
+      closeForTrackChange,
+      setVisualizerLockScreen,
+      visualizerPlayer,
+      waitForVisualizerLoad,
+    ],
   );
 
   const startVisualizer = useCallback(async () => {
@@ -474,8 +324,7 @@ export function AudioPlayerProvider({
       }
       const wasPlaying = status.playing;
       playerRef.pause();
-      playerRef.clearLockScreenControls();
-      activeMetadataTrackRef.current = null;
+      clearPlaylistLockScreen();
       visualizerModeRef.current = true;
       setVisualizerEnabled(true);
       const selectedIndex = Math.max(
@@ -497,7 +346,7 @@ export function AudioPlayerProvider({
       setVisualizerEnabled(false);
       setVisualizerError("sampling-start-failed");
       visualizerPlayer.pause();
-      visualizerPlayer.clearLockScreenControls();
+      clearVisualizerLockScreen();
       if (status.playing) {
         playerRef.play();
         setLockScreenControls(track);
@@ -505,11 +354,13 @@ export function AudioPlayerProvider({
       return false;
     }
   }, [
-    currentTrack,
     playerRef,
+    currentTrack,
+    clearPlaylistLockScreen,
     selectVisualizerTrack,
-    setLockScreenControls,
     visualizerPlayer,
+    clearVisualizerLockScreen,
+    setLockScreenControls,
   ]);
 
   const stopVisualizer = useCallback(async () => {
@@ -526,7 +377,7 @@ export function AudioPlayerProvider({
     setVisualizerEnabled(false);
     setVisualizerError(null);
     visualizerPlayer.pause();
-    visualizerPlayer.clearLockScreenControls();
+    clearVisualizerLockScreen();
     if (!track || index < 0) return;
     try {
       playerRef.pause();
@@ -548,7 +399,12 @@ export function AudioPlayerProvider({
           : "Could not restore playback after visualization",
       );
     }
-  }, [playerRef, setLockScreenControls, visualizerPlayer]);
+  }, [
+    clearVisualizerLockScreen,
+    playerRef,
+    setLockScreenControls,
+    visualizerPlayer,
+  ]);
 
   const updateTrackArtist = useCallback(
     (uri: string, artist: string, artwork?: string) => {
@@ -603,12 +459,17 @@ export function AudioPlayerProvider({
         ...(shouldUpdateArtwork ? { artwork: nextArtwork } : {}),
       };
       setCurrentTrack(updatedTrack);
-      if (activeMetadataTrackRef.current?.uri === uri) {
+      if (getActiveMetadataTrack()?.uri === uri) {
         setLockScreenControls(updatedTrack);
       }
       void saveCurrentStation(updatedTrack);
     },
-    [currentTrack, saveCurrentStation, setLockScreenControls],
+    [
+      getActiveMetadataTrack,
+      currentTrack,
+      saveCurrentStation,
+      setLockScreenControls,
+    ],
   );
 
   const loadTrack = useCallback(
@@ -624,21 +485,18 @@ export function AudioPlayerProvider({
           await selectVisualizerTrack(0, true);
           return;
         }
-        if (listenSessionRef.current?.track.uri !== track.uri) {
-          closeListenSession("skipped");
-        }
+        closeForTrackChange(track.uri, "skipped");
         failedTrackUriRef.current = null;
         playerRef.pause();
         if (
           !hasSameLockScreenOptions(
-            activeMetadataTrackRef.current,
+            getActiveMetadataTrack(),
             queueRef.current.length,
             track,
             1,
           )
         ) {
-          playerRef.clearLockScreenControls();
-          activeMetadataTrackRef.current = null;
+          clearPlaylistLockScreen();
         }
         playerRef.clear();
         queueRef.current = [track];
@@ -656,7 +514,13 @@ export function AudioPlayerProvider({
         throw err;
       }
     },
-    [closeListenSession, playerRef, selectVisualizerTrack],
+    [
+      closeForTrackChange,
+      playerRef,
+      getActiveMetadataTrack,
+      selectVisualizerTrack,
+      clearPlaylistLockScreen,
+    ],
   );
 
   const replaceQueue = useCallback(
@@ -699,9 +563,7 @@ export function AudioPlayerProvider({
           queueRef.current[status.currentIndex] ?? currentTrack;
         const selectedTrack =
           tracks.find((track) => track.uri === previousTrack?.uri) ?? tracks[0];
-        if (listenSessionRef.current?.track.uri !== selectedTrack.uri) {
-          closeListenSession("skipped");
-        }
+        closeForTrackChange(selectedTrack.uri, "skipped");
         const playbackQueue = shuffleEnabledRef.current
           ? [
               selectedTrack,
@@ -726,14 +588,13 @@ export function AudioPlayerProvider({
         playerRef.pause();
         if (
           !hasSameLockScreenOptions(
-            activeMetadataTrackRef.current,
+            getActiveMetadataTrack(),
             queueRef.current.length,
             selectedTrack,
             playbackQueue.length,
           )
         ) {
-          playerRef.clearLockScreenControls();
-          activeMetadataTrackRef.current = null;
+          clearPlaylistLockScreen();
         }
         playerRef.clear();
         queueRef.current = playbackQueue;
@@ -759,12 +620,14 @@ export function AudioPlayerProvider({
       }
     },
     [
-      clearPendingPlayTimeout,
-      closeListenSession,
-      currentTrack,
       playerRef,
+      currentTrack,
+      closeForTrackChange,
+      clearPendingPlayTimeout,
+      getActiveMetadataTrack,
+      visualizerPlayer.currentStatus,
       selectVisualizerTrack,
-      visualizerPlayer,
+      clearPlaylistLockScreen,
     ],
   );
 
@@ -858,14 +721,13 @@ export function AudioPlayerProvider({
         playerRef.pause();
         if (
           !hasSameLockScreenOptions(
-            activeMetadataTrackRef.current,
+            getActiveMetadataTrack(),
             currentQueue.length,
             current,
             nextQueue.length,
           )
         ) {
-          playerRef.clearLockScreenControls();
-          activeMetadataTrackRef.current = null;
+          clearPlaylistLockScreen();
         }
         playerRef.clear();
         nextQueue.forEach((queuedTrack) => {
@@ -886,7 +748,13 @@ export function AudioPlayerProvider({
         throw err;
       }
     },
-    [currentTrack, playerRef, replaceQueue],
+    [
+      playerRef,
+      currentTrack,
+      replaceQueue,
+      getActiveMetadataTrack,
+      clearPlaylistLockScreen,
+    ],
   );
 
   const play = useCallback(
@@ -956,9 +824,7 @@ export function AudioPlayerProvider({
           await saveCurrentStation(selectedTrack);
           return;
         }
-        if (listenSessionRef.current?.track.uri !== selectedTrack.uri) {
-          closeListenSession("skipped");
-        }
+        closeForTrackChange(selectedTrack.uri, "skipped");
 
         clearPendingPlayTimeout();
         attemptId = ++playAttemptIdRef.current;
@@ -991,14 +857,13 @@ export function AudioPlayerProvider({
           );
           if (
             !hasSameLockScreenOptions(
-              activeMetadataTrackRef.current,
+              getActiveMetadataTrack(),
               queueRef.current.length,
               selectedTrack,
               playbackQueue.length,
             )
           ) {
-            playerRef.clearLockScreenControls();
-            activeMetadataTrackRef.current = null;
+            clearPlaylistLockScreen();
           }
           playerRef.clear();
           queueRef.current = playbackQueue;
@@ -1068,15 +933,17 @@ export function AudioPlayerProvider({
     },
     [
       currentTrack,
+      closeForTrackChange,
       clearPendingPlayTimeout,
-      closeListenSession,
-      failPlayback,
-      loadTrack,
       playerRef,
-      saveCurrentStation,
-      selectVisualizerTrack,
       setLockScreenControls,
+      saveCurrentStation,
       visualizerPlayer,
+      selectVisualizerTrack,
+      getActiveMetadataTrack,
+      clearPlaylistLockScreen,
+      loadTrack,
+      failPlayback,
     ],
   );
 
@@ -1272,8 +1139,7 @@ export function AudioPlayerProvider({
         return;
       }
       playerRef.pause();
-      playerRef.clearLockScreenControls();
-      activeMetadataTrackRef.current = null;
+      clearPlaylistLockScreen();
       pendingPlayTrackUriRef.current = null;
       playbackStartedRef.current = false;
       failedTrackUriRef.current = null;
@@ -1286,9 +1152,10 @@ export function AudioPlayerProvider({
       setError(err instanceof Error ? err.message : "Failed to stop audio");
     }
   }, [
-    clearPendingPlayTimeout,
     closeListenSession,
+    clearPendingPlayTimeout,
     playerRef,
+    clearPlaylistLockScreen,
     visualizerPlayer,
   ]);
 
@@ -1476,7 +1343,7 @@ export function AudioPlayerProvider({
         setCurrentTrack(track);
         if (
           track.uri !== failedTrackUriRef.current &&
-          activeMetadataTrackRef.current?.uri !== track.uri
+          getActiveMetadataTrack()?.uri !== track.uri
         ) {
           setLockScreenControls(track);
           void saveCurrentStation(track);
@@ -1484,13 +1351,14 @@ export function AudioPlayerProvider({
       }
     },
     [
-      clearPendingPlayTimeout,
-      failPlayback,
       trackListenProgress,
-      saveCurrentStation,
-      playerRef,
       readVisualizerVolume,
+      playerRef,
+      failPlayback,
+      clearPendingPlayTimeout,
+      getActiveMetadataTrack,
       setLockScreenControls,
+      saveCurrentStation,
     ],
   );
 
@@ -1553,12 +1421,14 @@ export function AudioPlayerProvider({
       clearPendingPlayTimeout();
       closeListenSession("stopped");
       playerRef.pause();
-      playerRef.clearLockScreenControls();
+      clearPlaylistLockScreen();
       visualizerPlayer.pause();
-      visualizerPlayer.clearLockScreenControls();
+      clearVisualizerLockScreen();
     };
   }, [
     clearPendingPlayTimeout,
+    clearPlaylistLockScreen,
+    clearVisualizerLockScreen,
     closeListenSession,
     handlePlaylistStatus,
     playerRef,
@@ -1585,19 +1455,19 @@ export function AudioPlayerProvider({
     visualizerModeRef.current = false;
     setVisualizerEnabled(false);
     visualizerPlayer.pause();
-    visualizerPlayer.clearLockScreenControls();
+    clearVisualizerLockScreen();
     playAttemptIdRef.current += 1;
     clearPendingPlayTimeout();
     await clearCurrentStation();
     playerRef.pause();
-    playerRef.clearLockScreenControls();
+    clearPlaylistLockScreen();
     playerRef.clear();
     queueRef.current = [];
     originalQueueRef.current = [];
     setQueue([]);
     shuffleEnabledRef.current = false;
     setShuffleEnabledState(false);
-    activeMetadataTrackRef.current = null;
+
     pendingPlayTrackUriRef.current = null;
     playbackStartedRef.current = false;
     failedTrackUriRef.current = null;
@@ -1606,11 +1476,13 @@ export function AudioPlayerProvider({
     setPosition(0);
     setDuration(0);
   }, [
-    clearCurrentStation,
-    clearPendingPlayTimeout,
     closeListenSession,
-    playerRef,
     visualizerPlayer,
+    clearVisualizerLockScreen,
+    clearPendingPlayTimeout,
+    clearCurrentStation,
+    playerRef,
+    clearPlaylistLockScreen,
   ]);
 
   const value = useMemo<AudioPlayerContextValue>(

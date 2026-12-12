@@ -31,7 +31,7 @@ import {
   type MusicSort,
   type MusicLibraryCache,
 } from "./musicLibraryUtils";
-import { lookupMusicArtist } from "./artistLookup";
+import { lookupMusicArtist } from "@/services/music/artist/artistLookup";
 import { isUnknownArtist } from "@/utils/musicMetadata";
 
 export const useMusicLibrary = () => {
