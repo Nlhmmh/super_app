@@ -49,44 +49,16 @@ export function useChatMessages(
     streamingState.conversationId === currentConversationId &&
     !!streamingState.messageId;
 
-  const displayMessages = useMemo(() => {
-    const savedMessages = applySavedAssistantMessage(
-      messages,
-      currentConversationId,
-      savedMessageForThisChat,
-    );
-    if (!streamingForThisChat) return savedMessages;
-
-    if (
-      savedMessages.some((message) => message.id === streamingState.messageId)
-    ) {
-      return savedMessages.map((message) =>
-        message.id === streamingState.messageId
-          ? {
-              ...message,
-              content: streamingState.text,
-              status: "streaming" as const,
-            }
-          : message,
-      );
-    }
-    // First-send case: local optimistic assistant row exists before real IDs are known.
-    const last = savedMessages.at(-1);
-    if (last?.role === "assistant" && last.status === "streaming") {
-      return [
-        ...savedMessages.slice(0, -1),
-        { ...last, content: streamingState.text },
-      ];
-    }
-    return savedMessages;
-  }, [
-    messages,
-    currentConversationId,
-    savedMessageForThisChat,
-    streamingForThisChat,
-    streamingState.messageId,
-    streamingState.text,
-  ]);
+  // Keep completed rows stable. The list delivers live text only to the streaming row.
+  const displayMessages = useMemo(
+    () =>
+      applySavedAssistantMessage(
+        messages,
+        currentConversationId,
+        savedMessageForThisChat,
+      ),
+    [messages, currentConversationId, savedMessageForThisChat],
+  );
 
   return {
     setMessages,

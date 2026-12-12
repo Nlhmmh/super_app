@@ -1,12 +1,14 @@
 import IconButton from "@/components/IconButton";
-import { ThemedText } from "@/components/ThemedText";
+import PressedButton from "@/components/PressedButton";
+import { ThemedText, TextType } from "@/components/ThemedText";
 import { useTheme } from "@/theme/ThemeContext";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 
 type Props = {
+  empty: boolean;
   title: string;
   subtitle: string;
   ready: boolean;
@@ -14,8 +16,8 @@ type Props = {
   onPressNew: () => void;
   onPressMenu: () => void;
 };
-
 export function ChatHeader({
+  empty,
   title,
   subtitle,
   ready,
@@ -23,72 +25,109 @@ export function ChatHeader({
   onPressNew,
   onPressMenu,
 }: Props) {
-  const { theme } = useTheme();
+  const { theme, scheme } = useTheme();
   const { t } = useTranslation();
-
   return (
     <View
       style={{
-        paddingTop: 8,
-        paddingHorizontal: 12,
-        paddingBottom: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: theme.outlineVariant,
+        marginHorizontal: 10,
+        marginVertical: 8,
+        borderRadius: 22,
         backgroundColor: theme.background,
+        padding: 6,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <IconButton
-          onIcon="chevron-back"
-          offIcon="chevron-back"
-          onPress={() => router.back()}
-          accessibilityLabel={t("general.back")}
-          variant="subtle"
-          size={24}
-        />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <ThemedText bold numberOfLines={1} style={{ fontSize: 17, lineHeight: 24 }}>
-            {title || t("aiAssistant.chat")}
+      <IconButton
+        onIcon="arrow-back"
+        offIcon="arrow-back"
+        variant="secondary"
+        size={21}
+        animatePress
+        accessibilityLabel={t("general.back")}
+        onPress={() =>
+          router.canGoBack() ? router.back() : router.replace("/ai-assistant")
+        }
+      />
+      <PressedButton
+        accessibilityRole="button"
+        accessibilityLabel={[title, subtitle, t("aiAssistant.models")].join(
+          ", ",
+        )}
+        animatePress
+        showShadow={false}
+        onPress={onPressModel}
+        style={{
+          flex: empty ? undefined : 1,
+          flexShrink: 1,
+          minWidth: 0,
+          minHeight: empty ? 44 : 48,
+          justifyContent: "center",
+          paddingHorizontal: 12,
+          borderRadius: empty ? 24 : 16,
+          backgroundColor:
+            empty && scheme === "light"
+              ? theme.onPrimary
+              : theme.surfaceVariant,
+          borderWidth: empty ? 1 : 0,
+          borderColor: theme.outlineVariant,
+        }}
+      >
+        {!empty && (
+          <ThemedText
+            type={TextType.L}
+            numberOfLines={1}
+            style={{ lineHeight: 26, color: theme.onSurfaceVariant }}
+          >
+            {title}
           </ThemedText>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: 4,
-                backgroundColor: ready ? "#2E9B5F" : theme.outline,
-              }}
-            />
-            <ThemedText
-              numberOfLines={1}
-              style={{ fontSize: 12, lineHeight: 16, color: theme.onSurfaceVariant, flex: 1 }}
-            >
-              {subtitle}
-            </ThemedText>
-          </View>
+        )}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <View
+            style={{
+              height: 7,
+              width: 7,
+              borderRadius: 4,
+              backgroundColor: ready ? theme.tertiary : theme.outline,
+            }}
+          />
+          <ThemedText
+            type={empty ? TextType.M : TextType.SM}
+            bold={empty}
+            numberOfLines={1}
+            style={{ flexShrink: 1, color: theme.onSurfaceVariant }}
+          >
+            {subtitle}
+          </ThemedText>
+          <Ionicons
+            name="chevron-down"
+            size={13}
+            color={theme.onSurfaceVariant}
+          />
         </View>
-        <IconButton
-          onIcon="chevron-down"
-          offIcon="chevron-down"
-          onPress={onPressModel}
-          accessibilityLabel={t("aiAssistant.models")}
-          variant="subtle"
-        />
+      </PressedButton>
+      {!empty && (
         <IconButton
           onIcon="add"
           offIcon="add"
-          onPress={onPressNew}
+          variant="secondary"
+          animatePress
           accessibilityLabel={t("aiAssistant.newConversation")}
-          variant="subtle"
+          onPress={onPressNew}
         />
-        <IconButton
-          onIcon="ellipsis-horizontal"
-          offIcon="ellipsis-horizontal"
-          onPress={onPressMenu}
-          accessibilityLabel={t("general.more")}
-          variant="subtle"
-        />
-      </View>
+      )}
+      <IconButton
+        onIcon="ellipsis-horizontal"
+        offIcon="ellipsis-horizontal"
+        variant="secondary"
+        size={21}
+        animatePress
+        accessibilityLabel={t("aiAssistant.conversationOptions")}
+        onPress={onPressMenu}
+      />
     </View>
   );
 }

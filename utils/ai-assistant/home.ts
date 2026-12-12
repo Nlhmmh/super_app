@@ -1,3 +1,4 @@
+import { isInstalledModel } from "../../services/ai-assistant/models/autoLoad.ts";
 import type { AiInferenceStatus, AiModelRecord } from "./types";
 
 export function getAssistantHomeAction(
@@ -8,11 +9,5 @@ export function getAssistantHomeAction(
 ) {
   if (!ready || status === "loading" || status === "unloading") return "wait";
   if (hasActiveModel) return "chat";
-  return models.some(
-    (model) =>
-      model.localPath &&
-      (model.status === "installed" || model.status === "ready"),
-  )
-    ? "select"
-    : "install";
+  return models.some(isInstalledModel) ? "select" : "install";
 }

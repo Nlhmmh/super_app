@@ -60,6 +60,16 @@ const PROFILES: Record<
   },
 };
 
+export const AI_PARAMETER_LIMITS = {
+  temperature: [0, 2],
+  topP: [0.01, 1],
+  topK: [1, 200],
+  contextLength: [256, 32768],
+  maxOutputTokens: [1, 8192],
+  repetitionPenalty: [0, 2],
+  threads: [1, 16],
+} as const;
+
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, value));
@@ -102,13 +112,13 @@ export function sanitizeAiSettings(value: unknown): AiAssistantSettings {
             rawPrompt === "You are Super AI, an offline assistant. Give clear, accurate answers in English."
           ? SUPER_AI_SYSTEM_PROMPT_FULL
           : rawPrompt,
-    temperature: clampNumber(raw.temperature, 0, 2, DEFAULT_AI_SETTINGS.temperature),
-    topP: clampNumber(raw.topP, 0.01, 1, DEFAULT_AI_SETTINGS.topP),
-    topK: clampInt(raw.topK, 1, 200, DEFAULT_AI_SETTINGS.topK),
-    contextLength: clampInt(raw.contextLength, 256, 32768, DEFAULT_AI_SETTINGS.contextLength),
-    maxOutputTokens: clampInt(raw.maxOutputTokens, 1, 8192, DEFAULT_AI_SETTINGS.maxOutputTokens),
-    repetitionPenalty: clampNumber(raw.repetitionPenalty, 0, 2, DEFAULT_AI_SETTINGS.repetitionPenalty),
-    threads: clampInt(raw.threads, 1, 16, DEFAULT_AI_SETTINGS.threads),
+    temperature: clampNumber(raw.temperature, ...AI_PARAMETER_LIMITS.temperature, DEFAULT_AI_SETTINGS.temperature),
+    topP: clampNumber(raw.topP, ...AI_PARAMETER_LIMITS.topP, DEFAULT_AI_SETTINGS.topP),
+    topK: clampInt(raw.topK, ...AI_PARAMETER_LIMITS.topK, DEFAULT_AI_SETTINGS.topK),
+    contextLength: clampInt(raw.contextLength, ...AI_PARAMETER_LIMITS.contextLength, DEFAULT_AI_SETTINGS.contextLength),
+    maxOutputTokens: clampInt(raw.maxOutputTokens, ...AI_PARAMETER_LIMITS.maxOutputTokens, DEFAULT_AI_SETTINGS.maxOutputTokens),
+    repetitionPenalty: clampNumber(raw.repetitionPenalty, ...AI_PARAMETER_LIMITS.repetitionPenalty, DEFAULT_AI_SETTINGS.repetitionPenalty),
+    threads: clampInt(raw.threads, ...AI_PARAMETER_LIMITS.threads, DEFAULT_AI_SETTINGS.threads),
     performanceProfile,
     wifiOnlyDownloads:
       typeof raw.wifiOnlyDownloads === "boolean"

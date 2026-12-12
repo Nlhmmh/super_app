@@ -5,6 +5,7 @@ import {
   Paths,
   type DownloadPauseState,
 } from "expo-file-system";
+import { getInfoAsync } from "expo-file-system/legacy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Network from "expo-network";
 import type {
@@ -21,6 +22,11 @@ import {
   type AiModelCatalogEntry,
 } from "./ModelCatalog";
 import { validateModelFile } from "./ModelValidator";
+
+export async function modelFileExists(path: string): Promise<boolean> {
+  const info = await getInfoAsync(path);
+  return info.exists && !info.isDirectory;
+}
 
 export type ModelDownloadProgress = {
   modelId: string;
@@ -125,7 +131,7 @@ export class ModelManager {
       if (
         (record.status === "installed" || record.status === "ready") &&
         record.localPath &&
-        !new File(record.localPath).exists
+        !(await modelFileExists(record.localPath))
       ) {
         await this.updateRecord(record, "failed", {
           localPath: null,

@@ -242,7 +242,40 @@
     }
   },
   "aiAssistant": {
+    "chatUI": {
+      "ask": "Ask anything…",
+      "followUp": "Ask a follow-up…",
+      "copyCode": "Copy code",
+      "code": "Code"
+    },
+    "preferences": {
+      "device": "Device preferences",
+      "advanced": "Advanced settings",
+      "advancedHint": "Adjust model parameters and diagnostics",
+      "custom": "Custom prompt",
+      "summary": "{{threads}} threads · {{context}} context tokens · {{output}} output tokens",
+      "creativity": "Response creativity",
+      "quality": "Response quality",
+      "memory": "Memory and processing",
+      "developer": "Developer options",
+      "confirmReset": "Restore the default settings? Tap Save settings to apply them.",
+      "invalid": "Check the value for {{field}} in Advanced settings.",
+      "saveError": "Could not save settings. Please try again."
+    },
+    "historyList": {
+      "pinned": "Pinned",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "week": "Previous 7 days",
+      "older": "Older",
+      "options": "History options",
+      "reset": "Clear search",
+      "noResults": "No matching chats",
+      "tryAgain": "Try another title or clear your search.",
+      "failure": "Couldn’t update history. Please try again."
+    },
     "home": {
+      "loadFailed": "Couldn’t load a model. Check your installed models and try again.",
       "greeting": "Hi! How can I help you today?",
       "privacy": "Your chats stay on this device.",
       "install": "Install a model",

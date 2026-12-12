@@ -1,6 +1,5 @@
 import {
   initLlama,
-  loadLlamaModelInfo,
   type LlamaContext,
   type NativeCompletionResult,
 } from "llama.rn";
@@ -176,7 +175,6 @@ export class LlamaInferenceEngine implements InferenceEngine {
     this.modelProfile = null;
 
     try {
-      const ggufMetadata = await loadLlamaModelInfo(modelPath);
       const context = await initLlama({
         model: modelPath,
         n_ctx: options.contextLength,
@@ -190,7 +188,7 @@ export class LlamaInferenceEngine implements InferenceEngine {
       this.context = context;
       this.contextLength = options.contextLength;
       this.modelProfile = detectGgufModelProfile(
-        ggufMetadata,
+        context.model.metadata,
         context.model.chatTemplates.jinja.default ||
           context.model.chatTemplates.jinja.toolUse,
       );

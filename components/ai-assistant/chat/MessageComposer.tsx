@@ -1,7 +1,6 @@
 import IconButton from "@/components/IconButton";
-import { ThemedText } from "@/components/ThemedText";
 import { useTheme } from "@/theme/ThemeContext";
-import React from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TextInput, View } from "react-native";
 
@@ -12,96 +11,101 @@ type Props = {
   onStop: () => void;
   generating: boolean;
   canSend: boolean;
-  modelLabel?: string;
+  followUp: boolean;
 };
-
-export function MessageComposer({
+export const MessageComposer = memo(function MessageComposer({
   value,
   onChangeText,
   onSend,
   onStop,
   generating,
   canSend,
-  modelLabel,
+  followUp,
 }: Props) {
-  const { theme } = useTheme();
+  const { theme, scheme } = useTheme();
   const { t } = useTranslation();
-
+  const [focused, setFocused] = useState(false);
+  const label = t(
+    generating
+      ? "aiAssistant.generating"
+      : followUp
+        ? "aiAssistant.chatUI.followUp"
+        : "aiAssistant.chatUI.ask",
+  );
+  const icon = generating ? "stop" : "arrow-up";
   return (
     <View
       style={{
-        paddingHorizontal: 12,
-        paddingTop: 10,
-        paddingBottom: 12,
-        borderTopWidth: 1,
-        borderTopColor: theme.outlineVariant,
-        backgroundColor: theme.background,
+        marginHorizontal: 16,
+        marginTop: 6,
+        marginBottom: 10,
+        borderRadius: 34,
+        padding: 8,
+        paddingLeft: 20,
+        borderWidth: 1,
+        borderColor: focused ? theme.primary : theme.outlineVariant,
+        backgroundColor:
+          scheme === "light" ? theme.onPrimary : theme.surfaceVariant,
+        elevation: 4,
+        shadowColor: theme.shadow,
+        shadowOffset: { width: 0, height: 5 },
+        shadowRadius: 12,
+        shadowOpacity: 0.09,
+        flexDirection: "row",
+        alignItems: "flex-end",
         gap: 8,
       }}
     >
-      <View
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        multiline
+        editable={!generating}
+        accessibilityLabel={label}
+        placeholder={label}
+        placeholderTextColor={theme.onSurfaceVariant}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         style={{
-          borderWidth: 1,
-          borderColor: theme.outlineVariant,
-          backgroundColor: theme.surface,
-          borderRadius: 24,
-          paddingHorizontal: 14,
-          paddingTop: 10,
-          paddingBottom: 8,
-          marginBottom: 0,
+          flex: 1,
+          minHeight: 44,
+          maxHeight: 140,
+          fontSize: 16,
+          lineHeight: 24,
+          paddingVertical: 10,
+          paddingHorizontal: 0,
+          color: theme.onSurface,
         }}
-      >
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={t("aiAssistant.messagePlaceholder")}
-          placeholderTextColor={theme.onSurfaceVariant}
-          editable={!generating}
-          multiline
-          textAlignVertical="top"
-          style={{
-            minHeight: 44,
-            maxHeight: 140,
-            color: theme.onSurface,
-            fontSize: 16,
-            lineHeight: 22,
-            paddingTop: 0,
-            paddingBottom: 8,
-          }}
-        />
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <ThemedText numberOfLines={1} style={{ flex: 1, fontSize: 12, color: theme.onSurfaceVariant }}>
-            {generating ? t("aiAssistant.generating") : modelLabel ?? ""}
-          </ThemedText>
-          {generating ? (
-            <IconButton
-              onIcon="stop"
-              offIcon="stop"
-              onPress={onStop}
-              accessibilityLabel={t("aiAssistant.stop")}
-              variant="primary"
-              size={18}
-              style={{ backgroundColor: theme.errorContainer, borderWidth: 0 }}
-              color={theme.onErrorContainer}
-            />
-          ) : (
-            <IconButton
-              onIcon="arrow-up"
-              offIcon="arrow-up"
-              onPress={onSend}
-              accessibilityLabel={t("aiAssistant.send")}
-              variant="primary"
-              size={20}
-              disabled={!canSend}
-              style={{
-                backgroundColor: canSend ? theme.primary : theme.surfaceVariant,
-                borderWidth: 0,
-              }}
-              color={canSend ? theme.onPrimary : theme.onSurfaceVariant}
-            />
-          )}
-        </View>
-      </View>
+      />
+      <IconButton
+        onIcon={icon}
+        offIcon={icon}
+        size={21}
+        variant={generating ? "destructive" : "primary"}
+        style={
+          !generating
+            ? {
+                backgroundColor: canSend
+                  ? theme.onSurface
+                  : theme.tertiaryContainer,
+                opacity: 1,
+              }
+            : undefined
+        }
+        color={
+          generating
+            ? theme.onErrorContainer
+            : canSend
+              ? theme.surface
+              : theme.onTertiaryContainer
+        }
+        disabled={!generating && !canSend}
+        onPress={generating ? onStop : onSend}
+        animatePress
+        accessibilityLabel={t(
+          generating ? "aiAssistant.stop" : "aiAssistant.send",
+        )}
+      />
     </View>
   );
-}
+});

@@ -9,6 +9,7 @@ export const SettingCard = ({
   icon,
   title,
   subtitle,
+  expanded,
   children,
   onPress,
   animatePress = false,
@@ -19,6 +20,7 @@ export const SettingCard = ({
   icon?: keyof typeof Ionicons.glyphMap;
   title: string;
   subtitle?: string;
+  expanded?: boolean;
   children?: React.ReactNode;
   onPress?: () => void;
   animatePress?: boolean;
@@ -108,7 +110,8 @@ export const SettingCard = ({
       pressCooldownMs={pressCooldownMs}
       activeOpacity={0.8}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={expanded === undefined ? title : [title, subtitle].join(", ")}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
       style={cardStyle}
       onPress={onPress}
     >

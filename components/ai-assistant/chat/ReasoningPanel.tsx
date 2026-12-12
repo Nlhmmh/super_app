@@ -39,7 +39,9 @@ export function ReasoningPanel({
     motionPreferences,
     reducedMotion,
   );
-  const animationDuration = motionSettings.transitionDuration;
+  const animationDuration = motionSettings.entranceAnimations
+    ? motionSettings.transitionDuration
+    : 0;
   const [expanded, setExpanded] = useState(
     defaultExpanded && reasoningDurationMs === null,
   );
@@ -120,9 +122,9 @@ export function ReasoningPanel({
         accessibilityState={{ expanded }}
         onPress={() => setExpanded((value) => !value)}
         style={{
-          minHeight: 48,
+          minHeight: 44,
           paddingHorizontal: 14,
-          paddingVertical: 11,
+          paddingVertical: 8,
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
@@ -188,7 +190,7 @@ export function ReasoningPanel({
   );
 }
 
-function ThinkingIndicator({
+export function ThinkingIndicator({
   active,
   color,
   animationDuration,

@@ -1,9 +1,10 @@
 import { ThemedText } from "@/components/ThemedText";
 import { useTheme } from "@/theme/ThemeContext";
 import React, { memo, useMemo } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import PressedButton from "@/components/PressedButton";
+import IconButton from "@/components/IconButton";
+import { useTranslation } from "react-i18next";
 
 type Block =
   | { type: "heading"; level: number; text: string }
@@ -38,7 +39,11 @@ function parseMarkdown(input: string): Block[] {
     }
     const heading = line.match(/^(#{1,3})\s+(.*)$/);
     if (heading) {
-      blocks.push({ type: "heading", level: heading[1].length, text: heading[2] });
+      blocks.push({
+        type: "heading",
+        level: heading[1].length,
+        text: heading[2],
+      });
       i += 1;
       continue;
     }
@@ -92,55 +97,81 @@ function parseMarkdown(input: string): Block[] {
 function renderInline(text: string, color: string, linkColor: string) {
   // Simple inline rendering: bold, italic, inline code. No HTML execution.
   const parts: React.ReactNode[] = [];
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
+  const regex =
+    /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let key = 0;
   while ((match = regex.exec(text)) !== null) {
     if (match.index > last) {
-      parts.push(<ThemedText key={key++} style={{ color }}>{text.slice(last, match.index)}</ThemedText>);
+      parts.push(
+        <Text key={key++} style={{ color }}>
+          {text.slice(last, match.index)}
+        </Text>,
+      );
     }
     const token = match[0];
     if (token.startsWith("`")) {
       parts.push(
-        <ThemedText key={key++} style={{ fontFamily: "monospace", color, opacity: 0.95 }}>
+        <Text
+          key={key++}
+          style={{ fontFamily: "monospace", color, opacity: 0.95 }}
+        >
           {token.slice(1, -1)}
-        </ThemedText>,
+        </Text>,
       );
     } else if (token.startsWith("**")) {
       parts.push(
-        <ThemedText key={key++} bold style={{ color }}>
+        <Text key={key++} style={{ color, fontWeight: "700" }}>
           {token.slice(2, -2)}
-        </ThemedText>,
+        </Text>,
       );
     } else if (token.startsWith("*")) {
       parts.push(
-        <ThemedText key={key++} style={{ color, fontStyle: "italic" }}>
+        <Text key={key++} style={{ color, fontStyle: "italic" }}>
           {token.slice(1, -1)}
-        </ThemedText>,
+        </Text>,
       );
     } else {
       const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
       if (linkMatch) {
         parts.push(
-          <ThemedText key={key++} style={{ color: linkColor, textDecorationLine: "underline" }}>
+          <Text
+            key={key++}
+            style={{ color: linkColor, textDecorationLine: "underline" }}
+          >
             {linkMatch[1]}
-          </ThemedText>,
+          </Text>,
         );
       } else {
-        parts.push(<ThemedText key={key++} style={{ color }}>{token}</ThemedText>);
+        parts.push(
+          <Text key={key++} style={{ color }}>
+            {token}
+          </Text>,
+        );
       }
     }
     last = match.index + token.length;
   }
   if (last < text.length) {
-    parts.push(<ThemedText key={key++} style={{ color }}>{text.slice(last)}</ThemedText>);
+    parts.push(
+      <Text key={key++} style={{ color }}>
+        {text.slice(last)}
+      </Text>,
+    );
   }
-  return parts.length ? parts : [<ThemedText key="empty" style={{ color }}>{text}</ThemedText>];
+  return parts.length
+    ? parts
+    : [
+        <Text key="empty" style={{ color }}>
+          {text}
+        </Text>,
+      ];
 }
 
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const { theme } = useTheme();
+  const { t } = useTranslation();
   return (
     <View
       style={{
@@ -154,7 +185,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
       <View
         style={{
           paddingHorizontal: 12,
-          paddingVertical: 10,
+          paddingVertical: 4,
           flexDirection: "row",
           justifyContent: "space-between",
           alignItems: "center",
@@ -163,17 +194,21 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           backgroundColor: theme.surfaceVariant,
         }}
       >
-        <ThemedText style={{ opacity: 0.75, fontSize: 12 }}>
-          {language || "code"}
-        </ThemedText>
-        <PressedButton
-          accessibilityRole="button"
-          accessibilityLabel="Copy code"
-          onPress={() => void Clipboard.setStringAsync(code)}
-          style={{ minHeight: 32, paddingHorizontal: 10, justifyContent: "center" }}
+        <ThemedText
+          numberOfLines={1}
+          style={{ flex: 1, fontSize: 13, color: theme.onSurfaceVariant }}
         >
-          <ThemedText style={{ fontSize: 12, color: theme.primary }}>Copy</ThemedText>
-        </PressedButton>
+          {language || t("aiAssistant.chatUI.code")}
+        </ThemedText>
+        <IconButton
+          onIcon="copy-outline"
+          offIcon="copy-outline"
+          variant="secondary"
+          animatePress
+          size={18}
+          accessibilityLabel={t("aiAssistant.chatUI.copyCode")}
+          onPress={() => void Clipboard.setStringAsync(code)}
+        />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <ThemedText
@@ -181,8 +216,8 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           style={{
             padding: 12,
             fontFamily: "monospace",
-            fontSize: 13,
-            lineHeight: 20,
+            fontSize: 14,
+            lineHeight: 22,
             color: theme.onSurface,
           }}
         >
@@ -201,13 +236,28 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   const { theme } = useTheme();
   const blocks = useMemo(() => parseMarkdown(content), [content]);
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 14 }}>
       {blocks.map((block, index) => {
         if (block.type === "hr") {
-          return <View key={index} style={{ height: 1, backgroundColor: theme.outlineVariant, marginVertical: 4 }} />;
+          return (
+            <View
+              key={index}
+              style={{
+                height: 1,
+                backgroundColor: theme.outlineVariant,
+                marginVertical: 4,
+              }}
+            />
+          );
         }
         if (block.type === "code") {
-          return <CodeBlock key={index} code={block.code} language={block.language} />;
+          return (
+            <CodeBlock
+              key={index}
+              code={block.code}
+              language={block.language}
+            />
+          );
         }
         if (block.type === "heading") {
           return (
@@ -215,8 +265,10 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
               key={index}
               bold
               style={{
+                marginTop: index ? 4 : 0,
                 fontSize: block.level === 1 ? 22 : block.level === 2 ? 18 : 16,
-                lineHeight: block.level === 1 ? 30 : block.level === 2 ? 26 : 24,
+                lineHeight:
+                  block.level === 1 ? 30 : block.level === 2 ? 26 : 24,
                 color: theme.onSurface,
               }}
             >
@@ -231,24 +283,50 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
               style={{
                 borderLeftWidth: 3,
                 borderLeftColor: theme.primary,
-                paddingLeft: 12,
-                paddingVertical: 2,
-                opacity: 0.9,
+                padding: 12,
+                borderTopRightRadius: 12,
+                borderBottomRightRadius: 12,
+                backgroundColor: theme.surfaceVariant,
               }}
             >
-              <ThemedText style={{ color: theme.onSurface }}>{renderInline(block.text, theme.onSurface, theme.primary)}</ThemedText>
+              <ThemedText
+                style={{
+                  color: theme.onSurfaceVariant,
+                  fontSize: 15,
+                  lineHeight: 26,
+                }}
+              >
+                {renderInline(
+                  block.text,
+                  theme.onSurfaceVariant,
+                  theme.primary,
+                )}
+              </ThemedText>
             </View>
           );
         }
         if (block.type === "list") {
           return (
-            <View key={index} style={{ gap: 6, paddingLeft: 4 }}>
+            <View key={index} style={{ gap: 8, paddingLeft: 4 }}>
               {block.items.map((item, itemIndex) => (
                 <View key={itemIndex} style={{ flexDirection: "row", gap: 8 }}>
-                  <ThemedText style={{ color: theme.onSurface, width: block.ordered ? 20 : 14 }}>
+                  <ThemedText
+                    style={{
+                      color: theme.primary,
+                      fontWeight: "700",
+                      minWidth: block.ordered ? 20 : 14,
+                    }}
+                  >
                     {block.ordered ? `${itemIndex + 1}.` : "•"}
                   </ThemedText>
-                  <ThemedText style={{ flex: 1, color: theme.onSurface }}>
+                  <ThemedText
+                    style={{
+                      flex: 1,
+                      fontSize: 16,
+                      lineHeight: 26,
+                      color: theme.onSurface,
+                    }}
+                  >
                     {renderInline(item, theme.onSurface, theme.primary)}
                   </ThemedText>
                 </View>
@@ -257,7 +335,10 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           );
         }
         return (
-          <ThemedText key={index} style={{ color: theme.onSurface, lineHeight: 24 }}>
+          <ThemedText
+            key={index}
+            style={{ color: theme.onSurface, fontSize: 16, lineHeight: 27 }}
+          >
             {renderInline(block.text, theme.onSurface, theme.primary)}
           </ThemedText>
         );

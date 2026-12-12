@@ -227,6 +227,7 @@ export function CatalogModelCard({
               ? t("aiAssistant.unloadModel")
               : t("aiAssistant.deleteModel")
           }
+          disabled={status === "loading" || status === "unloading"}
           onPress={onRemove}
           variant={isActive ? "secondary" : "tertiary"}
           stretch
@@ -278,6 +279,7 @@ export function CustomModelCard({
       />
       <CustomButton
         title={t("aiAssistant.deleteModel")}
+        disabled={status === "loading" || status === "unloading"}
         onPress={onRemove}
         variant="tertiary"
         stretch

@@ -1,76 +1,109 @@
-import { ThemedText } from "@/components/ThemedText";
-import PressedButton from "@/components/PressedButton";
+import { ThemedText, TextType } from "@/components/ThemedText";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { resolveMotionPreferences } from "@/theme/motion";
 import { useTheme } from "@/theme/ThemeContext";
-import React from "react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { View, useWindowDimensions } from "react-native";
+import Animated, { FadeInDown } from "react-native-reanimated";
+import Svg, {
+  Defs,
+  Ellipse,
+  LinearGradient,
+  Path,
+  RadialGradient,
+  Stop,
+} from "react-native-svg";
 
-type Props = {
-  modelLabel: string;
-  onSelectPrompt: (prompt: string) => void;
-};
+const petals = Array.from({ length: 12 }, (_, i) => i * 30);
 
-export function ChatWelcome({ modelLabel, onSelectPrompt }: Props) {
-  const { theme } = useTheme();
+export const ChatWelcome = memo(function ChatWelcome() {
   const { t } = useTranslation();
-  const prompts = [
-    { icon: "create-outline" as const, label: t("aiAssistant.suggestionWrite"), value: t("aiAssistant.suggestionWrite") },
-    { icon: "language-outline" as const, label: t("aiAssistant.suggestionTranslate"), value: t("aiAssistant.suggestionTranslate") },
-    { icon: "bulb-outline" as const, label: t("aiAssistant.suggestionExplain"), value: t("aiAssistant.suggestionExplain") },
-    { icon: "apps-outline" as const, label: t("aiAssistant.suggestionExplore"), value: t("aiAssistant.suggestionExplore") },
-  ];
-
+  const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motion = resolveMotionPreferences(motionPreferences, reducedMotion);
+  const { fontScale } = useWindowDimensions();
+  const [height, setHeight] = useState(0);
+  const space = height / fontScale;
   return (
-    <View style={{ paddingHorizontal: 20, paddingVertical: 28, gap: 18, alignItems: "center" }}>
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 28,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: theme.primaryContainer,
-        }}
-      >
-        <Ionicons name="sparkles" size={28} color={theme.onPrimaryContainer} />
-      </View>
-      <View style={{ gap: 6, alignItems: "center" }}>
-        <ThemedText bold style={{ fontSize: 28, lineHeight: 36, textAlign: "center" }}>
+    <View
+      style={{ flex: 1, alignItems: "center", justifyContent: "flex-end" }}
+      onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+    >
+      {space > 178 && (
+        <Animated.View
+          pointerEvents="none"
+          accessible={false}
+          entering={
+            motion.entranceAnimations
+              ? FadeInDown.duration(motion.transitionDuration)
+              : undefined
+          }
+          style={{ alignItems: "center", marginBottom: 18 }}
+        >
+          <Svg
+            width={520}
+            height={400}
+            style={{ position: "absolute", top: -160 }}
+          >
+            <Defs>
+              <RadialGradient id="mint">
+                <Stop stopColor={theme.tertiaryContainer} stopOpacity={0.8} />
+                <Stop
+                  offset="1"
+                  stopColor={theme.tertiaryContainer}
+                  stopOpacity={0}
+                />
+              </RadialGradient>
+              <RadialGradient id="gold">
+                <Stop stopColor={theme.primaryContainer} stopOpacity={0.7} />
+                <Stop
+                  offset="1"
+                  stopColor={theme.primaryContainer}
+                  stopOpacity={0}
+                />
+              </RadialGradient>
+            </Defs>
+            <Ellipse cx={195} cy={204} rx={195} ry={174} fill="url(#gold)" />
+            <Ellipse cx={339} cy={174} rx={180} ry={171} fill="url(#mint)" />
+          </Svg>
+          <Svg width={74} height={74} viewBox="0 0 100 100">
+            <Defs>
+              <LinearGradient id="petal" x1="0%" x2="100%" y1="0%" y2="100%">
+                <Stop stopColor={theme.tertiary} />
+                <Stop offset="1" stopColor={theme.primary} />
+              </LinearGradient>
+            </Defs>
+            {petals.map((angle) => (
+              <Path
+                key={angle}
+                d="M49 40 C40 27 43 5 52 4 C61 4 60 20 49 40Z"
+                rotation={angle}
+                origin="50,50"
+                fill="url(#petal)"
+              />
+            ))}
+          </Svg>
+        </Animated.View>
+      )}
+      {space > 86 && (
+        <ThemedText
+          accessibilityRole="header"
+          type={TextType.XXL}
+          bold
+          style={{
+            textAlign: "center",
+            color: theme.onBackground,
+            paddingHorizontal: 18,
+            marginBottom: 20,
+            fontSize: 28,
+            lineHeight: 40,
+            letterSpacing: -0.5,
+          }}
+        >
           {t("aiAssistant.helpPrompt")}
         </ThemedText>
-        <ThemedText style={{ color: theme.onSurfaceVariant, textAlign: "center" }}>
-          {t("aiAssistant.privatePrompt")}
-        </ThemedText>
-        <ThemedText style={{ color: theme.onSurfaceVariant, fontSize: 12, textAlign: "center" }}>
-          {modelLabel}
-        </ThemedText>
-      </View>
-      <View style={{ width: "100%", gap: 10, marginTop: 8 }}>
-        {prompts.map((prompt) => (
-          <PressedButton
-            key={prompt.label}
-            accessibilityRole="button"
-            accessibilityLabel={prompt.label}
-            onPress={() => onSelectPrompt(prompt.value)}
-            style={{
-              minHeight: 52,
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: theme.outlineVariant,
-              backgroundColor: theme.surface,
-              paddingHorizontal: 14,
-              paddingVertical: 12,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-            }}
-          >
-            <Ionicons name={prompt.icon} size={18} color={theme.primary} />
-            <ThemedText style={{ flex: 1 }}>{prompt.label}</ThemedText>
-          </PressedButton>
-        ))}
-      </View>
+      )}
     </View>
   );
-}
+});

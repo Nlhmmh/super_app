@@ -1,83 +1,101 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
+import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
-import CustomScrollView from "@/components/CustomScrollView";
+import { type ComponentRef, useRef } from "react";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import { useAIAssistant } from "@/contexts/AIAssistantContext";
 import {
-  applyPerformanceProfile,
-  DEFAULT_AI_SETTINGS,
+  Expandable,
+  NumericControl,
+  Panel,
+  Toggle,
+} from "@/components/ai-assistant/settings/SettingsControls";
+import { useSettingsDraft } from "@/hooks/ai-assistant/useSettingsDraft";
+import {
   SUPER_AI_SYSTEM_PROMPT_FULL,
   SUPER_AI_SYSTEM_PROMPT_LIGHT,
 } from "@/services/ai-assistant/aiSettingsStore";
 import { useTheme } from "@/theme/ThemeContext";
-import type { AiAssistantSettings } from "@/utils/ai-assistant/types";
-import { useEffect, useState } from "react";
+import { promptLabel } from "@/utils/ai-assistant/settingsDraft";
+import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import {
+  Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Switch,
+  ScrollView,
+  StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 
+const profiles = [
+  ["battery", "battery-half-outline"],
+  ["balanced", "scale-outline"],
+  ["performance", "speedometer-outline"],
+] as const;
+const modes = [
+  ["auto", "thinkingAuto"],
+  ["enabled", "thinkingEnabled"],
+  ["disabled", "thinkingDisabled"],
+] as const;
+const groups = [
+  ["creativity", ["temperature", "topP", "topK"]],
+  ["quality", ["repetitionPenalty"]],
+  ["memory", ["contextLength", "maxOutputTokens", "threads"]],
+] as const;
+
 export default function AISettingsScreen() {
-  const { t } = useTranslation();
   const { theme } = useTheme();
-  const { settings, saveSettings } = useAIAssistant();
-  const [draft, setDraft] = useState(settings);
-  const [error, setError] = useState("");
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">(
-    "idle",
+  const { t, i18n } = useTranslation();
+  const { width, fontScale } = useWindowDimensions();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const reveal = useRef<{ y: number; animated: boolean } | null>(null);
+  const revealSection = (y: number, animated: boolean) => {
+    reveal.current = { y, animated };
+  };
+  const stacked = width / fontScale < 350;
+  const {
+    values,
+    inputs,
+    invalid,
+    update,
+    changeParameter,
+    chooseProfile,
+    reset,
+    save,
+    saving,
+    canSave,
+    message,
+    hasError,
+    dirty,
+  } = useSettingsDraft();
+  const pref = (key: string) => t(`aiAssistant.preferences.${key}`);
+  const confirmReset = () => {
+    Keyboard.dismiss();
+    Alert.alert(t("aiAssistant.reset"), pref("confirmReset"), [
+      { text: t("general.cancel"), style: "cancel" },
+      { text: t("aiAssistant.reset"), style: "destructive", onPress: reset },
+    ]);
+  };
+  const choices = [styles.choices, stacked && styles.stack];
+  const choiceStyle = stacked ? styles.verticalChoice : styles.choice;
+  const toggle = (
+    key:
+      | "showReasoning"
+      | "autoExpandReasoning"
+      | "wifiOnlyDownloads"
+      | "unloadWhenInactive"
+      | "showDiagnostics",
+  ) => (
+    <Toggle
+      label={t(`aiAssistant.${key}`)}
+      value={values[key]}
+      onChange={(value) => update({ [key]: value })}
+    />
   );
-  const hasUnsavedChanges = JSON.stringify(draft) !== JSON.stringify(settings);
-
-  useEffect(() => setDraft(settings), [settings]);
-
-  const update = <K extends keyof AiAssistantSettings>(
-    key: K,
-    value: AiAssistantSettings[K],
-  ) => {
-    setDraft((current) => ({ ...current, [key]: value }));
-    setSaveState("idle");
-    setError("");
-  };
-
-  const save = async () => {
-    setError("");
-    setSaveState("saving");
-    try {
-      await saveSettings(draft);
-      setSaveState("saved");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Settings failed.");
-      setSaveState("idle");
-    }
-  };
-
-  const reset = () => {
-    setDraft(DEFAULT_AI_SETTINGS);
-    setSaveState("idle");
-    setError("");
-  };
-
-  const updatePerformanceProfile = (
-    profile: AiAssistantSettings["performanceProfile"],
-  ) => {
-    setDraft((current) => applyPerformanceProfile(current, profile));
-    setSaveState("idle");
-    setError("");
-  };
-
-  const saveStatus = error
-    ? error
-    : saveState === "saving"
-      ? t("aiAssistant.settingsSaving")
-      : saveState === "saved" || !hasUnsavedChanges
-        ? t("aiAssistant.settingsSaved")
-        : t("aiAssistant.settingsUnsaved");
-
   return (
     <ThemedView style={{ flex: 1 }} useTheme>
       <BackBtnWithTitle title={t("aiAssistant.settings")} />
@@ -85,205 +103,246 @@ export default function AISettingsScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <CustomScrollView
-          avoidKeyboard={false}
-          contentContainerStyle={{ paddingBottom: 24 }}
-        >
-          <View style={{ padding: 16, gap: 16 }}>
-          <ThemedText type={TextType.L} bold>
-            {t("aiAssistant.performanceProfile")}
-          </ThemedText>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {(["battery", "balanced", "performance"] as const).map(
-              (profile) => (
-                <CustomButton
-                  key={profile}
-                  title={t(`aiAssistant.profile.${profile}`)}
-                  onPress={() => updatePerformanceProfile(profile)}
-                  variant={
-                    draft.performanceProfile === profile
-                      ? "primary"
-                      : "secondary"
-                  }
-                  selected={draft.performanceProfile === profile}
-                  style={{ flex: 1 }}
-                />
-              ),
-            )}
-          </View>
-
-          <ThemedText bold>{t("aiAssistant.systemPrompt")}</ThemedText>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <CustomButton
-              title={t("aiAssistant.systemPromptFull")}
-              onPress={() => update("systemPrompt", SUPER_AI_SYSTEM_PROMPT_FULL)}
-              variant={draft.systemPrompt === SUPER_AI_SYSTEM_PROMPT_FULL ? "primary" : "secondary"}
-              selected={draft.systemPrompt === SUPER_AI_SYSTEM_PROMPT_FULL}
-              style={{ flex: 1 }}
-            />
-            <CustomButton
-              title={t("aiAssistant.systemPromptLight")}
-              onPress={() => update("systemPrompt", SUPER_AI_SYSTEM_PROMPT_LIGHT)}
-              variant={draft.systemPrompt === SUPER_AI_SYSTEM_PROMPT_LIGHT ? "primary" : "secondary"}
-              selected={draft.systemPrompt === SUPER_AI_SYSTEM_PROMPT_LIGHT}
-              style={{ flex: 1 }}
-            />
-          </View>
-          <ThemedText type={TextType.XSM} style={{ opacity: 0.7 }}>
-            {t("aiAssistant.systemPromptHint")}
-          </ThemedText>
-          <TextInput
-            value={draft.systemPrompt}
-            onChangeText={(value) => update("systemPrompt", value)}
-            multiline
-            style={{
-              minHeight: 120,
-              borderWidth: 1,
-              borderRadius: 14,
-              padding: 12,
-              textAlignVertical: "top",
-            }}
-          />
-
-          {(
-            [
-              ["temperature", "temperature"],
-              ["topP", "topP"],
-              ["topK", "topK"],
-              ["contextLength", "contextLength"],
-              ["maxOutputTokens", "maxOutputTokens"],
-              ["repetitionPenalty", "repetitionPenalty"],
-              ["threads", "threads"],
-            ] as const
-          ).map(([key, label]) => (
-            <View key={key} style={{ gap: 6 }}>
-              <ThemedText bold>{t(`aiAssistant.${label}`)}</ThemedText>
-              <TextInput
-                value={String(draft[key])}
-                onChangeText={(value) => {
-                  const parsed = Number(value);
-                  if (Number.isFinite(parsed)) update(key, parsed);
-                }}
-                keyboardType="numeric"
-                style={{
-                  minHeight: 48,
-                  borderWidth: 1,
-                  borderRadius: 12,
-                  paddingHorizontal: 12,
-                }}
-              />
-              {key === "contextLength" || key === "maxOutputTokens" ? (
-                <ThemedText type={TextType.XSM} style={{ opacity: 0.7 }}>
-                  {t(
-                    key === "contextLength"
-                      ? "aiAssistant.contextLengthHint"
-                      : "aiAssistant.maxOutputTokensHint",
-                  )}
-                </ThemedText>
-              ) : null}
-            </View>
-          ))}
-
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-            }}
-          >
-            <ThemedText style={{ flex: 1 }}>
-              {t("aiAssistant.wifiOnlyDownloads")}
-            </ThemedText>
-            <Switch
-              value={draft.wifiOnlyDownloads}
-              onValueChange={(value) => update("wifiOnlyDownloads", value)}
-            />
-          </View>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-            }}
-          >
-            <ThemedText style={{ flex: 1 }}>
-              {t("aiAssistant.unloadWhenInactive")}
-            </ThemedText>
-            <Switch
-              value={draft.unloadWhenInactive}
-              onValueChange={(value) => update("unloadWhenInactive", value)}
-            />
-          </View>
-
-          <ThemedText type={TextType.L} bold>
-            {t("aiAssistant.thinkingMode")}
-          </ThemedText>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {(["auto", "enabled", "disabled"] as const).map((mode) => (
-              <CustomButton
-                key={mode}
-                title={t(
-                  mode === "auto"
-                    ? "aiAssistant.thinkingAuto"
-                    : mode === "enabled"
-                      ? "aiAssistant.thinkingEnabled"
-                      : "aiAssistant.thinkingDisabled",
-                )}
-                onPress={() => update("thinkingMode", mode)}
-                variant={draft.thinkingMode === mode ? "primary" : "secondary"}
-                selected={draft.thinkingMode === mode}
-                style={{ flex: 1 }}
-              />
-            ))}
-          </View>
-
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <ThemedText style={{ flex: 1 }}>{t("aiAssistant.showReasoning")}</ThemedText>
-            <Switch value={draft.showReasoning} onValueChange={(value) => update("showReasoning", value)} />
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <ThemedText style={{ flex: 1 }}>{t("aiAssistant.autoExpandReasoning")}</ThemedText>
-            <Switch value={draft.autoExpandReasoning} onValueChange={(value) => update("autoExpandReasoning", value)} />
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <ThemedText style={{ flex: 1 }}>{t("aiAssistant.showDiagnostics")}</ThemedText>
-            <Switch value={draft.showDiagnostics} onValueChange={(value) => update("showDiagnostics", value)} />
-          </View>
-
-          </View>
-        </CustomScrollView>
-        <View
-          style={{
-            gap: 10,
-            padding: 16,
-            borderTopWidth: 1,
-            borderColor: theme.outlineVariant,
-            backgroundColor: theme.surface,
+        <ScrollView
+          ref={scroll}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={
+            Platform.OS === "ios" ? "interactive" : "on-drag"
+          }
+          onContentSizeChange={() => {
+            if (reveal.current) {
+              scroll.current?.scrollTo(reveal.current);
+              reveal.current = null;
+            }
           }}
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.page}
         >
-          <ThemedText
-            type={TextType.SM}
-            style={{ color: error ? theme.error : theme.onSurfaceVariant }}
-            accessibilityLiveRegion="polite"
+          <View
+            style={{ gap: 14 }}
+            pointerEvents={saving ? "none" : "auto"}
+            accessibilityState={{ busy: saving }}
           >
-            {saveStatus}
-          </ThemedText>
-          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Panel
+              icon="flash-outline"
+              title={t("aiAssistant.performanceProfile")}
+            >
+              <View style={choices}>
+                {profiles.map(([profile, icon]) => {
+                  const selected = values.performanceProfile === profile;
+                  return (
+                    <View
+                      key={profile}
+                      style={stacked ? undefined : { flex: 1 }}
+                    >
+                      <CommonButton
+                        iconName={icon}
+                        text={t(`aiAssistant.profile.${profile}`)}
+                        onPress={() => chooseProfile(profile)}
+                        selected={selected}
+                        variant={selected ? "primary" : "secondary"}
+                        animatePress
+                        animateIcon
+                        showShadow={false}
+                        bold={selected}
+                        textType={TextType.SM}
+                        style={{
+                          minHeight: stacked ? 62 : 82,
+                          flexGrow: 1,
+                          paddingHorizontal: 4,
+                        }}
+                      />
+                      {selected && (
+                        <View style={styles.check} pointerEvents="none">
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={17}
+                            color={theme.onPrimaryContainer}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+              <ThemedText
+                type={TextType.SM}
+                style={{ color: theme.onSurfaceVariant, textAlign: "center" }}
+              >
+                {t("aiAssistant.preferences.summary", {
+                  threads: values.threads,
+                  context: values.contextLength.toLocaleString(i18n.language),
+                  output: values.maxOutputTokens.toLocaleString(i18n.language),
+                })}
+              </ThemedText>
+            </Panel>
+            <Panel icon="bulb-outline" title={t("aiAssistant.thinkingMode")}>
+              <View style={choices}>
+                {modes.map(([mode, key]) => (
+                  <CustomButton
+                    key={mode}
+                    title={t(`aiAssistant.${key}`)}
+                    selected={values.thinkingMode === mode}
+                    variant={
+                      values.thinkingMode === mode ? "primary" : "secondary"
+                    }
+                    animatePress
+                    showShadow={false}
+                    style={choiceStyle}
+                    size="small"
+                    onPress={() => update({ thinkingMode: mode })}
+                  />
+                ))}
+              </View>
+              {toggle("showReasoning")}
+              {toggle("autoExpandReasoning")}
+            </Panel>
+            <Panel icon="phone-portrait-outline" title={pref("device")}>
+              {toggle("wifiOnlyDownloads")}
+              {toggle("unloadWhenInactive")}
+            </Panel>
+            <Expandable
+              onExpand={revealSection}
+              icon="chatbox-ellipses-outline"
+              title={t("aiAssistant.systemPrompt")}
+              subtitle={t(promptLabel(values.systemPrompt))}
+            >
+              <View style={choices}>
+                {[
+                  SUPER_AI_SYSTEM_PROMPT_FULL,
+                  SUPER_AI_SYSTEM_PROMPT_LIGHT,
+                ].map((prompt) => (
+                  <CustomButton
+                    key={prompt}
+                    title={t(promptLabel(prompt))}
+                    selected={values.systemPrompt === prompt}
+                    variant={
+                      values.systemPrompt === prompt ? "primary" : "secondary"
+                    }
+                    onPress={() => update({ systemPrompt: prompt })}
+                    animatePress
+                    showShadow={false}
+                    style={choiceStyle}
+                  />
+                ))}
+              </View>
+              <ThemedText
+                type={TextType.SM}
+                style={{ color: theme.onSurfaceVariant }}
+              >
+                {t("aiAssistant.systemPromptHint")}
+              </ThemedText>
+              <TextInput
+                multiline
+                accessibilityLabel={t("aiAssistant.systemPrompt")}
+                value={values.systemPrompt}
+                onChangeText={(systemPrompt) => update({ systemPrompt })}
+                editable={!saving}
+                style={[
+                  styles.prompt,
+                  {
+                    color: theme.onSurface,
+                    backgroundColor: theme.background,
+                    borderColor: theme.outlineVariant,
+                  },
+                ]}
+              />
+            </Expandable>
+            <Expandable
+              onExpand={revealSection}
+              icon="options-outline"
+              title={pref("advanced")}
+              subtitle={invalid.length ? message : pref("advancedHint")}
+            >
+              {groups.map(([label, fields]) => (
+                <View key={label} style={{ gap: 12 }}>
+                  <ThemedText
+                    type={TextType.L}
+                    bold
+                    accessibilityRole="header"
+                    style={{ color: theme.primary }}
+                  >
+                    {pref(label)}
+                  </ThemedText>
+                  {fields.map((field) => (
+                    <NumericControl
+                      key={field}
+                      field={field}
+                      value={values[field]}
+                      text={inputs[field] ?? String(values[field])}
+                      invalid={invalid.includes(field)}
+                      onChange={changeParameter}
+                    />
+                  ))}
+                </View>
+              ))}
+              <ThemedText
+                type={TextType.L}
+                bold
+                accessibilityRole="header"
+                style={{ color: theme.primary }}
+              >
+                {pref("developer")}
+              </ThemedText>
+              {toggle("showDiagnostics")}
+            </Expandable>
+          </View>
+        </ScrollView>
+        <View
+          style={[
+            styles.footer,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.outlineVariant,
+            },
+          ]}
+        >
+          <View style={styles.status}>
+            <Ionicons
+              name={
+                hasError
+                  ? "alert-circle-outline"
+                  : saving
+                    ? "hourglass-outline"
+                    : dirty
+                      ? "create-outline"
+                      : "checkmark-circle-outline"
+              }
+              size={16}
+              color={hasError ? theme.error : theme.tertiary}
+            />
+            <ThemedText
+              type={TextType.SM}
+              accessibilityLiveRegion="polite"
+              style={{
+                color: hasError ? theme.error : theme.onSurfaceVariant,
+                flexShrink: 1,
+              }}
+            >
+              {message}
+            </ThemedText>
+          </View>
+          <View style={styles.choices}>
             <CustomButton
               title={t("aiAssistant.reset")}
-              onPress={reset}
-              variant="secondary"
-              style={{ flex: 1 }}
-              disabled={saveState === "saving"}
+              onPress={confirmReset}
+              variant="destructive"
+              style={styles.choice}
+              disabled={saving}
+              animatePress
             />
             <CustomButton
               title={t("aiAssistant.saveSettings")}
-              onPress={() => void save()}
-              style={{ flex: 1 }}
-              loading={saveState === "saving"}
-              disabled={!hasUnsavedChanges || saveState === "saving"}
+              onPress={() => {
+                Keyboard.dismiss();
+                void save();
+              }}
+              variant="primary"
+              style={[styles.choice, { flex: 1.6 }]}
+              loading={saving}
+              disabled={!canSave}
+              animatePress
             />
           </View>
         </View>
@@ -291,3 +350,40 @@ export default function AISettingsScreen() {
     </ThemedView>
   );
 }
+const styles = StyleSheet.create({
+  page: {
+    width: "100%",
+    maxWidth: 680,
+    alignSelf: "center",
+    padding: 14,
+    paddingBottom: 28,
+  },
+  choices: { flexDirection: "row", gap: 8 },
+  stack: { flexDirection: "column" },
+  choice: { flex: 1, paddingHorizontal: 4 },
+  verticalChoice: { paddingHorizontal: 8 },
+  check: { position: "absolute", right: 5, top: 5 },
+  prompt: {
+    minHeight: 132,
+    maxHeight: 240,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    textAlignVertical: "top",
+    fontSize: 15,
+    lineHeight: 24,
+  },
+  footer: {
+    borderTopWidth: 1,
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 12,
+  },
+  status: {
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

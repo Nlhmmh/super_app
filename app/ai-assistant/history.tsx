@@ -1,157 +1,329 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
-import CustomButton from "@/components/CustomButton";
-import CustomScrollView from "@/components/CustomScrollView";
+import HeaderActionButton from "@/components/HeaderActionButton";
+import IconButton from "@/components/IconButton";
+import PressedButton from "@/components/PressedButton";
+import AssistantMascot from "@/components/ai-assistant/AssistantMascot";
+import HistoryActions from "@/components/ai-assistant/HistoryActions";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useAIAssistant } from "@/contexts/AIAssistantContext";
-import { pinConversation, renameConversation } from "@/services/ai-assistant/conversation/ConversationService";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { useHistorySections } from "@/hooks/ai-assistant/useHistorySections";
+import { resolveMotionPreferences } from "@/theme/motion";
+import { useTheme } from "@/theme/ThemeContext";
+import type { AiConversation } from "@/utils/ai-assistant/types";
+import type { HistorySection } from "@/utils/ai-assistant/history";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  SectionList,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
+import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
 
 export default function AIHistoryScreen() {
-  const { t } = useTranslation();
-  const {
-    conversations,
-    refreshConversations,
-    deleteConversation,
-    clearHistory,
-  } = useAIAssistant();
+  const { t, i18n } = useTranslation();
+  const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const motion = resolveMotionPreferences(motionPreferences, reducedMotion);
+  const { conversations } = useAIAssistant();
   const [query, setQuery] = useState("");
-  const [renameId, setRenameId] = useState<string | null>(null);
-  const [renameTitle, setRenameTitle] = useState("");
-
-  const filtered = useMemo(
-    () =>
-      conversations.filter((conversation) =>
-        conversation.title.toLowerCase().includes(query.toLowerCase()),
-      ),
-    [conversations, query],
-  );
-
-  const confirmClear = () => {
-    Alert.alert(
-      t("aiAssistant.clearHistory"),
-      t("aiAssistant.clearHistoryConfirm"),
-      [
-        { text: t("general.cancel"), style: "cancel" },
-        {
-          text: t("general.ok"),
-          onPress: () => void clearHistory(),
-        },
-      ],
-    );
-  };
-
+  const [menu, setMenu] = useState<AiConversation | null | undefined>();
+  const { sections, loading } = useHistorySections(conversations, query);
+  const hasHistory = conversations.length > 0;
+  useEffect(() => {
+    if (!hasHistory) setQuery("");
+  }, [hasHistory]);
+  const format = useMemo(() => {
+    const time = { hour: "numeric", minute: "2-digit" } as const;
+    return {
+      time: new Intl.DateTimeFormat(i18n.language, time),
+      full: new Intl.DateTimeFormat(i18n.language, {
+        ...time,
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+    };
+  }, [i18n.language]);
   return (
-    <ThemedView style={{ flex: 1 }} useTheme>
-      <BackBtnWithTitle title={t("aiAssistant.history")} />
-      <CustomScrollView>
-        <View style={{ padding: 16, gap: 12 }}>
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder={t("aiAssistant.searchConversations")}
-            style={{
-              minHeight: 48,
-              borderWidth: 1,
-              borderRadius: 14,
-              paddingHorizontal: 12,
-            }}
-          />
-          {filtered.map((conversation) => (
-            <ThemedView
-              key={conversation.id}
-              style={{ gap: 8, padding: 14, borderRadius: 16, borderWidth: 1 }}
-            >
-              <ThemedText bold>{conversation.title}</ThemedText>
-              <ThemedText type={TextType.XSM}>
-                {new Date(conversation.updatedAt).toLocaleString()}
+    <ThemedView useTheme style={{ flex: 1 }}>
+      <BackBtnWithTitle
+        title={t("aiAssistant.history")}
+        rightElement={
+          hasHistory && (
+            <HeaderActionButton
+              icon="ellipsis-horizontal"
+              accessibilityLabel={t("aiAssistant.historyList.options")}
+              onPress={() => setMenu(null)}
+            />
+          )
+        }
+      />
+      <Animated.View
+        entering={
+          motion.entranceAnimations
+            ? FadeInDown.duration(motion.transitionDuration)
+            : undefined
+        }
+        style={styles.page}
+      >
+        {hasHistory && (
+          <View
+            style={[styles.search, { backgroundColor: theme.surfaceVariant }]}
+          >
+            <Ionicons
+              name="search-outline"
+              size={21}
+              color={theme.onSurfaceVariant}
+            />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder={t("aiAssistant.searchConversations")}
+              accessibilityLabel={t("aiAssistant.searchConversations")}
+              placeholderTextColor={theme.onSurfaceVariant}
+              returnKeyType="search"
+              autoCorrect={false}
+              style={{
+                flex: 1,
+                minHeight: 50,
+                color: theme.onSurfaceVariant,
+                fontSize: 15,
+              }}
+            />
+            {!!query && (
+              <IconButton
+                onIcon="close"
+                offIcon="close"
+                size={18}
+                variant="secondary"
+                accessibilityLabel={t("aiAssistant.historyList.reset")}
+                onPress={() => setQuery("")}
+                animatePress
+              />
+            )}
+          </View>
+        )}
+        <SectionList<AiConversation, HistorySection>
+          sections={sections}
+          keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          stickySectionHeadersEnabled={false}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 32 }}
+          showsVerticalScrollIndicator={false}
+          ListHeaderComponent={
+            loading ? (
+              <ActivityIndicator
+                style={{ marginTop: 16 }}
+                color={theme.primary}
+              />
+            ) : undefined
+          }
+          ListEmptyComponent={
+            loading ? undefined : (
+              <View
+                style={[
+                  styles.empty,
+                  { backgroundColor: theme.secondaryContainer },
+                ]}
+              >
+                {hasHistory ? (
+                  <Ionicons
+                    name="search-outline"
+                    size={46}
+                    color={theme.onSecondaryContainer}
+                  />
+                ) : (
+                  <AssistantMascot animate={motion.featureIconAnimations} />
+                )}
+                <ThemedText
+                  type={TextType.XL}
+                  bold
+                  style={[styles.center, { color: theme.onSecondaryContainer }]}
+                >
+                  {t(
+                    hasHistory
+                      ? "aiAssistant.historyList.noResults"
+                      : "aiAssistant.home.empty",
+                  )}
+                </ThemedText>
+                <ThemedText
+                  style={[styles.center, { color: theme.onSecondaryContainer }]}
+                >
+                  {t(
+                    hasHistory
+                      ? "aiAssistant.historyList.tryAgain"
+                      : "aiAssistant.home.emptyHint",
+                  )}
+                </ThemedText>
+              </View>
+            )
+          }
+          renderSectionHeader={({ section }) => (
+            <View style={styles.heading}>
+              <ThemedText accessibilityRole="header" bold type={TextType.L}>
+                {t(`aiAssistant.historyList.${section.key}`)}
               </ThemedText>
-              {renameId === conversation.id ? (
-                <View style={{ gap: 8 }}>
-                  <TextInput
-                    value={renameTitle}
-                    onChangeText={setRenameTitle}
-                    style={{
-                      minHeight: 48,
-                      borderWidth: 1,
-                      borderRadius: 12,
-                      paddingHorizontal: 12,
-                    }}
-                  />
-                  <CustomButton
-                    title={t("aiAssistant.save")}
-                    onPress={() =>
-                      void renameConversation(conversation, renameTitle)
-                        .then(refreshConversations)
-                        .then(() => setRenameId(null))
-                    }
-                    stretch
-                  />
-                </View>
-              ) : null}
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <CustomButton
-                  title={t("aiAssistant.open")}
+              <ThemedText
+                type={TextType.SM}
+                style={{ color: theme.onSurfaceVariant }}
+              >
+                {section.data.length}
+              </ThemedText>
+            </View>
+          )}
+          renderItem={({ item, section }) => {
+            const pinned = item.isPinned;
+            const timestamp = (
+              section.key === "today" || section.key === "yesterday"
+                ? format.time
+                : format.full
+            ).format(item.updatedAt);
+            const backgroundColor = pinned
+              ? theme.secondaryContainer
+              : theme.surfaceVariant;
+            const color = pinned
+              ? theme.onSecondaryContainer
+              : theme.onSurfaceVariant;
+            return (
+              <View style={[styles.row, { backgroundColor }]}>
+                <PressedButton
+                  accessibilityRole="button"
+                  accessibilityLabel={item.title + ", " + timestamp}
+                  animatePress
+                  showShadow={false}
+                  style={[styles.open, { backgroundColor }]}
                   onPress={() =>
                     router.push({
                       pathname: "/ai-assistant/chat/[id]",
-                      params: { id: conversation.id },
+                      params: { id: item.id },
                     })
                   }
-                  variant="primary"
-                  style={{ flex: 1 }}
-                />
-                <CustomButton
-                  title={
-                    conversation.isPinned
-                      ? t("aiAssistant.unpin")
-                      : t("aiAssistant.pin")
+                >
+                  <Animated.View
+                    key={String(pinned)}
+                    entering={
+                      pinned && motion.featureIconAnimations
+                        ? ZoomIn.duration(motion.transitionDuration)
+                        : undefined
+                    }
+                    style={[
+                      styles.icon,
+                      {
+                        backgroundColor: pinned
+                          ? theme.primaryContainer
+                          : theme.tertiaryContainer,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={pinned ? "pin" : "chatbubble-ellipses-outline"}
+                      size={20}
+                      color={
+                        pinned
+                          ? theme.onPrimaryContainer
+                          : theme.onTertiaryContainer
+                      }
+                    />
+                  </Animated.View>
+                  <View style={{ flex: 1 }}>
+                    <ThemedText bold numberOfLines={2} style={{ color }}>
+                      {item.title}
+                    </ThemedText>
+                    <ThemedText type={TextType.SM} style={{ color }}>
+                      {timestamp}
+                    </ThemedText>
+                  </View>
+                </PressedButton>
+                <IconButton
+                  onIcon="ellipsis-horizontal"
+                  offIcon="ellipsis-horizontal"
+                  size={21}
+                  variant={pinned ? "primary" : "secondary"}
+                  accessibilityLabel={
+                    t("aiAssistant.conversationOptions") + ", " + item.title
                   }
-                  onPress={() =>
-                    void pinConversation(
-                      conversation,
-                      !conversation.isPinned,
-                    ).then(refreshConversations)
-                  }
-                  variant="secondary"
-                  style={{ flex: 1 }}
+                  animatePress
+                  onPress={() => setMenu(item)}
                 />
               </View>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <CustomButton
-                  title={t("aiAssistant.rename")}
-                  onPress={() => {
-                    setRenameId(conversation.id);
-                    setRenameTitle(conversation.title);
-                  }}
-                  variant="secondary"
-                  style={{ flex: 1 }}
-                />
-                <CustomButton
-                  title={t("aiAssistant.delete")}
-                  onPress={() => void deleteConversation(conversation.id)}
-                  variant="tertiary"
-                  style={{ flex: 1 }}
-                />
-              </View>
-            </ThemedView>
-          ))}
-          {filtered.length === 0 ? (
-            <ThemedText>{t("aiAssistant.noConversations")}</ThemedText>
-          ) : null}
-          {conversations.length > 0 ? (
-            <CustomButton
-              title={t("aiAssistant.clearHistory")}
-              onPress={confirmClear}
-              variant="tertiary"
-              stretch
-            />
-          ) : null}
-        </View>
-      </CustomScrollView>
+            );
+          }}
+        />
+      </Animated.View>
+      {menu !== undefined && (
+        <HistoryActions
+          conversation={menu}
+          animate={motion.entranceAnimations}
+          onClose={() => setMenu(undefined)}
+        />
+      )}
     </ThemedView>
   );
 }
+
+const styles = StyleSheet.create({
+  page: {
+    flex: 1,
+    width: "100%",
+    maxWidth: 680,
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  search: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 18,
+    paddingLeft: 16,
+    paddingRight: 4,
+  },
+  heading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 18,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 20,
+    paddingRight: 10,
+    marginBottom: 8,
+  },
+  open: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 12,
+    gap: 12,
+    borderRadius: 20,
+    minHeight: 70,
+  },
+  icon: {
+    width: 40,
+    height: 40,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  center: { textAlign: "center" },
+  empty: {
+    marginTop: 14,
+    alignItems: "center",
+    paddingVertical: 26,
+    paddingHorizontal: 12,
+    borderRadius: 28,
+    gap: 8,
+  },
+});

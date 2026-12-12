@@ -17,7 +17,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
@@ -109,16 +114,24 @@ export default function AIAssistantHome() {
             </View>
             {showStatus && (
               <View style={[styles.badge, { backgroundColor: theme.surface }]}>
-                <Ionicons
-                  name={
-                    status === "error"
-                      ? "alert-circle-outline"
-                      : "hardware-chip-outline"
-                  }
-                  size={16}
-                  color={status === "error" ? theme.error : theme.tertiary}
-                />
-                <ThemedText type={TextType.SM} style={styles.center}>
+                {action === "wait" ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : (
+                  <Ionicons
+                    name={
+                      status === "error"
+                        ? "alert-circle-outline"
+                        : "hardware-chip-outline"
+                    }
+                    size={16}
+                    color={status === "error" ? theme.error : theme.tertiary}
+                  />
+                )}
+                <ThemedText
+                  accessibilityLiveRegion="polite"
+                  type={TextType.SM}
+                  style={styles.center}
+                >
                   {activeModel ? activeModel.name + " · " : ""}
                   {t(`aiAssistant.home.${statusLabel}`)}
                 </ThemedText>
@@ -127,9 +140,11 @@ export default function AIAssistantHome() {
             {(action === "install" || action === "select") && (
               <ThemedText style={styles.center} type={TextType.SM}>
                 {t(
-                  action === "install"
-                    ? "aiAssistant.installModelPrompt"
-                    : "aiAssistant.home.selectHint",
+                  status === "error"
+                    ? "aiAssistant.home.loadFailed"
+                    : action === "install"
+                      ? "aiAssistant.installModelPrompt"
+                      : "aiAssistant.home.selectHint",
                 )}
               </ThemedText>
             )}

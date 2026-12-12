@@ -1,3 +1,4 @@
+import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
 import { ThemedText } from "@/components/ThemedText";
 import { useTheme } from "@/theme/ThemeContext";
@@ -48,6 +49,8 @@ export function ChatModelPicker({
             installed.map((model) => (
               <Pressable
                 key={model.id}
+                accessibilityLabel={model.name}
+                accessibilityState={{ selected: activeModelId === model.id }}
                 accessibilityRole="button"
                 onPress={() => onChoose(model)}
                 style={{
@@ -92,19 +95,12 @@ export function ChatModelPicker({
               </Pressable>
             ))
           )}
-          <Pressable
-            accessibilityRole="button"
+          <CustomButton
+            title={t("aiAssistant.manageModels")}
+            variant="primary"
+            stretch
             onPress={onManage}
-            style={{
-              minHeight: 44,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <ThemedText style={{ color: theme.primary }}>
-              {t("aiAssistant.manageModels")}
-            </ThemedText>
-          </Pressable>
+          />
         </View>
       }
     />
