@@ -1,4 +1,4 @@
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
 import { ThemedText } from "@/components/ThemedText";
@@ -11,7 +11,8 @@ export default function AIAssistantLayout() {
   const { t } = useTranslation();
   const { theme } = useTheme();
 
-  if (!ready) {
+  const isChat = usePathname().startsWith("/ai-assistant/chat/");
+  if (!ready && !isChat) {
     return (
       <ThemedView
         useTheme

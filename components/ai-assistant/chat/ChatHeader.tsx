@@ -5,13 +5,14 @@ import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 
 type Props = {
   empty: boolean;
   title: string;
   subtitle: string;
   ready: boolean;
+  loading: boolean;
   onPressModel: () => void;
   onPressNew: () => void;
   onPressMenu: () => void;
@@ -21,6 +22,7 @@ export function ChatHeader({
   title,
   subtitle,
   ready,
+  loading,
   onPressModel,
   onPressNew,
   onPressMenu,
@@ -59,6 +61,8 @@ export function ChatHeader({
         )}
         animatePress
         showShadow={false}
+        disabled={loading}
+        accessibilityState={{ busy: loading, disabled: loading }}
         onPress={onPressModel}
         style={{
           flex: empty ? undefined : 1,
@@ -86,27 +90,34 @@ export function ChatHeader({
           </ThemedText>
         )}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-          <View
-            style={{
-              height: 7,
-              width: 7,
-              borderRadius: 4,
-              backgroundColor: ready ? theme.tertiary : theme.outline,
-            }}
-          />
+          {loading ? (
+            <ActivityIndicator size="small" color={theme.primary} />
+          ) : (
+            <View
+              style={{
+                height: 7,
+                width: 7,
+                borderRadius: 4,
+                backgroundColor: ready ? theme.tertiary : theme.outline,
+              }}
+            />
+          )}
           <ThemedText
             type={empty ? TextType.M : TextType.SM}
+            accessibilityLiveRegion="polite"
             bold={empty}
             numberOfLines={1}
             style={{ flexShrink: 1, color: theme.onSurfaceVariant }}
           >
             {subtitle}
           </ThemedText>
-          <Ionicons
-            name="chevron-down"
-            size={13}
-            color={theme.onSurfaceVariant}
-          />
+          {!loading && (
+            <Ionicons
+              name="chevron-down"
+              size={13}
+              color={theme.onSurfaceVariant}
+            />
+          )}
         </View>
       </PressedButton>
       {!empty && (

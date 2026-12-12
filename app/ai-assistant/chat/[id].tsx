@@ -130,7 +130,7 @@ export default function AIChatScreen() {
 
   const submit = useCallback(async () => {
     const text = input.trim();
-    if (!activeModel || !text || generating) return;
+    if (!activeModel || !text || generating || status !== "ready") return;
     setError("");
     setInput("");
     const wasNewChat = !currentConversationId;
@@ -195,6 +195,7 @@ export default function AIChatScreen() {
     }
   }, [
     input,
+    status,
     activeModel,
     generating,
     currentConversationId,
@@ -256,6 +257,7 @@ export default function AIChatScreen() {
     );
   };
 
+  const loadingModel = status === "loading" || status === "unloading";
   const modelStatus = generating ? "generating" : status;
   const subtitle =
     activeModel && modelStatus === "ready"
@@ -279,6 +281,7 @@ export default function AIChatScreen() {
         title={currentConversation?.title || t("aiAssistant.chat")}
         subtitle={subtitle}
         ready={status === "ready" || status === "generating"}
+        loading={loadingModel}
         onPressModel={() => setModelPickerOpen(true)}
         onPressNew={() => router.replace("/ai-assistant/chat/new")}
         onPressMenu={() => setMenuOpen(true)}
@@ -354,10 +357,10 @@ export default function AIChatScreen() {
           </View>
         )}
 
-        {error ? (
+        {error || (!activeModel && status === "error") ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
             <ThemedText style={{ color: theme.error, fontSize: 13 }}>
-              {error}
+              {error || t("aiAssistant.home.loadFailed")}
             </ThemedText>
           </View>
         ) : null}
@@ -376,7 +379,12 @@ export default function AIChatScreen() {
             onSend={submit}
             onStop={stopGeneration}
             generating={generating}
-            canSend={!!activeModel && !!input.trim() && !generating}
+            canSend={
+              status === "ready" &&
+              !!activeModel &&
+              !!input.trim() &&
+              !generating
+            }
             followUp={displayMessages.length > 0}
           />
         </Animated.View>
@@ -489,6 +497,7 @@ export default function AIChatScreen() {
           const activate = async () => {
             try {
               await loadModel(model);
+              setError("");
               setModelPickerOpen(false);
             } catch (cause) {
               setError(

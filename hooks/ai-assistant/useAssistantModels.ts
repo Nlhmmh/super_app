@@ -4,8 +4,10 @@ import { AppState } from "react-native";
 import {
   findStartupModel,
   isInstalledModel,
+  startupTarget,
+  shouldStartModel,
 } from "@/services/ai-assistant/models/autoLoad";
-import { useSegments } from "expo-router";
+import { usePathname } from "expo-router";
 import type {
   AiAssistantSettings,
   AiConversation,
@@ -36,14 +38,15 @@ export function useAssistantModels(
   activity: AssistantActivity,
   setConversations: (conversations: AiConversation[]) => void,
 ) {
-  const segments: readonly string[] = useSegments();
-  const [section, page] = segments;
-  const inAssistant = section === "ai-assistant";
+  const pathname = usePathname();
+  const inAssistant =
+    pathname === "/ai-assistant" || pathname.startsWith("/ai-assistant/");
   const [foreground, setForeground] = useState(
     AppState.currentState !== "background",
   );
   const [autoLoad, setAutoLoad] = useState<"loading" | "error" | null>(null);
-  const attempted = useRef(false);
+  const target = startupTarget(pathname, foreground);
+  const [attempted, setAttempted] = useState<string | null>(null);
   const visible = useRef(false);
   const [hasEnteredAssistant, setHasEnteredAssistant] = useState(false);
   const [ready, setReady] = useState(false);
@@ -81,7 +84,7 @@ export function useAssistantModels(
     if (inAssistant) setHasEnteredAssistant(true);
     visible.current = inAssistant && foreground;
     if (!visible.current) {
-      attempted.current = false;
+      setAttempted(null);
       setAutoLoad((current) => (current === "error" ? null : current));
     }
     return () => {
@@ -225,83 +228,87 @@ export function useAssistantModels(
     [activeModel?.id, engine],
   );
 
-  // Only start work for the home screen or a chat. Visiting Models must
-  // still allow the user to manage files without starting inference.
+  // A failed attempt belongs to this visit. Returning from History, Settings
+  // or Models should allow a fresh attempt without retrying on every render.
   useEffect(() => {
-    if (page === "models" && autoLoad === "error") {
-      attempted.current = false;
-      setAutoLoad(null);
-      return;
+    if (!target) {
+      setAttempted((current) =>
+        current === "home" && autoLoad !== "error" ? current : null,
+      );
+      setAutoLoad((current) => (current === "error" ? null : current));
     }
-    if (
-      !ready ||
-      !foreground ||
-      !inAssistant ||
-      (page && page !== "chat") ||
-      activeModel ||
-      attempted.current ||
-      autoLoad ||
-      activity.isBusy() ||
-      !models.some(isInstalledModel)
-    )
-      return;
+  }, [target, autoLoad]);
 
-    // Give the screen a frame to paint before probing files and starting llama.
-    const frame = requestAnimationFrame(() => {
-      if (!visible.current || attempted.current || activity.isBusy()) return;
-      attempted.current = true;
-      const release = activity.acquire("model");
-      setAutoLoad("loading");
-      const isCurrent = () => visible.current;
-      void (async () => {
-        try {
-          const preferred = await AsyncStorage.getItem(ACTIVE_MODEL_KEY);
-          const model = await findStartupModel(
-            models,
-            preferred,
-            modelFileExists,
-            isCurrent,
-          );
-          if (!isCurrent()) return;
-          if (!model) throw new Error("No installed model file is available.");
-          await replaceModel(model, settings, false, isCurrent);
-        } catch (error) {
-          if (isCurrent()) {
-            console.warn("Could not automatically load an AI model:", error);
-            setAutoLoad("error");
-          }
-        } finally {
-          release();
-          setAutoLoad((current) => (current === "loading" ? null : current));
-        }
-      })();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [
-    activity,
-    activeModel,
-    autoLoad,
-    foreground,
-    inAssistant,
-    models,
-    page,
+  const hasInstalled = useMemo(() => models.some(isInstalledModel), [models]);
+  const pending = shouldStartModel(
+    target,
+    attempted,
     ready,
-    replaceModel,
-    settings,
-  ]);
+    hasInstalled,
+    !!activeModel,
+    autoLoad === "loading",
+  );
+
+  useEffect(() => {
+    if (!pending || !target) return;
+    // Give the screen a frame to paint before probing files and starting llama.
+    let frame: number;
+    let cancelWait: (() => void) | undefined;
+    const schedule = () => {
+      frame = requestAnimationFrame(() => {
+        if (!visible.current) return;
+        if (activity.isBusy()) {
+          cancelWait = activity.whenIdle(schedule);
+          return;
+        }
+        setAttempted(target);
+        const release = activity.acquire("model");
+        setAutoLoad("loading");
+        const isCurrent = () => visible.current;
+        void (async () => {
+          try {
+            const preferred = await AsyncStorage.getItem(ACTIVE_MODEL_KEY);
+            const model = await findStartupModel(
+              models,
+              preferred,
+              modelFileExists,
+              isCurrent,
+            );
+            if (!isCurrent()) return;
+            if (!model)
+              throw new Error("No installed model file is available.");
+            await replaceModel(model, settings, false, isCurrent);
+          } catch (error) {
+            if (isCurrent()) {
+              console.warn("Could not automatically load an AI model:", error);
+              setAutoLoad("error");
+            }
+          } finally {
+            release();
+            setAutoLoad((current) => (current === "loading" ? null : current));
+          }
+        })();
+      });
+    };
+    schedule();
+    return () => {
+      cancelWait?.();
+      cancelAnimationFrame(frame);
+    };
+  }, [activity, models, pending, replaceModel, settings, target]);
 
   const loadModel = useCallback(
     async (model: AiModelRecord) => {
       const release = activity.acquire("model");
       try {
-        attempted.current = true;
+        setAttempted(target ?? "home");
         setAutoLoad(null);
         await replaceModel(model, settings);
       } finally {
         release();
       }
     },
-    [activity, replaceModel, settings],
+    [activity, replaceModel, settings, target],
   );
 
   const saveSettings = useCallback(
@@ -341,7 +348,7 @@ export function useAssistantModels(
 
   const unloadModel = useCallback(async () => {
     const release = activity.acquire("model");
-    attempted.current = true;
+    setAttempted(target ?? "home");
     try {
       await engine.unload();
       setActiveModel(null);
@@ -350,11 +357,14 @@ export function useAssistantModels(
     } finally {
       release();
     }
-  }, [activity, engine]);
+  }, [activity, engine, target]);
 
   return {
     ready,
-    status: autoLoad ?? status,
+    status:
+      pending || (target && !ready)
+        ? ("loading" as const)
+        : (autoLoad ?? status),
     settings,
     models,
     activeModel,

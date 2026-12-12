@@ -2,6 +2,7 @@ type Activity = "generation" | "model";
 
 export function createAssistantActivity() {
   let current: Activity | null = null;
+  const listeners = new Set<() => void>();
 
   return {
     acquire(activity: Activity): () => void {
@@ -21,9 +22,19 @@ export function createAssistantActivity() {
         if (!held) return;
         held = false;
         current = null;
+        const waiting = Array.from(listeners);
+        listeners.clear();
+        for (const resume of waiting) resume();
       };
     },
     isBusy: () => current !== null,
+    whenIdle(resume: () => void) {
+      if (current === null) resume();
+      else listeners.add(resume);
+      return () => {
+        listeners.delete(resume);
+      };
+    },
   };
 }
 

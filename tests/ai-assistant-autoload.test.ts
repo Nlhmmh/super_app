@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findStartupModel } from "../services/ai-assistant/models/autoLoad.ts";
+import { createAssistantActivity } from "../services/ai-assistant/inference/AssistantActivity.ts";
+import {
+  findStartupModel,
+  startupTarget,
+  shouldStartModel,
+} from "../services/ai-assistant/models/autoLoad.ts";
 
 const newest = {
   id: "new",
@@ -76,4 +81,47 @@ test("a pending probe yields and cannot start a stale model after leaving", asyn
   current = false;
   finish(true);
   assert.equal(await pending, null);
+});
+
+test("new and saved chats get independent attempts after home or a manual unload", () => {
+  const home = startupTarget("/ai-assistant", true);
+  const chat = startupTarget("/ai-assistant/chat/new", true);
+  const savedChat = startupTarget("/ai-assistant/chat/123", true);
+  assert.equal(shouldStartModel(chat, home, true, true, false, false), true);
+  assert.equal(
+    shouldStartModel(savedChat, chat, true, true, false, false),
+    true,
+  );
+  assert.equal(shouldStartModel(chat, chat, true, true, false, false), false);
+  assert.equal(shouldStartModel(chat, null, true, true, false, false), true);
+});
+
+test("chat waits for metadata, reuses in-flight or active models and skips empty libraries", () => {
+  const chat = startupTarget("/ai-assistant/chat/new", true);
+  assert.equal(shouldStartModel(chat, null, false, true, false, false), false);
+  assert.equal(shouldStartModel(chat, null, true, true, true, false), false);
+  assert.equal(shouldStartModel(chat, null, true, true, false, true), false);
+  assert.equal(shouldStartModel(chat, null, true, false, false, false), false);
+  for (const path of [
+    "/ai-assistant/models",
+    "/ai-assistant/history",
+    "/ai-assistant/settings",
+    "/music",
+  ]) {
+    assert.equal(startupTarget(path, true), null);
+  }
+  assert.equal(startupTarget("/ai-assistant/chat/new", false), null);
+});
+
+test("a pending chat can wait for model activity without polling and cancel when it leaves", () => {
+  const activity = createAssistantActivity();
+  const release = activity.acquire("model");
+  const visits: string[] = [];
+  const cancel = activity.whenIdle(() => visits.push("old"));
+  cancel();
+  activity.whenIdle(() => visits.push("current"));
+  assert.deepEqual(visits, []);
+  release();
+  release();
+  assert.deepEqual(visits, ["current"]);
 });

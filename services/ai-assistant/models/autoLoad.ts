@@ -29,3 +29,29 @@ export async function findStartupModel<T extends Candidate>(
   }
   return null;
 }
+
+// Use the concrete chat path so switching conversations counts as a new visit.
+export function startupTarget(pathname: string, foreground: boolean) {
+  if (!foreground) return null;
+  if (pathname === "/ai-assistant" || pathname === "/ai-assistant/")
+    return "home";
+  return pathname.startsWith("/ai-assistant/chat/") ? pathname : null;
+}
+
+export function shouldStartModel(
+  target: string | null,
+  attempted: string | null,
+  ready: boolean,
+  hasInstalled: boolean,
+  hasActive: boolean,
+  loading: boolean,
+) {
+  return (
+    !!target &&
+    target !== attempted &&
+    ready &&
+    hasInstalled &&
+    !hasActive &&
+    !loading
+  );
+}
