@@ -33,7 +33,11 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform } from "react-native";
+import {
+  createVisualizerSelection,
+  restorePlaylist,
+} from "@/services/music/visualizerHandoff";
+import { AppState, Platform } from "react-native";
 
 const SECURE_CURRENT_STATION_KEY = "secure_current_station";
 const PLAYBACK_START_TIMEOUT_MS = 15_000;
@@ -93,8 +97,7 @@ type AudioPlayerContextValue = {
   removeFromQueue: (uri: string) => Promise<void>;
   clearUpcomingQueue: () => Promise<void>;
   moveQueueTrack: (fromUri: string, toIndex: number) => Promise<void>;
-  startVisualizer: () => Promise<boolean>;
-  stopVisualizer: () => Promise<void>;
+  setVisualizerVisible: (visible: boolean) => void;
   updateTrackArtist: (uri: string, artist: string, artwork?: string) => void;
   clearCurrentStation: () => Promise<void>;
 };
@@ -145,7 +148,13 @@ export function AudioPlayerProvider({
   const playAttemptIdRef = useRef(0);
   const failedTrackUriRef = useRef<string | null>(null);
   const visualizerModeRef = useRef(false);
-  const visualizerAutoStartAttemptedRef = useRef(false);
+  const [visualizerVisible, setVisualizerVisible] = useState(false);
+  const [appActive, setAppActive] = useState(
+    AppState.currentState === "active",
+  );
+  const visualizerAttempt = useRef(0);
+  const selection = useRef(createVisualizerSelection());
+  const restoring = useRef(false);
   const visualizerIndexRef = useRef(0);
   const repeatModeRef = useRef<AudioPlaylistLoopMode>("none");
   const volumeRef = useRef(1);
@@ -281,14 +290,22 @@ export function AudioPlayerProvider({
       setPosition(startPosition * 1000);
       setDuration((track.duration ?? 0) * 1000);
       visualizerPlayer.pause();
-      visualizerPlayer.replace({ uri: track.uri });
-      await waitForVisualizerLoad();
-      visualizerPlayer.volume = volumeRef.current;
-      visualizerPlayer.loop = repeatModeRef.current === "single";
-      await visualizerPlayer.seekTo(startPosition);
-      setVisualizerLockScreen(track);
-      if (shouldPlay) visualizerPlayer.play();
-      return track;
+      const request = selection.current.begin(shouldPlay, startPosition);
+      try {
+        visualizerPlayer.replace({ uri: track.uri });
+        await waitForVisualizerLoad();
+        if (!selection.current.isCurrent(request)) return;
+        visualizerPlayer.volume = volumeRef.current;
+        visualizerPlayer.loop = repeatModeRef.current === "single";
+        await visualizerPlayer.seekTo(startPosition);
+        if (!selection.current.isCurrent(request)) return;
+        setVisualizerLockScreen(track);
+        if (request.playing) visualizerPlayer.play();
+      } catch (error) {
+        if (selection.current.isCurrent(request)) throw error;
+      } finally {
+        if (selection.current.isCurrent(request)) selection.current.take();
+      }
     },
     [
       closeForTrackChange,
@@ -299,6 +316,7 @@ export function AudioPlayerProvider({
   );
 
   const startVisualizer = useCallback(async () => {
+    const attempt = ++visualizerAttempt.current;
     let status = playerRef.currentStatus;
     let track =
       queueRef.current[Math.max(0, status.currentIndex)] ?? currentTrack;
@@ -311,37 +329,34 @@ export function AudioPlayerProvider({
       setVisualizerError(null);
       if (Platform.OS === "android") {
         const permission = await requestVisualizerPermission();
+        if (attempt !== visualizerAttempt.current) return false;
         if (!permission.granted) {
           setVisualizerError("permission-denied");
           return false;
         }
       }
+      if (AppState.currentState !== "active") return false;
       status = playerRef.currentStatus;
+      if (!status.playing) return false;
       track =
         queueRef.current[Math.max(0, status.currentIndex)] ?? currentTrack;
       if (!track || !isMusicTrack(track)) {
         setVisualizerError("track-unavailable");
         return false;
       }
-      const wasPlaying = status.playing;
       playerRef.pause();
       clearPlaylistLockScreen();
       visualizerModeRef.current = true;
       setVisualizerEnabled(true);
-      const selectedIndex = Math.max(
-        0,
-        queueRef.current.findIndex(
-          (queuedTrack) => queuedTrack.uri === track.uri,
-        ),
-      );
       await selectVisualizerTrack(
-        selectedIndex,
-        wasPlaying,
+        Math.max(0, status.currentIndex),
+        status.playing,
         status.currentTime,
       );
-      setIsPlaying(wasPlaying);
+      if (attempt !== visualizerAttempt.current) return false;
       return true;
     } catch (error) {
+      if (attempt !== visualizerAttempt.current) return false;
       console.error("Could not start the audio visualizer:", error);
       visualizerModeRef.current = false;
       setVisualizerEnabled(false);
@@ -365,30 +380,26 @@ export function AudioPlayerProvider({
   ]);
 
   const stopVisualizer = useCallback(async () => {
+    visualizerAttempt.current++;
     if (!visualizerModeRef.current) return;
     const status = visualizerPlayer.currentStatus;
-    const track =
-      queueRef.current[visualizerIndexRef.current] ?? currentTrackRef.current;
-    const index = track
-      ? queueRef.current.findIndex(
-          (queuedTrack) => queuedTrack.uri === track.uri,
-        )
-      : -1;
+    const { playing, currentTime } = selection.current.take() ?? status;
+    const index = visualizerIndexRef.current;
+    const track = queueRef.current[index];
     visualizerModeRef.current = false;
     setVisualizerEnabled(false);
     setVisualizerError(null);
     visualizerPlayer.pause();
     clearVisualizerLockScreen();
-    if (!track || index < 0) return;
+    if (!track) return;
+    const attempt = ++playAttemptIdRef.current;
+    restoring.current = true;
     try {
-      playerRef.pause();
-      playerRef.skipTo(index);
-      await playerRef.seekTo(status.currentTime);
-      setCurrentTrack(track);
-      setPosition(status.currentTime * 1000);
-      setDuration(status.duration * 1000);
-      if (status.playing) playerRef.play();
+      playlistWasPlayingRef.current = false;
+      restorePlaylist(playerRef, queueRef.current, index);
       setLockScreenControls(track);
+      if (currentTime > 0) await playerRef.seekTo(currentTime);
+      if (playing && attempt === playAttemptIdRef.current) playerRef.play();
     } catch (error) {
       console.error(
         "Could not restore the music queue after visualization:",
@@ -399,6 +410,8 @@ export function AudioPlayerProvider({
           ? error.message
           : "Could not restore playback after visualization",
       );
+    } finally {
+      restoring.current = false;
     }
   }, [
     clearVisualizerLockScreen,
@@ -777,6 +790,10 @@ export function AudioPlayerProvider({
           setIsLoading(true);
           await beforePlayback?.();
           await prepareNativePlayback("doNotMix");
+          beforePlayback = undefined;
+        }
+        // A permission dialog can background the app and restore the playlist.
+        if (visualizerModeRef.current) {
           let playbackQueue = queueRef.current;
           if (queue) {
             const selectedIndex = queue.findIndex(
@@ -951,6 +968,8 @@ export function AudioPlayerProvider({
   const pause = useCallback(async () => {
     try {
       closeListenSession("paused");
+      selection.current.pause();
+      if (restoring.current) playAttemptIdRef.current++;
       playlistWasPlayingRef.current = false;
       if (visualizerModeRef.current) visualizerPlayer.pause();
       else playerRef.pause();
@@ -1102,7 +1121,7 @@ export function AudioPlayerProvider({
         if (activeVisualizer) {
           queueRef.current = nextQueue;
           setQueue(nextQueue);
-          visualizerIndexRef.current = 0;
+          visualizerIndexRef.current = nextIndex;
           return;
         }
         playerRef.pause();
@@ -1132,6 +1151,7 @@ export function AudioPlayerProvider({
       clearPendingPlayTimeout();
       playlistWasPlayingRef.current = false;
       if (visualizerModeRef.current) {
+        selection.current.take();
         visualizerPlayer.pause();
         await visualizerPlayer.seekTo(0);
         setIsPlaying(false);
@@ -1437,22 +1457,46 @@ export function AudioPlayerProvider({
   ]);
 
   useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      // Hand off immediately, before backgrounding can suspend React effects.
+      if (state !== "active") void stopVisualizer();
+      setAppActive(state === "active");
+    });
+    return () => subscription.remove();
+  }, [stopVisualizer]);
+
+  const attempted = useRef(false);
+  useEffect(() => {
+    if (!visualizerVisible || !appActive) {
+      attempted.current = false;
+      void stopVisualizer();
+      return;
+    }
     if (
       !isPlaying ||
       !currentTrack ||
       !isMusicTrack(currentTrack) ||
-      visualizerModeRef.current ||
-      visualizerAutoStartAttemptedRef.current
-    ) {
+      attempted.current ||
+      restoring.current ||
+      visualizerModeRef.current
+    )
       return;
-    }
-    visualizerAutoStartAttemptedRef.current = true;
+    attempted.current = true;
     void startVisualizer();
-  }, [currentTrack, isPlaying, startVisualizer]);
+  }, [
+    appActive,
+    currentTrack,
+    isPlaying,
+    startVisualizer,
+    stopVisualizer,
+    visualizerVisible,
+  ]);
 
   const clearCurrentStationAndPlayer = useCallback(async () => {
     closeListenSession("stopped");
     playlistWasPlayingRef.current = false;
+    visualizerAttempt.current++;
+    selection.current.take();
     visualizerModeRef.current = false;
     setVisualizerEnabled(false);
     visualizerPlayer.pause();
@@ -1521,8 +1565,7 @@ export function AudioPlayerProvider({
       removeFromQueue,
       clearUpcomingQueue,
       moveQueueTrack,
-      startVisualizer,
-      stopVisualizer,
+      setVisualizerVisible,
       updateTrackArtist,
       clearCurrentStation: clearCurrentStationAndPlayer,
     }),
@@ -1556,8 +1599,7 @@ export function AudioPlayerProvider({
       removeFromQueue,
       clearUpcomingQueue,
       moveQueueTrack,
-      startVisualizer,
-      stopVisualizer,
+      setVisualizerVisible,
       updateTrackArtist,
       clearCurrentStationAndPlayer,
     ],

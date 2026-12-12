@@ -2,7 +2,8 @@ import MusicVisualizerPanel from "@/components/music/MusicVisualizerPanel";
 import MusicTrackArtwork from "@/components/music/MusicTrackArtwork";
 import { type VisualizerQualityMode } from "@/components/music/visualizerProcessing";
 import type { AudioPlayer } from "expo-audio";
-import { memo } from "react";
+import { useAudioPlayer } from "@/contexts/AudioPlayerContext";
+import { memo, useEffect } from "react";
 
 import type { ComponentProps } from "react";
 
@@ -39,6 +40,13 @@ export default memo(function MusicPlayerDisplay({
   visualizerQuality: VisualizerQualityMode;
   visualizerStyle: ComponentProps<typeof MusicVisualizerPanel>["styleMode"];
 }) {
+  const { setVisualizerVisible } = useAudioPlayer();
+  useEffect(() => {
+    if (!expanded || displayMode !== "visualizer") return;
+    setVisualizerVisible(true);
+    return () => setVisualizerVisible(false);
+  }, [displayMode, expanded, setVisualizerVisible]);
+
   return displayMode === "artwork" ? (
     <MusicTrackArtwork
       uri={uri}
