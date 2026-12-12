@@ -13,7 +13,7 @@ export type City = {
   nameMy?: string;
 };
 
-const DEFAULT_CITIES: Array<{ id: string; nameMy: string }> = [
+const DEFAULT_CITIES: { id: string; nameMy: string }[] = [
   { id: "1298824", nameMy: "ရန်ကုန်" },
   { id: "2193733", nameMy: "အော့ကလန်" },
   { id: "1850147", nameMy: "တိုကျို" },
@@ -33,6 +33,7 @@ const BurmeseCityNames: Record<string, string> = Object.fromEntries(
 );
 const displayRegionNames = new Map<string, string>();
 let cityPromise: Promise<City[]> | null = null;
+let searchIndex: { cities: City[]; locale: string; text: string[] } | undefined;
 
 async function loadCities(): Promise<City[]> {
   const data = await import("../../../data/everyday-tools/cities.json");
@@ -81,7 +82,10 @@ async function loadCities(): Promise<City[]> {
 }
 
 export function getCityCatalog(): Promise<City[]> {
-  cityPromise ??= loadCities();
+  cityPromise ??= loadCities().catch((error: unknown) => {
+    cityPromise = null;
+    throw error;
+  });
   return cityPromise;
 }
 
@@ -107,35 +111,52 @@ export function getCityName(city: City, locale: string) {
       : city.name;
 }
 
-export function searchCities(
+function getCitySearchText(city: City, locale: string): string {
+  return [
+    city.name,
+    city.asciiName,
+    city.timeZone,
+    city.countryCode,
+    getCountryName(city.countryCode, locale),
+    city.nameMy,
+    ...city.aliases,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .normalize("NFC")
+    .toLocaleLowerCase(locale);
+}
+
+export async function searchCitiesInBatches(
   cities: City[],
   query: string,
   locale: string,
+  signal: AbortSignal,
   maximum = 80,
-): City[] {
+): Promise<City[]> {
   const normalized = query.normalize("NFC").toLocaleLowerCase(locale).trim();
-  if (!normalized) {
-    return cities.slice(0, maximum);
+  if (signal.aborted || maximum <= 0) return [];
+  if (!normalized) return cities.slice(0, maximum);
+
+  if (searchIndex?.cities !== cities || searchIndex.locale !== locale) {
+    searchIndex = { cities, locale, text: [] };
   }
+  const { text } = searchIndex;
   const results: City[] = [];
-  for (const city of cities) {
-    const countryName = getCountryName(city.countryCode, locale);
-    const text = [
-      city.name,
-      city.asciiName,
-      city.timeZone,
-      city.countryCode,
-      countryName,
-      city.nameMy,
-      ...city.aliases,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .normalize("NFC")
-      .toLocaleLowerCase(locale);
-    if (text.includes(normalized)) {
-      results.push(city);
-      if (results.length >= maximum) break;
+  const batchSize = 512;
+  for (let start = 0; start < cities.length; start += batchSize) {
+    const end = Math.min(start + batchSize, cities.length);
+    for (let index = start; index < end; index++) {
+      const city = cities[index];
+      text[index] ??= getCitySearchText(city, locale);
+      if (text[index].includes(normalized)) {
+        results.push(city);
+        if (results.length === maximum) return results;
+      }
+    }
+    if (end < cities.length) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (signal.aborted) return [];
     }
   }
   return results;
@@ -152,4 +173,3 @@ export async function getDefaultCities(): Promise<City[]> {
     .map((id) => byId.get(id))
     .filter((city): city is City => city !== undefined);
 }
-

@@ -40,7 +40,7 @@ import {
   type PlaybackAggregate,
   type PlaybackEvent,
   type PlaybackSummary,
-} from "./playbackHistoryStore";
+} from "@/services/music/playbackHistoryStore";
 
 type Period = "week" | "month" | "year" | "all";
 type ViewMode = "overview" | "history";
@@ -98,12 +98,8 @@ const getChartData = (
 export default function MusicInsightsScreen() {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
-  const {
-    hapticsEnabled,
-    hapticsReady,
-    motionPreferences,
-    reducedMotion,
-  } = useInteractionPreferences();
+  const { hapticsEnabled, hapticsReady, motionPreferences, reducedMotion } =
+    useInteractionPreferences();
   const motionSettings = resolveMusicMotionPreferences(
     motionPreferences,
     reducedMotion,

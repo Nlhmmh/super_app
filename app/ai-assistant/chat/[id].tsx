@@ -1,16 +1,14 @@
+import { useChatMessages } from "@/hooks/ai-assistant/useChatMessages";
 import { ChatHeader } from "@/components/ai-assistant/chat/ChatHeader";
 import { ChatWelcome } from "@/components/ai-assistant/chat/ChatWelcome";
 import { MessageComposer } from "@/components/ai-assistant/chat/MessageComposer";
 import { ReasoningPanel } from "@/components/ai-assistant/chat/ReasoningPanel";
 import { MarkdownRenderer } from "@/components/ai-assistant/markdown/MarkdownRenderer";
-import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useAIAssistant } from "@/contexts/AIAssistantContext";
-import { applySavedAssistantMessage } from "@/services/ai-assistant/conversation/ChatMessageSnapshot";
 import {
-  getConversationMessages,
   removeConversation,
   renameConversation,
   startConversation,
@@ -24,7 +22,7 @@ import { formatFileSize } from "@/utils/ai-assistant/formatFileSize";
 import type { AiStoredMessage } from "@/utils/ai-assistant/types";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -65,10 +63,11 @@ export default function AIChatScreen() {
     refreshConversations,
   } = useAIAssistant();
 
-  const [messages, setMessages] = useState<AiStoredMessage[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
-  const [currentConversationId, setCurrentConversationId] = useState<string | null>(conversationId);
+  const [currentConversationId, setCurrentConversationId] = useState<
+    string | null
+  >(conversationId);
   const [menuOpen, setMenuOpen] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -79,9 +78,20 @@ export default function AIChatScreen() {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const listRef = useRef<FlatList<AiStoredMessage>>(null);
   const nearBottomRef = useRef(true);
-  const messageReadRef = useRef(0);
   const generating =
     status === "generating" || streamingState.messageId !== null;
+
+  const {
+    setMessages,
+    refreshMessages,
+    displayMessages,
+    streamingForThisChat,
+  } = useChatMessages(
+    currentConversationId,
+    lastSavedAssistantMessage,
+    streamingState,
+    generating,
+  );
 
   const currentConversation = useMemo(
     () => conversations.find((c) => c.id === currentConversationId) ?? null,
@@ -90,7 +100,9 @@ export default function AIChatScreen() {
 
   useEffect(() => {
     if (conversationId) {
-      setCurrentConversationId((prev) => (prev === conversationId ? prev : conversationId));
+      setCurrentConversationId((prev) =>
+        prev === conversationId ? prev : conversationId,
+      );
       setPendingFirstMessage(false);
       return;
     }
@@ -102,45 +114,22 @@ export default function AIChatScreen() {
       setError("");
       return null;
     });
-  }, [conversationId, pendingFirstMessage, generating]);
-
-
-
-  const refreshMessages = useCallback(async (targetId?: string | null) => {
-    const id = targetId ?? currentConversationId;
-    const requestId = ++messageReadRef.current;
-    if (!id) return;
-    const next = await getConversationMessages(id);
-    if (messageReadRef.current === requestId) setMessages(next);
-  }, [currentConversationId]);
-
-  useEffect(() => {
-    void refreshMessages();
-    return () => {
-      messageReadRef.current += 1;
-    };
-  }, [refreshMessages]);
-
-  const savedMessageForThisChat =
-    lastSavedAssistantMessage?.conversationId === currentConversationId
-      ? lastSavedAssistantMessage
-      : null;
-
-  useEffect(() => {
-    // The native engine becomes ready before SQLite finishes saving the reply.
-    if (savedMessageForThisChat) void refreshMessages();
-  }, [savedMessageForThisChat, refreshMessages]);
+  }, [conversationId, pendingFirstMessage, generating, setMessages]);
 
   useEffect(() => {
     if (lastGenerationError) setError(lastGenerationError);
   }, [lastGenerationError]);
 
   useEffect(() => {
-    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
     const showSub = Keyboard.addListener(showEvent, () => {
       setKeyboardVisible(true);
-      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }));
+      requestAnimationFrame(() =>
+        listRef.current?.scrollToEnd({ animated: false }),
+      );
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardVisible(false);
@@ -150,11 +139,6 @@ export default function AIChatScreen() {
       hideSub.remove();
     };
   }, []);
-
-  const streamingForThisChat =
-    generating &&
-    streamingState.conversationId === currentConversationId &&
-    !!streamingState.messageId;
 
   const submit = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
@@ -188,7 +172,9 @@ export default function AIChatScreen() {
       createdAt: now + 1,
     };
     setMessages((current) =>
-      wasNewChat ? [optimisticUser, optimisticAssistant] : [...current, optimisticUser, optimisticAssistant],
+      wasNewChat
+        ? [optimisticUser, optimisticAssistant]
+        : [...current, optimisticUser, optimisticAssistant],
     );
 
     try {
@@ -200,13 +186,17 @@ export default function AIChatScreen() {
       await sendMessage(id, text);
       await refreshMessages(id);
       await refreshConversations();
-      requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+      requestAnimationFrame(() =>
+        listRef.current?.scrollToEnd({ animated: true }),
+      );
       if (wasNewChat) {
         router.setParams({ id } as never);
       }
       setPendingFirstMessage(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+      setError(
+        cause instanceof Error ? cause.message : t("aiAssistant.failed"),
+      );
       setInput(text);
       if (wasNewChat) {
         setPendingFirstMessage(false);
@@ -222,7 +212,10 @@ export default function AIChatScreen() {
   const onCopy = async (message: AiStoredMessage) => {
     await Clipboard.setStringAsync(message.content);
     setCopiedId(message.id);
-    setTimeout(() => setCopiedId((current) => (current === message.id ? null : current)), 1200);
+    setTimeout(
+      () => setCopiedId((current) => (current === message.id ? null : current)),
+      1200,
+    );
   };
 
   const onShare = async (message: AiStoredMessage) => {
@@ -237,69 +230,45 @@ export default function AIChatScreen() {
       await regenerateMessage(currentConversationId, message.id);
       await refreshMessages();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+      setError(
+        cause instanceof Error ? cause.message : t("aiAssistant.failed"),
+      );
     }
   };
 
   const onDeleteConversation = () => {
     if (!currentConversationId) return;
-    Alert.alert(t("aiAssistant.deleteConversation"), t("aiAssistant.deleteConversationConfirm"), [
-      { text: t("general.cancel"), style: "cancel" },
-      {
-        text: t("aiAssistant.delete"),
-        style: "destructive",
-        onPress: async () => {
-          await removeConversation(currentConversationId);
-          await refreshConversations();
-          router.replace("/ai-assistant");
+    Alert.alert(
+      t("aiAssistant.deleteConversation"),
+      t("aiAssistant.deleteConversationConfirm"),
+      [
+        { text: t("general.cancel"), style: "cancel" },
+        {
+          text: t("aiAssistant.delete"),
+          style: "destructive",
+          onPress: async () => {
+            await removeConversation(currentConversationId);
+            await refreshConversations();
+            router.replace("/ai-assistant");
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   const modelLabel = activeModel
     ? t("aiAssistant.activeModelReady", { model: activeModel.name })
     : t("aiAssistant.noModelLoaded");
 
-  const displayMessages = useMemo(() => {
-    const savedMessages = applySavedAssistantMessage(
-      messages,
-      currentConversationId,
-      savedMessageForThisChat,
-    );
-    if (!streamingForThisChat) return savedMessages;
-
-    if (savedMessages.some((message) => message.id === streamingState.messageId)) {
-      return savedMessages.map((message) =>
-        message.id === streamingState.messageId
-          ? { ...message, content: streamingState.text, status: "streaming" as const }
-          : message,
-      );
-    }
-    // First-send case: local optimistic assistant row exists before real IDs are known.
-    const last = savedMessages.at(-1);
-    if (last?.role === "assistant" && last.status === "streaming") {
-      return [
-        ...savedMessages.slice(0, -1),
-        { ...last, content: streamingState.text },
-      ];
-    }
-    return savedMessages;
-  }, [
-    messages,
-    currentConversationId,
-    savedMessageForThisChat,
-    streamingForThisChat,
-    streamingState.messageId,
-    streamingState.text,
-  ]);
-
-  const showWelcome = displayMessages.length === 0 && !pendingFirstMessage && !generating;
+  const showWelcome =
+    displayMessages.length === 0 && !pendingFirstMessage && !generating;
 
   const footer = () => {
-    if (!generating || !streamingForThisChat) return <View style={{ height: 8 }} />;
+    if (!generating || !streamingForThisChat)
+      return <View style={{ height: 8 }} />;
     // Streaming message is already merged into the list item by id.
-    if (displayMessages.some((m) => m.id === streamingState.messageId)) return <View style={{ height: 8 }} />;
+    if (displayMessages.some((m) => m.id === streamingState.messageId))
+      return <View style={{ height: 8 }} />;
     return (
       <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
         <AssistantBubble
@@ -337,8 +306,17 @@ export default function AIChatScreen() {
         keyboardVerticalOffset={insets.top}
       >
         {!activeModel ? (
-          <View style={{ paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.outlineVariant }}>
-            <ThemedText style={{ color: theme.onSurfaceVariant, marginBottom: 10 }}>
+          <View
+            style={{
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+              borderBottomWidth: 1,
+              borderBottomColor: theme.outlineVariant,
+            }}
+          >
+            <ThemedText
+              style={{ color: theme.onSurfaceVariant, marginBottom: 10 }}
+            >
               {t("aiAssistant.loadModelFirst")}
             </ThemedText>
             <Pressable
@@ -352,155 +330,210 @@ export default function AIChatScreen() {
                 backgroundColor: theme.primaryContainer,
               }}
             >
-              <ThemedText bold style={{ color: theme.onPrimaryContainer }}>{t("aiAssistant.models")}</ThemedText>
+              <ThemedText bold style={{ color: theme.onPrimaryContainer }}>
+                {t("aiAssistant.models")}
+              </ThemedText>
             </Pressable>
           </View>
         ) : null}
 
         <View style={{ flex: 1 }}>
-        <FlatList
-          ref={listRef}
-          data={displayMessages}
-          keyExtractor={(message) => message.id}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16, gap: 18, flexGrow: 1 }}
-          keyboardShouldPersistTaps="handled"
-          // keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-          maintainVisibleContentPosition={displayMessages.length > 0 ? { minIndexForVisible: 0 } : undefined}
-          onScroll={(event) => {
-            const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-            const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-            const nearBottom = distanceFromBottom < 120;
-            nearBottomRef.current = nearBottom;
-            if (showScrollToBottom === nearBottom) setShowScrollToBottom(!nearBottom);
-          }}
-          onLayout={() => {
-            if (keyboardVisible) {
-              requestAnimationFrame(() =>
-                listRef.current?.scrollToEnd({ animated: false }),
-              );
-            }
-          }}
-          scrollEventThrottle={80}
-          ListEmptyComponent={showWelcome ? <ChatWelcome modelLabel={modelLabel} onSelectPrompt={(p) => setInput(p)} /> : undefined}
-          renderItem={({ item }) => {
-            if (item.role === "user") {
-              return <UserBubble text={item.content} theme={theme} />;
-            }
-            const isStreamingItem = generating && streamingState.messageId === item.id;
-            const completedReasoning = reasoningByMessageId[item.id];
-            const storedParse =
-              !isStreamingItem && !completedReasoning &&
-              hasPlainTextReasoningHeader(item.content)
-                ? parseReasoningContent(item.content, { streaming: false })
-                : null;
-            const storedHasReasoning = Boolean(storedParse?.hasReasoning && storedParse.answer.trim());
-            const hasStreamingThinkingHeader =
-              isStreamingItem &&
-              hasPlainTextReasoningHeader(streamingState.rawText);
-            const stopStatus =
-              item.status === "incomplete"
-                ? t(
-                    item.terminationReason === "context-full"
-                      ? "aiAssistant.contextLimitReached"
-                      : item.terminationReason === "output-limit"
-                        ? "aiAssistant.outputLimitReached"
-                        : item.content.trim()
-                          ? "aiAssistant.responseEndedEarly"
-                          : "aiAssistant.responseEndedWithoutAnswer",
-                  )
-                : item.status === "cancelled" && item.content
-                  ? t("aiAssistant.cancelled")
-                  : undefined;
-            return (
-              <AssistantBubble
-                content={
-                  storedHasReasoning
-                    ? storedParse?.answer ?? item.content
-                    : item.content
-                }
-                reasoning={
-                  isStreamingItem
-                    ? streamingState.reasoning
-                    : completedReasoning?.content ??
-                      (storedHasReasoning ? storedParse?.reasoning : undefined)
-                }
-                isReasoningOpen={isStreamingItem ? streamingState.isReasoningOpen : false}
-                reasoningDurationMs={
-                  isStreamingItem
-                    ? streamingState.reasoningDurationMs
-                    : completedReasoning?.durationMs ?? null
-                }
-                streaming={isStreamingItem}
-                showReasoning={
-                  settings.showReasoning ||
-                  storedHasReasoning ||
-                  hasStreamingThinkingHeader
-                }
-                autoExpandReasoning={settings.autoExpandReasoning}
-                theme={theme}
-                t={t}
-                stopStatus={stopStatus}
-                actions={
-                  !isStreamingItem &&
-                  (item.content || item.status === "incomplete") ? (
-                    <MessageActions
-                      theme={theme}
-                      t={t}
-                      showContentActions={Boolean(item.content)}
-                      copied={copiedId === item.id}
-                      onCopy={() => void onCopy(item)}
-                      onRegenerate={() => void onRegenerate(item)}
-                      onShare={() => void onShare(item)}
-                    />
-                  ) : undefined
-                }
-                diagnostics={
-                  !isStreamingItem &&
-                  settings.showDiagnostics &&
-                  item.id === lastMetricsMessageId &&
-                  lastMetrics ? (
-                    <ThemedText style={{ fontSize: 11, color: theme.onSurfaceVariant, marginTop: 8 }}>
-                      {activeModel?.name ?? t("aiAssistant.model")} · {lastMetrics.promptTokens} {t("aiAssistant.promptTokens")} · {lastMetrics.reasoningTokens ?? "—"} {t("aiAssistant.reasoningTokens")} · {lastMetrics.outputTokens ?? "—"} {t("aiAssistant.outputTokens")} · {lastMetrics.contextUsagePercent?.toFixed(0) ?? "—"}% {t("aiAssistant.contextUsage")} · {t("aiAssistant.terminationReason")}: {t(`aiAssistant.stopReason.${item.terminationReason ?? lastMetrics.terminationReason ?? "unknown"}`)}{lastMetrics.promptTruncated ? ` · ${t("aiAssistant.contextShortened")}` : ""} · {lastMetrics.generatedTokensPerSecond.toFixed(1)} {t("aiAssistant.tokensPerSecond")} · {(lastMetrics.totalMilliseconds / 1000).toFixed(1)}s
-                    </ThemedText>
-                  ) : undefined
-                }
-              />
-            );
-          }}
-          ListFooterComponent={footer}
-          onContentSizeChange={() => {
-            if (generating && nearBottomRef.current) {
-              listRef.current?.scrollToEnd({ animated: false });
-            }
-          }}
-        />
-        {showScrollToBottom ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("aiAssistant.scrollToBottom")}
-            onPress={() => listRef.current?.scrollToEnd({ animated: true })}
-            style={{
-              position: "absolute",
-              right: 16,
-              bottom: 96,
-              minWidth: 44,
-              minHeight: 44,
-              borderRadius: 22,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: theme.surfaceVariant,
-              borderWidth: 1,
-              borderColor: theme.outlineVariant,
+          <FlatList
+            ref={listRef}
+            data={displayMessages}
+            keyExtractor={(message) => message.id}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingTop: 16,
+              paddingBottom: 16,
+              gap: 18,
+              flexGrow: 1,
             }}
-          >
-            <ThemedText style={{ color: theme.onSurface }}>↓</ThemedText>
-          </Pressable>
-        ) : null}
+            keyboardShouldPersistTaps="handled"
+            // keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            maintainVisibleContentPosition={
+              displayMessages.length > 0 ? { minIndexForVisible: 0 } : undefined
+            }
+            onScroll={(event) => {
+              const { contentOffset, contentSize, layoutMeasurement } =
+                event.nativeEvent;
+              const distanceFromBottom =
+                contentSize.height -
+                (contentOffset.y + layoutMeasurement.height);
+              const nearBottom = distanceFromBottom < 120;
+              nearBottomRef.current = nearBottom;
+              if (showScrollToBottom === nearBottom)
+                setShowScrollToBottom(!nearBottom);
+            }}
+            onLayout={() => {
+              if (keyboardVisible) {
+                requestAnimationFrame(() =>
+                  listRef.current?.scrollToEnd({ animated: false }),
+                );
+              }
+            }}
+            scrollEventThrottle={80}
+            ListEmptyComponent={
+              showWelcome ? (
+                <ChatWelcome
+                  modelLabel={modelLabel}
+                  onSelectPrompt={(p) => setInput(p)}
+                />
+              ) : undefined
+            }
+            renderItem={({ item }) => {
+              if (item.role === "user") {
+                return <UserBubble text={item.content} theme={theme} />;
+              }
+              const isStreamingItem =
+                generating && streamingState.messageId === item.id;
+              const completedReasoning = reasoningByMessageId[item.id];
+              const storedParse =
+                !isStreamingItem &&
+                !completedReasoning &&
+                hasPlainTextReasoningHeader(item.content)
+                  ? parseReasoningContent(item.content, { streaming: false })
+                  : null;
+              const storedHasReasoning = Boolean(
+                storedParse?.hasReasoning && storedParse.answer.trim(),
+              );
+              const hasStreamingThinkingHeader =
+                isStreamingItem &&
+                hasPlainTextReasoningHeader(streamingState.rawText);
+              const stopStatus =
+                item.status === "incomplete"
+                  ? t(
+                      item.terminationReason === "context-full"
+                        ? "aiAssistant.contextLimitReached"
+                        : item.terminationReason === "output-limit"
+                          ? "aiAssistant.outputLimitReached"
+                          : item.content.trim()
+                            ? "aiAssistant.responseEndedEarly"
+                            : "aiAssistant.responseEndedWithoutAnswer",
+                    )
+                  : item.status === "cancelled" && item.content
+                    ? t("aiAssistant.cancelled")
+                    : undefined;
+              return (
+                <AssistantBubble
+                  content={
+                    storedHasReasoning
+                      ? (storedParse?.answer ?? item.content)
+                      : item.content
+                  }
+                  reasoning={
+                    isStreamingItem
+                      ? streamingState.reasoning
+                      : (completedReasoning?.content ??
+                        (storedHasReasoning
+                          ? storedParse?.reasoning
+                          : undefined))
+                  }
+                  isReasoningOpen={
+                    isStreamingItem ? streamingState.isReasoningOpen : false
+                  }
+                  reasoningDurationMs={
+                    isStreamingItem
+                      ? streamingState.reasoningDurationMs
+                      : (completedReasoning?.durationMs ?? null)
+                  }
+                  streaming={isStreamingItem}
+                  showReasoning={
+                    settings.showReasoning ||
+                    storedHasReasoning ||
+                    hasStreamingThinkingHeader
+                  }
+                  autoExpandReasoning={settings.autoExpandReasoning}
+                  theme={theme}
+                  t={t}
+                  stopStatus={stopStatus}
+                  actions={
+                    !isStreamingItem &&
+                    (item.content || item.status === "incomplete") ? (
+                      <MessageActions
+                        theme={theme}
+                        t={t}
+                        showContentActions={Boolean(item.content)}
+                        copied={copiedId === item.id}
+                        onCopy={() => void onCopy(item)}
+                        onRegenerate={() => void onRegenerate(item)}
+                        onShare={() => void onShare(item)}
+                      />
+                    ) : undefined
+                  }
+                  diagnostics={
+                    !isStreamingItem &&
+                    settings.showDiagnostics &&
+                    item.id === lastMetricsMessageId &&
+                    lastMetrics ? (
+                      <ThemedText
+                        style={{
+                          fontSize: 11,
+                          color: theme.onSurfaceVariant,
+                          marginTop: 8,
+                        }}
+                      >
+                        {activeModel?.name ?? t("aiAssistant.model")} ·{" "}
+                        {lastMetrics.promptTokens}{" "}
+                        {t("aiAssistant.promptTokens")} ·{" "}
+                        {lastMetrics.reasoningTokens ?? "—"}{" "}
+                        {t("aiAssistant.reasoningTokens")} ·{" "}
+                        {lastMetrics.outputTokens ?? "—"}{" "}
+                        {t("aiAssistant.outputTokens")} ·{" "}
+                        {lastMetrics.contextUsagePercent?.toFixed(0) ?? "—"}%{" "}
+                        {t("aiAssistant.contextUsage")} ·{" "}
+                        {t("aiAssistant.terminationReason")}:{" "}
+                        {t(
+                          `aiAssistant.stopReason.${item.terminationReason ?? lastMetrics.terminationReason ?? "unknown"}`,
+                        )}
+                        {lastMetrics.promptTruncated
+                          ? ` · ${t("aiAssistant.contextShortened")}`
+                          : ""}{" "}
+                        · {lastMetrics.generatedTokensPerSecond.toFixed(1)}{" "}
+                        {t("aiAssistant.tokensPerSecond")} ·{" "}
+                        {(lastMetrics.totalMilliseconds / 1000).toFixed(1)}s
+                      </ThemedText>
+                    ) : undefined
+                  }
+                />
+              );
+            }}
+            ListFooterComponent={footer}
+            onContentSizeChange={() => {
+              if (generating && nearBottomRef.current) {
+                listRef.current?.scrollToEnd({ animated: false });
+              }
+            }}
+          />
+          {showScrollToBottom ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("aiAssistant.scrollToBottom")}
+              onPress={() => listRef.current?.scrollToEnd({ animated: true })}
+              style={{
+                position: "absolute",
+                right: 16,
+                bottom: 96,
+                minWidth: 44,
+                minHeight: 44,
+                borderRadius: 22,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: theme.surfaceVariant,
+                borderWidth: 1,
+                borderColor: theme.outlineVariant,
+              }}
+            >
+              <ThemedText style={{ color: theme.onSurface }}>↓</ThemedText>
+            </Pressable>
+          ) : null}
         </View>
 
         {error ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-            <ThemedText style={{ color: theme.error, fontSize: 13 }}>{error}</ThemedText>
+            <ThemedText style={{ color: theme.error, fontSize: 13 }}>
+              {error}
+            </ThemedText>
           </View>
         ) : null}
 
@@ -522,11 +555,48 @@ export default function AIChatScreen() {
         centered
         body={
           <View style={{ gap: 8 }}>
-            <ModalAction label={t("aiAssistant.renameConversation")} onPress={() => { setMenuOpen(false); setRenameValue(currentConversation?.title ?? ""); setRenameOpen(true); }} theme={theme} />
-            <ModalAction label={t("aiAssistant.models")} onPress={() => { setMenuOpen(false); router.push("/ai-assistant/models"); }} theme={theme} />
-            <ModalAction label={t("aiAssistant.settings")} onPress={() => { setMenuOpen(false); router.push("/ai-assistant/settings"); }} theme={theme} />
-            <ModalAction label={t("aiAssistant.history")} onPress={() => { setMenuOpen(false); router.push("/ai-assistant/history"); }} theme={theme} />
-            <ModalAction label={t("aiAssistant.deleteConversation")} onPress={() => { setMenuOpen(false); onDeleteConversation(); }} theme={theme} destructive />
+            <ModalAction
+              label={t("aiAssistant.renameConversation")}
+              onPress={() => {
+                setMenuOpen(false);
+                setRenameValue(currentConversation?.title ?? "");
+                setRenameOpen(true);
+              }}
+              theme={theme}
+            />
+            <ModalAction
+              label={t("aiAssistant.models")}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/ai-assistant/models");
+              }}
+              theme={theme}
+            />
+            <ModalAction
+              label={t("aiAssistant.settings")}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/ai-assistant/settings");
+              }}
+              theme={theme}
+            />
+            <ModalAction
+              label={t("aiAssistant.history")}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push("/ai-assistant/history");
+              }}
+              theme={theme}
+            />
+            <ModalAction
+              label={t("aiAssistant.deleteConversation")}
+              onPress={() => {
+                setMenuOpen(false);
+                onDeleteConversation();
+              }}
+              theme={theme}
+              destructive
+            />
           </View>
         }
       />
@@ -538,7 +608,10 @@ export default function AIChatScreen() {
         centered
         buttonTitle={t("aiAssistant.save")}
         onConfirm={async () => {
-          if (!currentConversation) { setRenameOpen(false); return; }
+          if (!currentConversation) {
+            setRenameOpen(false);
+            return;
+          }
           await renameConversation(currentConversation, renameValue);
           await refreshConversations();
           setRenameOpen(false);
@@ -569,8 +642,12 @@ export default function AIChatScreen() {
         centered
         body={
           <View style={{ gap: 8 }}>
-            {models.filter((m) => m.status === "installed" || m.status === "ready").length === 0 ? (
-              <ThemedText style={{ color: theme.onSurfaceVariant }}>{t("aiAssistant.installModelPrompt")}</ThemedText>
+            {models.filter(
+              (m) => m.status === "installed" || m.status === "ready",
+            ).length === 0 ? (
+              <ThemedText style={{ color: theme.onSurfaceVariant }}>
+                {t("aiAssistant.installModelPrompt")}
+              </ThemedText>
             ) : (
               models
                 .filter((m) => m.status === "installed" || m.status === "ready")
@@ -584,21 +661,35 @@ export default function AIChatScreen() {
                           await loadModel(model);
                           setModelPickerOpen(false);
                         } catch (cause) {
-                          setError(cause instanceof Error ? cause.message : t("aiAssistant.failed"));
+                          setError(
+                            cause instanceof Error
+                              ? cause.message
+                              : t("aiAssistant.failed"),
+                          );
                         }
                       };
                       if (generating) {
-                        Alert.alert(t("aiAssistant.switchModel"), t("aiAssistant.stopToSwitch"), [
-                          { text: t("general.cancel"), style: "cancel" },
-                          {
-                            text: t("aiAssistant.switchModel"),
-                            onPress: () => {
-                              void stopGeneration().then(activate).catch((cause: unknown) =>
-                                setError(cause instanceof Error ? cause.message : t("aiAssistant.failed")),
-                              );
+                        Alert.alert(
+                          t("aiAssistant.switchModel"),
+                          t("aiAssistant.stopToSwitch"),
+                          [
+                            { text: t("general.cancel"), style: "cancel" },
+                            {
+                              text: t("aiAssistant.switchModel"),
+                              onPress: () => {
+                                void stopGeneration()
+                                  .then(activate)
+                                  .catch((cause: unknown) =>
+                                    setError(
+                                      cause instanceof Error
+                                        ? cause.message
+                                        : t("aiAssistant.failed"),
+                                    ),
+                                  );
+                              },
                             },
-                          },
-                        ]);
+                          ],
+                        );
                         return;
                       }
                       void activate();
@@ -607,17 +698,39 @@ export default function AIChatScreen() {
                       minHeight: 52,
                       borderRadius: 14,
                       borderWidth: 1,
-                      borderColor: activeModel?.id === model.id ? theme.primary : theme.outlineVariant,
-                      backgroundColor: activeModel?.id === model.id ? theme.primaryContainer : theme.surface,
+                      borderColor:
+                        activeModel?.id === model.id
+                          ? theme.primary
+                          : theme.outlineVariant,
+                      backgroundColor:
+                        activeModel?.id === model.id
+                          ? theme.primaryContainer
+                          : theme.surface,
                       paddingHorizontal: 14,
                       justifyContent: "center",
                       gap: 2,
                     }}
                   >
-                    <ThemedText bold style={{ color: activeModel?.id === model.id ? theme.onPrimaryContainer : theme.onSurface }}>
+                    <ThemedText
+                      bold
+                      style={{
+                        color:
+                          activeModel?.id === model.id
+                            ? theme.onPrimaryContainer
+                            : theme.onSurface,
+                      }}
+                    >
                       {model.name}
                     </ThemedText>
-                    <ThemedText style={{ fontSize: 12, color: activeModel?.id === model.id ? theme.onPrimaryContainer : theme.onSurfaceVariant }}>
+                    <ThemedText
+                      style={{
+                        fontSize: 12,
+                        color:
+                          activeModel?.id === model.id
+                            ? theme.onPrimaryContainer
+                            : theme.onSurfaceVariant,
+                      }}
+                    >
                       {model.quantization} · {formatFileSize(model.fileSize)}
                     </ThemedText>
                   </Pressable>
@@ -625,10 +738,19 @@ export default function AIChatScreen() {
             )}
             <Pressable
               accessibilityRole="button"
-              onPress={() => { setModelPickerOpen(false); router.push("/ai-assistant/models"); }}
-              style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+              onPress={() => {
+                setModelPickerOpen(false);
+                router.push("/ai-assistant/models");
+              }}
+              style={{
+                minHeight: 44,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
             >
-              <ThemedText style={{ color: theme.primary }}>{t("aiAssistant.manageModels")}</ThemedText>
+              <ThemedText style={{ color: theme.primary }}>
+                {t("aiAssistant.manageModels")}
+              </ThemedText>
             </Pressable>
           </View>
         }
@@ -650,7 +772,10 @@ function UserBubble({ text, theme }: { text: string; theme: any }) {
           backgroundColor: theme.primaryContainer,
         }}
       >
-        <ThemedText selectable style={{ color: theme.onPrimaryContainer, lineHeight: 22 }}>
+        <ThemedText
+          selectable
+          style={{ color: theme.onPrimaryContainer, lineHeight: 22 }}
+        >
           {text}
         </ThemedText>
       </View>
@@ -689,10 +814,23 @@ function AssistantBubble({
   return (
     <View style={{ alignItems: "flex-start", gap: 10, paddingRight: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: theme.surfaceVariant }}>
-          <ThemedText style={{ fontSize: 12, color: theme.primary }}>✦</ThemedText>
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.surfaceVariant,
+          }}
+        >
+          <ThemedText style={{ fontSize: 12, color: theme.primary }}>
+            ✦
+          </ThemedText>
         </View>
-        <ThemedText style={{ fontSize: 13, color: theme.onSurfaceVariant }}>{t("aiAssistant.assistantLabel")}</ThemedText>
+        <ThemedText style={{ fontSize: 13, color: theme.onSurfaceVariant }}>
+          {t("aiAssistant.assistantLabel")}
+        </ThemedText>
       </View>
       {showReasoning && hasReasoning ? (
         <View style={{ width: "100%" }}>
@@ -709,7 +847,9 @@ function AssistantBubble({
           <MarkdownRenderer content={content} />
         </View>
       ) : streaming && (!showReasoning || !hasReasoning) ? (
-        <ThemedText style={{ color: theme.onSurfaceVariant }}>{t("aiAssistant.thinking")}</ThemedText>
+        <ThemedText style={{ color: theme.onSurfaceVariant }}>
+          {t("aiAssistant.thinking")}
+        </ThemedText>
       ) : null}
       {stopStatus ? (
         <ThemedText
@@ -751,21 +891,40 @@ function MessageActions({
   onRegenerate: () => void;
   onShare: () => void;
 }) {
-  const Action = ({ label, onPress }: { label: string; onPress: () => void }) => (
+  const Action = ({
+    label,
+    onPress,
+  }: {
+    label: string;
+    onPress: () => void;
+  }) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
       style={{ minHeight: 44, paddingHorizontal: 8, justifyContent: "center" }}
     >
-      <ThemedText style={{ fontSize: 12, color: theme.onSurfaceVariant }}>{label}</ThemedText>
+      <ThemedText style={{ fontSize: 12, color: theme.onSurfaceVariant }}>
+        {label}
+      </ThemedText>
     </Pressable>
   );
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: -8 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 4,
+        marginLeft: -8,
+      }}
+    >
       {showContentActions ? (
         <>
-          <Action label={copied ? t("aiAssistant.copied") : t("aiAssistant.copy")} onPress={onCopy} />
+          <Action
+            label={copied ? t("aiAssistant.copied") : t("aiAssistant.copy")}
+            onPress={onCopy}
+          />
           <Action label={t("aiAssistant.share")} onPress={onShare} />
         </>
       ) : null}
@@ -799,7 +958,11 @@ function ModalAction({
         borderColor: theme.outlineVariant,
       }}
     >
-      <ThemedText style={{ color: destructive ? theme.error : theme.onSurface }}>{label}</ThemedText>
+      <ThemedText
+        style={{ color: destructive ? theme.error : theme.onSurface }}
+      >
+        {label}
+      </ThemedText>
     </Pressable>
   );
 }

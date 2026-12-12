@@ -62,7 +62,7 @@ export const FEATURE_REGISTRY: FeatureDefinition[] = [
   { id: "timezone-converter", nameKey: "everydayTools.timezone.title", descriptionKey: "everydayTools.timezone.description", category: "everyday-tools", parentId: "everyday-tools", route: "/everyday-tools/timezone-converter", icon: "swap-horizontal-outline", keywords: { en: ["timezone converter", "time conversion", "local time", "DST", "daylight saving"], my: ["အချိန်ဇုန်ပြောင်း", "အချိန်ပြောင်း", "နွေရာသီအချိန်"] }, defaultOrder: 63, favouriteEligible: true, recentEligible: true },
 ];
 
-const sensorTools: Array<{ id: string; nameKey: string; routeId: string; icon: FeatureDefinition["icon"]; hardware?: FeatureDefinition["hardware"]; en: string[]; my: string[] }> = [
+const sensorTools: { id: string; nameKey: string; routeId: string; icon: FeatureDefinition["icon"]; hardware?: FeatureDefinition["hardware"]; en: string[]; my: string[] }[] = [
   { id: "compass", nameKey: "sensor.tool.compass.title", routeId: "compass", icon: "compass", hardware: "magnetometer", en: ["compass", "heading", "north", "gps"], my: ["သံလိုက်အိမ်မြောင်", "ဦးတည်ရာ"] },
   { id: "level", nameKey: "sensor.tool.level.title", routeId: "level", icon: "git-compare", hardware: "accelerometer", en: ["spirit level", "level", "bubble"], my: ["ရေချိန်", "ညီ"] },
   { id: "inclinometer", nameKey: "sensor.tool.inclinometer.title", routeId: "inclinometer", icon: "speedometer", hardware: "accelerometer", en: ["inclinometer", "incline", "tilt", "angle"], my: ["ထောင့်", "စောင်း"] },
@@ -97,7 +97,7 @@ sensorTools.forEach((tool, index) => {
   });
 });
 
-const utilityTools: Array<{ id: string; nameKey: string; route: string; icon: FeatureDefinition["icon"]; en: string[]; my: string[] }> = [
+const utilityTools: { id: string; nameKey: string; route: string; icon: FeatureDefinition["icon"]; en: string[]; my: string[] }[] = [
   { id: "phone-info", nameKey: "utilities.phone-info.title", route: "/utilities/phone-info", icon: "phone-portrait", en: ["phone info", "device", "system", "specifications"], my: ["ဖုန်းအချက်အလက်", "စက်"] },
   { id: "network", nameKey: "utilities.network.title", route: "/utilities/network", icon: "globe", en: ["network", "internet", "connectivity", "monitor"], my: ["ကွန်ယက်", "အင်တာနက်"] },
   { id: "speed-test", nameKey: "utilities.speed-test.title", route: "/utilities/speed-test", icon: "speedometer", en: ["internet", "speed test", "download", "upload", "network"], my: ["အင်တာနက်", "မြန်နှုန်း"] },

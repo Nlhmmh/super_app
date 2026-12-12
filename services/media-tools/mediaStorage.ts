@@ -1,9 +1,6 @@
-import { File } from "expo-file-system";
+import { File, type Directory } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import {
-  PermissionsAndroid,
-  Platform,
-} from "react-native";
+import { PermissionsAndroid, Platform } from "react-native";
 import {
   deleteAndroidDownload,
   getAndroidDownloadInfo,
@@ -107,4 +104,62 @@ export async function openMediaFile(
     return;
   }
   await new File(uri).preview({ title: filename, mimeType });
+}
+
+export async function finalizeMediaFile({
+  source,
+  directory,
+  filename,
+  mimeType,
+  expectedSize,
+  errorMessage,
+}: {
+  source: File;
+  directory: Directory;
+  filename: string;
+  mimeType: string;
+  expectedSize: number;
+  errorMessage: string;
+}): Promise<StoredMediaFile> {
+  if (Platform.OS === "android") {
+    const stored = await storeMediaInDownloads(source.uri, filename, mimeType);
+    if (stored.sizeBytes !== expectedSize || stored.sizeBytes <= 0) {
+      await deleteMediaFile(stored.fileUri);
+      throw new Error(errorMessage);
+    }
+    if (source.exists) source.delete();
+    return stored;
+  }
+
+  const existing = new Set(
+    directory
+      .list()
+      .filter(
+        (entry): entry is File =>
+          entry instanceof File && entry.uri !== source.uri,
+      )
+      .map((entry) => entry.name.toLowerCase()),
+  );
+  const dot = filename.lastIndexOf(".");
+  const stem = dot > 0 ? filename.slice(0, dot) : filename;
+  const extension = dot > 0 ? filename.slice(dot) : "";
+  for (let suffix = 2; existing.has(filename.toLowerCase()); suffix++) {
+    filename = `${stem} (${suffix})${extension}`;
+  }
+  const destination = new File(directory, filename);
+  await source.move(destination);
+  if (
+    !destination.exists ||
+    destination.size !== expectedSize ||
+    destination.size <= 0
+  ) {
+    if (destination.exists) destination.delete();
+    throw new Error(errorMessage);
+  }
+
+  return {
+    fileUri: destination.uri,
+    filename: destination.name,
+    sizeBytes: destination.size,
+  };
 }

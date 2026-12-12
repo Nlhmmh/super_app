@@ -56,7 +56,7 @@ import {
   updatePlaylistCover,
   type Playlist,
   type PlaylistTrack,
-} from "./playlistStore";
+} from "@/services/music/playlistStore";
 
 type NameDialog = {
   mode: "create" | "rename";
@@ -88,12 +88,8 @@ const asAudioTrack = (track: PlaylistTrack): AudioTrack => ({
 export default function PlaylistManagerScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const {
-    hapticsEnabled,
-    hapticsReady,
-    motionPreferences,
-    reducedMotion,
-  } = useInteractionPreferences();
+  const { hapticsEnabled, hapticsReady, motionPreferences, reducedMotion } =
+    useInteractionPreferences();
   const motionSettings = resolveMusicMotionPreferences(
     motionPreferences,
     reducedMotion,
@@ -794,7 +790,10 @@ export default function PlaylistManagerScreen() {
               renderItem={renderPlaylistTrack}
               onDragEnd={handleDragEnd}
               onDragBegin={() =>
-                triggerHapticFeedback("selection", hapticsReady && hapticsEnabled)
+                triggerHapticFeedback(
+                  "selection",
+                  hapticsReady && hapticsEnabled,
+                )
               }
               activationDistance={8}
               contentContainerStyle={{ paddingBottom: 160, flexGrow: 1 }}

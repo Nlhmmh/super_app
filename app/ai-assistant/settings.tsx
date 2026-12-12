@@ -12,7 +12,6 @@ import {
 } from "@/services/ai-assistant/aiSettingsStore";
 import { useTheme } from "@/theme/ThemeContext";
 import type { AiAssistantSettings } from "@/utils/ai-assistant/types";
-import { useHeaderHeight } from "@react-navigation/elements";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -22,13 +21,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function AISettingsScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const insets = useSafeAreaInsets();
-  const headerHeight = useHeaderHeight();
   const { settings, saveSettings } = useAIAssistant();
   const [draft, setDraft] = useState(settings);
   const [error, setError] = useState("");
@@ -88,7 +84,6 @@ export default function AISettingsScreen() {
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        // keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight + insets.top : 0}
       >
         <CustomScrollView
           avoidKeyboard={false}

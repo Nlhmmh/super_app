@@ -1,4 +1,4 @@
-import Decimal from "decimal.js";
+import { Decimal } from "decimal.js";
 import type {
   CustomExchangeRate,
   RateMode,
@@ -10,7 +10,11 @@ export type DecimalValue = Decimal;
 
 export function parsePositiveAmount(value: string): Decimal | null {
   const normalized = value.trim();
-  if (!normalized || normalized.length > 48 || !/^(?:\d+\.?\d*|\.\d+)$/.test(normalized)) {
+  if (
+    !normalized ||
+    normalized.length > 48 ||
+    !/^(?:\d+\.?\d*|\.\d+)$/.test(normalized)
+  ) {
     return null;
   }
   try {
@@ -103,7 +107,9 @@ export type FeeEstimate = {
   effectiveRate: Decimal;
 };
 
-export function estimateExchangeFees(input: FeeEstimateInput): FeeEstimate | null {
+export function estimateExchangeFees(
+  input: FeeEstimateInput,
+): FeeEstimate | null {
   const {
     amount,
     rate,
@@ -217,9 +223,10 @@ export function formatDecimalCurrency(
       remaining = remaining.slice(0, -secondary);
     }
     const digits = localizedDigits(locale);
-    const number = groups
-      .map((group) => localizeDigits(group, digits))
-      .join(localizeDigits(separator, digits)) +
+    const number =
+      groups
+        .map((group) => localizeDigits(group, digits))
+        .join(localizeDigits(separator, digits)) +
       (fraction === undefined
         ? ""
         : localizeDigits(
@@ -235,25 +242,43 @@ export function formatDecimalCurrency(
     const lastNumeric = template.findLastIndex((part) =>
       ["integer", "group", "decimal", "fraction"].includes(part.type),
     );
-    const prefix = template.slice(0, firstNumeric).map((part) => part.value).join("");
-    const suffix = template.slice(lastNumeric + 1).map((part) => part.value).join("");
+    const prefix = template
+      .slice(0, firstNumeric)
+      .map((part) => part.value)
+      .join("");
+    const suffix = template
+      .slice(lastNumeric + 1)
+      .map((part) => part.value)
+      .join("");
     return `${prefix}${number}${suffix}`;
   } catch {
     return `${currencyCode} ${amount.toFixed(2)}`;
   }
 }
 
-export function getLocalizedCurrencyName(code: string, locale: string, fallback: string) {
+export function getLocalizedCurrencyName(
+  code: string,
+  locale: string,
+  fallback: string,
+) {
   try {
-    return new Intl.DisplayNames([locale], { type: "currency" }).of(code) ?? fallback;
+    return (
+      new Intl.DisplayNames([locale], { type: "currency" }).of(code) ?? fallback
+    );
   } catch {
     return fallback;
   }
 }
 
-export function getLocalizedRegionName(code: string, locale: string, fallback: string) {
+export function getLocalizedRegionName(
+  code: string,
+  locale: string,
+  fallback: string,
+) {
   try {
-    return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? fallback;
+    return (
+      new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? fallback
+    );
   } catch {
     return fallback;
   }

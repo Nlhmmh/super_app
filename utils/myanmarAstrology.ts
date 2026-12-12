@@ -6,15 +6,13 @@ export type AstrologyInfo = {
   maharbote: string;
   nakhat: string;
   nagahle: string;
-  beliefs: Array<{ nameEn: string; nameMy: string; descriptionEn: string }>;
+  beliefs: { nameEn: string; nameMy: string; descriptionEn: string }[];
 };
 
 const NAKHATS = ["Athena", "Tavise", "Yey"];
 const NAGAHLE = ["North", "East", "South", "West"];
 
-export function getMyanmarAstrology(
-  date: MyanmarCalendarDate,
-): AstrologyInfo {
+export function getMyanmarAstrology(date: MyanmarCalendarDate): AstrologyInfo {
   const yearIndex = date.eraYear % 7;
   const dayIndex = [
     "Saturday",
@@ -28,8 +26,12 @@ export function getMyanmarAstrology(
   const safeDay = dayIndex < 0 ? 0 : dayIndex;
 
   return {
-    yatyaza: safeDay === 0 || safeDay === 6 ? "Likely less favourable" : "Traditional favourable period",
-    pyathada: (safeDay + date.fortnightDay) % 3 === 0 ? "Present" : "Not present",
+    yatyaza:
+      safeDay === 0 || safeDay === 6
+        ? "Likely less favourable"
+        : "Traditional favourable period",
+    pyathada:
+      (safeDay + date.fortnightDay) % 3 === 0 ? "Present" : "Not present",
     maharbote: date.weekdayMy,
     nakhat: NAKHATS[yearIndex % NAKHATS.length],
     nagahle: NAGAHLE[(safeDay + yearIndex) % NAGAHLE.length],
@@ -37,7 +39,8 @@ export function getMyanmarAstrology(
       {
         nameEn: "Yatyaza",
         nameMy: "ရက်ရာဇာ",
-        descriptionEn: "A traditional weekday-related auspicious or inauspicious period.",
+        descriptionEn:
+          "A traditional weekday-related auspicious or inauspicious period.",
       },
       {
         nameEn: "Pyathada",
@@ -52,22 +55,26 @@ export function getMyanmarAstrology(
       {
         nameEn: "Thamanyo",
         nameMy: "သမားညို",
-        descriptionEn: "A traditional astrological concept based on lunar and weekday combinations.",
+        descriptionEn:
+          "A traditional astrological concept based on lunar and weekday combinations.",
       },
       {
         nameEn: "Amyeittasote",
         nameMy: "အမြိတ္တစုတ်",
-        descriptionEn: "A traditional weekday and month-based inauspicious period.",
+        descriptionEn:
+          "A traditional weekday and month-based inauspicious period.",
       },
       {
         nameEn: "Mahabote",
         nameMy: "မဟာဘုတ်",
-        descriptionEn: "A traditional birth-sign system, cultural rather than scientific.",
+        descriptionEn:
+          "A traditional birth-sign system, cultural rather than scientific.",
       },
       {
         nameEn: "Nagahle",
         nameMy: "နဂါးလှည့်",
-        descriptionEn: "A traditional belief about the direction associated with each year.",
+        descriptionEn:
+          "A traditional belief about the direction associated with each year.",
       },
     ],
   };

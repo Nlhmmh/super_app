@@ -1,7 +1,9 @@
-import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
+import { retryableInitialization } from "@/services/retryableInitialization";
+import { openDatabaseAsync } from "expo-sqlite";
 
-let databasePromise: Promise<SQLiteDatabase> | null = null;
-let schemaPromise: Promise<void> | null = null;
+const openDatabase = retryableInitialization(() =>
+  openDatabaseAsync("music-library.db"),
+);
 
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
@@ -54,15 +56,8 @@ const SCHEMA = `
   );
 `;
 
-export async function getMusicDatabase(): Promise<SQLiteDatabase> {
-  databasePromise ??= openDatabaseAsync("music-library.db");
-  const database = await databasePromise;
-  if (!schemaPromise) {
-    schemaPromise = database.execAsync(SCHEMA).catch((error: unknown) => {
-      schemaPromise = null;
-      throw error;
-    });
-  }
-  await schemaPromise;
+export const getMusicDatabase = retryableInitialization(async () => {
+  const database = await openDatabase();
+  await database.execAsync(SCHEMA);
   return database;
-}
+});

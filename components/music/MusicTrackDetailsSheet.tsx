@@ -13,7 +13,7 @@ import { formatMusicTrackTitle } from "./musicLibraryUtils";
 import {
   getTrackPlaybackDetails,
   type TrackPlaybackDetails,
-} from "./playbackHistoryStore";
+} from "@/services/music/playbackHistoryStore";
 
 type MusicTrackDetailsSheetProps = {
   open: boolean;
@@ -91,7 +91,10 @@ export default function MusicTrackDetailsSheet({
   const extension = filename.includes(".")
     ? filename.split(".").pop()?.toUpperCase()
     : undefined;
-  const fileSize = formatFileSize(track.fileSize ?? track.sizeBytes, i18n.language);
+  const fileSize = formatFileSize(
+    track.fileSize ?? track.sizeBytes,
+    i18n.language,
+  );
   const addedAt = formatDate(track.creationTime, i18n.language);
   const lastPlayed = formatDate(
     history?.lastPlayedAt ?? undefined,
@@ -113,10 +116,7 @@ export default function MusicTrackDetailsSheet({
     [t("music.track-detail-size"), fileSize],
     [t("music.track-detail-date-added"), addedAt],
     [t("music.track-detail-last-played"), lastPlayed],
-    [
-      t("music.play-count"),
-      history ? String(history.playCount) : undefined,
-    ],
+    [t("music.play-count"), history ? String(history.playCount) : undefined],
   ];
 
   return (

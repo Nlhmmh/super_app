@@ -10,10 +10,6 @@ import {
   commonStyles,
 } from "@/components/everyday-tools/ui";
 import { TextType, ThemedText } from "@/components/ThemedText";
-import {
-  loadCurrencyPreferences,
-  saveCurrencyPreferences,
-} from "@/services/everyday-tools/currency/currencyStore";
 import { exchangeRateService } from "@/services/everyday-tools/currency/exchangeRateClient";
 import type {
   CurrencyPreferences,
@@ -31,11 +27,11 @@ import {
 import { useTheme } from "@/theme/ThemeContext";
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert, ScrollView, Share, Switch, View } from "react-native";
 import Svg, { Circle, Line, Polyline } from "react-native-svg";
 import { useTranslation } from "react-i18next";
-import { useFocusEffect } from "expo-router";
+import { useCurrencyRates } from "@/hooks/everyday-tools/useCurrencyRates";
 
 type PickerTarget = "from" | "to" | null;
 
@@ -55,15 +51,8 @@ export default function CurrencyConverterScreen() {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const locale = i18n.language || "en-US";
-  const [preferences, setPreferences] = useState<CurrencyPreferences | null>(
-    null,
-  );
-  const [cache, setCache] =
-    useState<Awaited<ReturnType<typeof exchangeRateService.readCache>>>(null);
   const [amount, setAmount] = useState("1");
   const [picker, setPicker] = useState<PickerTarget>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [rateValue, setRateValue] = useState("");
   const [rateSource, setRateSource] = useState("");
   const [feeFixed, setFeeFixed] = useState("0");
@@ -75,62 +64,8 @@ export default function CurrencyConverterScreen() {
     Record<string, boolean>
   >({});
 
-  const refreshRates = useCallback(async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const next = await exchangeRateService.refresh();
-      setCache(next);
-    } catch (cause) {
-      console.error("Could not refresh exchange rates:", cause);
-      setError(t("everydayTools.currency.refreshFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    let active = true;
-    void exchangeRateService
-      .readCache()
-      .then((nextCache) => {
-        if (!active) return;
-        setCache(nextCache);
-        if (exchangeRateService.isStale(nextCache)) void refreshRates();
-      })
-      .catch((cause) => {
-        console.error("Could not load currency converter:", cause);
-        if (active) setError(t("everydayTools.currency.refreshFailed"));
-      });
-    return () => {
-      active = false;
-    };
-  }, [refreshRates, t]);
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      void loadCurrencyPreferences()
-        .then((nextPreferences) => {
-          if (active) setPreferences(nextPreferences);
-        })
-        .catch((cause) => {
-          console.error("Could not reload currency preferences:", cause);
-          if (active) setError(t("everydayTools.currency.refreshFailed"));
-        });
-      return () => {
-        active = false;
-      };
-    }, [t]),
-  );
-
-  const persist = (next: CurrencyPreferences) => {
-    setPreferences(next);
-    void saveCurrencyPreferences(next).catch((cause) => {
-      console.error("Could not save currency preferences:", cause);
-      setError(t("everydayTools.currency.refreshFailed"));
-    });
-  };
+  const { preferences, cache, busy, error, setError, refreshRates, persist } =
+    useCurrencyRates();
   const baseCode = preferences?.baseCode ?? "USD";
   const targetCode =
     preferences?.targetCodes[0] ?? (baseCode === "MMK" ? "USD" : "MMK");

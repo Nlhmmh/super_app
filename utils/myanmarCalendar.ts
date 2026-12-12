@@ -64,25 +64,6 @@ const MYANMAR_DATE_CACHE_LIMIT = 4096;
 const MYANMAR_DATE_CACHE_VERSION = "civil-jdn-v2";
 const myanmarDateCache = new Map<string, MyanmarCalendarDate>();
 
-const MONTHS_EN = [
-  "First Waso",
-  "Tagu",
-  "Kason",
-  "Nayon",
-  "Waso",
-  "Second Waso",
-  "Wagaung",
-  "Tawthalin",
-  "Thadingyut",
-  "Tazaungmon",
-  "Nadaw",
-  "Pyatho",
-  "Tabodwe",
-  "Tabaung",
-  "Late Tagu",
-  "Late Kason",
-];
-
 export const MYANMAR_MONTH_NAMES = [
   "First Waso",
   "Tagu",
@@ -354,7 +335,7 @@ export function getMonthGrid(year: number, month: number, firstDay = 1) {
   const first = new Date(year, month, 1);
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const lead = (first.getDay() - firstDay + 7) % 7;
-  const cells: Array<{ date: Date; inMonth: boolean }> = [];
+  const cells: { date: Date; inMonth: boolean }[] = [];
 
   for (let i = lead; i > 0; i--) {
     cells.push({
@@ -410,11 +391,10 @@ export function getMyanmarMonthLength(
         const converted = gregorianToMyanmar(
           new Date(gregorianYear, monthNumber - 1, day, 12),
         );
-        if (
-          converted.eraYear === eraYear &&
-          converted.monthEn === monthName
-        ) {
-          found.add(toDateKey(new Date(gregorianYear, monthNumber - 1, day, 12)));
+        if (converted.eraYear === eraYear && converted.monthEn === monthName) {
+          found.add(
+            toDateKey(new Date(gregorianYear, monthNumber - 1, day, 12)),
+          );
         }
       }
     }

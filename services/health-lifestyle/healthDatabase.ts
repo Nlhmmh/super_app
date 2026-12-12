@@ -1,11 +1,13 @@
-import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
+import { retryableInitialization } from "@/services/retryableInitialization";
+import { openDatabaseAsync } from "expo-sqlite";
 import type {
   BmiHistoryEntry,
   CalorieHistoryEntry,
 } from "@/utils/health-lifestyle/healthTypes";
 
-let databasePromise: Promise<SQLiteDatabase> | null = null;
-let schemaPromise: Promise<void> | null = null;
+const openDatabase = retryableInitialization(() =>
+  openDatabaseAsync("health-lifestyle.db"),
+);
 
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
@@ -43,22 +45,13 @@ const SCHEMA = `
     ON calorie_calculations(calculated_at DESC);
 `;
 
-export async function getHealthDatabase(): Promise<SQLiteDatabase> {
-  databasePromise ??= openDatabaseAsync("health-lifestyle.db");
-  const database = await databasePromise;
-  if (!schemaPromise) {
-    schemaPromise = database.execAsync(SCHEMA).catch((error: unknown) => {
-      schemaPromise = null;
-      throw error;
-    });
-  }
-  await schemaPromise;
+export const getHealthDatabase = retryableInitialization(async () => {
+  const database = await openDatabase();
+  await database.execAsync(SCHEMA);
   return database;
-}
+});
 
-export async function saveBmiHistory(
-  entry: BmiHistoryEntry,
-): Promise<void> {
+export async function saveBmiHistory(entry: BmiHistoryEntry): Promise<void> {
   const database = await getHealthDatabase();
   await database.runAsync(
     `INSERT INTO bmi_calculations
@@ -78,7 +71,10 @@ export async function saveBmiHistory(
 export async function listBmiHistory(): Promise<BmiHistoryEntry[]> {
   const database = await getHealthDatabase();
   const rows = await database.getAllAsync<
-    Omit<BmiHistoryEntry, "calculatedAt" | "optionalSex" | "heightCm" | "weightKg"> & {
+    Omit<
+      BmiHistoryEntry,
+      "calculatedAt" | "optionalSex" | "heightCm" | "weightKg"
+    > & {
       calculated_at: number;
       optional_sex: BmiHistoryEntry["optionalSex"];
       height_cm: number;
@@ -209,10 +205,7 @@ export async function getCalorieHistoryEntry(
 
 export async function deleteCalorieHistoryEntry(id: string): Promise<void> {
   const database = await getHealthDatabase();
-  await database.runAsync(
-    "DELETE FROM calorie_calculations WHERE id = ?",
-    id,
-  );
+  await database.runAsync("DELETE FROM calorie_calculations WHERE id = ?", id);
 }
 
 export async function clearHealthHistory(): Promise<void> {

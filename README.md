@@ -96,7 +96,7 @@ npm run format
 ```
 
 `npm run format` formats JavaScript, TypeScript, and stylesheet source files across the project with Prettier. Dependencies, generated/native build folders, and bundled assets are excluded in `.prettierignore`.
-Run the Node-based feature tests with `npm test`, lint with `npm run lint`, and typecheck with `npm run typecheck`.
+Run the Node-based feature tests with `npm test`, lint with `npm run lint`, and typecheck with `npm run typecheck`. Lint covers application source and tests while excluding generated Android and iOS output. GitHub Actions runs these checks on pushes and pull requests.
 
 ## Development standards
 

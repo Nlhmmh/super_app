@@ -3,12 +3,12 @@ import { TextType, ThemedText } from "@/components/ThemedText";
 import {
   getCityName,
   getCityCatalog,
-  searchCities,
+  searchCitiesInBatches,
   type City,
 } from "@/services/everyday-tools/clock/cityService";
 import { useTheme } from "@/theme/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -46,7 +46,8 @@ export default function CityPicker({
   const { theme } = useTheme();
   const [cities, setCities] = useState<City[]>([]);
   const [query, setQuery] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [results, setResults] = useState<City[]>([]);
+  const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -69,14 +70,39 @@ export default function CityPicker({
   }, [cities.length, visible]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setSearchQuery(query), 180);
-    return () => clearTimeout(timer);
-  }, [query]);
+    if (!visible || !cities.length) return;
+    const controller = new AbortController();
+    setSearching(true);
+    const timer = setTimeout(
+      () => {
+        void searchCitiesInBatches(
+          cities,
+          query,
+          locale,
+          controller.signal,
+        ).then(
+          (matches) => {
+            if (controller.signal.aborted) return;
+            setResults(matches);
+            setSearching(false);
+          },
+          (error: unknown) => {
+            if (controller.signal.aborted) return;
+            console.error("Could not search cities:", error);
+            setResults([]);
+            setSearching(false);
+          },
+        );
+      },
+      query.trim() ? 180 : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [cities, locale, query, visible]);
 
-  const results = useMemo(
-    () => searchCities(cities, searchQuery, locale, 80),
-    [cities, locale, searchQuery],
-  );
+  const busy = loading || searching;
 
   return (
     <Modal
@@ -133,7 +159,7 @@ export default function CityPicker({
               },
             ]}
           />
-          {loading ? <ActivityIndicator color={theme.primary} /> : null}
+          {busy ? <ActivityIndicator color={theme.primary} /> : null}
           <ScrollView keyboardShouldPersistTaps="handled">
             <View style={{ gap: 6, paddingBottom: 16 }}>
               {results.map((city) => {
@@ -181,7 +207,7 @@ export default function CityPicker({
                   </PressedButton>
                 );
               })}
-              {!loading && results.length === 0 && (
+              {!busy && results.length === 0 && (
                 <ThemedText>{emptyMessage}</ThemedText>
               )}
             </View>

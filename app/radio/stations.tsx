@@ -1,3 +1,4 @@
+import { getStationTags } from "@/services/radio/stationSearch";
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomScrollView from "@/components/CustomScrollView";
 import FilteredSelectionModal from "@/components/FilteredSelectionModal";
@@ -16,12 +17,7 @@ import { useLanguageCode } from "@/contexts/LanguageCodeContext";
 import { useAudioPlayer } from "@/contexts/AudioPlayerContext";
 import { useFavouriteStations } from "@/contexts/FavouriteStationsContext";
 import { useTheme } from "@/theme/ThemeContext";
-import { get, safeAPICall } from "@/utils/api";
-import {
-  COUNTRY_CODES,
-  LANGUAGES,
-  RADIO_API_BASE_URL,
-} from "@/utils/constants";
+import { COUNTRY_CODES, LANGUAGES } from "@/utils/constants";
 import { ADDITIONAL_STATIONS } from "../../utils/additionalStations";
 import { labelValuePair, station } from "@/utils/models";
 import { deduplicateRadioStations } from "@/utils/radioStations";
@@ -29,10 +25,15 @@ import { useCommonStyles } from "@/utils/useCommonStyles";
 import { askNotificationPermission } from "@/utils/permission";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Linking } from "react-native";
-import { assignFallbackImages } from "@/utils/radioImages";
+import {
+  Alert,
+  Linking,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
+import { useStationSearch } from "@/hooks/radio/useStationSearch";
 
 type RadioMode = "burmese" | "international";
 
@@ -48,18 +49,6 @@ const RadioPage = () => {
   const { isFavouriteRadioStation, toggleFavouriteRadioStation } =
     useFavouriteStations();
   const [searchTerm, setSearchTerm] = useState("");
-  const [stations, setStations] = useState<station[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing] = useState(false);
-  const limit = 10;
-  const [offset, setOffset] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const offsetRef = useRef(0);
-  const hasMoreRef = useRef(true);
-  const loadingMoreRef = useRef(false);
-  const requestInFlightRef = useRef(false);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [tags, setTags] = useState<labelValuePair[]>([]);
   const [selTag, setSelTag] = useState<labelValuePair | null>(null);
@@ -71,123 +60,41 @@ const RadioPage = () => {
   const [selLanguage, setSelLanguage] = useState<labelValuePair | undefined>(
     undefined,
   );
-  const visibleAdditionalStations =
-    mode === "burmese" ? ADDITIONAL_STATIONS : [];
-  const deduplicatedAdditionalStations = deduplicateRadioStations(
-    visibleAdditionalStations,
+  const { stations, failed, hasMore, status, load } = useStationSearch({
+    mode,
+    name: searchTerm,
+    country: selCountry?.value,
+    language: selLanguage?.value,
+    tag: selTag?.value,
+  });
+  const loading = status === "loading";
+  const loadingMore = status === "paging";
+  const refreshing = status === "refreshing";
+  const error = failed ? t("radio.api-error") : null;
+  const deduplicatedAdditionalStations = useMemo(
+    () =>
+      mode === "burmese" ? deduplicateRadioStations(ADDITIONAL_STATIONS) : [],
+    [mode],
   );
-  const deduplicatedStations = deduplicateRadioStations([
-    ...deduplicatedAdditionalStations,
-    ...stations,
-  ]).slice(deduplicatedAdditionalStations.length);
+  const deduplicatedStations = useMemo(
+    () =>
+      deduplicateRadioStations([
+        ...deduplicatedAdditionalStations,
+        ...stations,
+      ]).slice(deduplicatedAdditionalStations.length),
+    [deduplicatedAdditionalStations, stations],
+  );
   const currentRadioTrack = currentTrack?.station ? currentTrack : null;
   const currentRadioStation = currentRadioTrack?.station;
 
-  const fetchStations = useCallback(
-    async (reset: boolean = false) => {
-      if (requestInFlightRef.current) return;
-      if (!reset && loadingMoreRef.current) return;
-      if (!reset && !hasMoreRef.current) return;
-
-      requestInFlightRef.current = true;
-
-      safeAPICall({
-        fn: async () => {
-          setError(null);
-          if (reset) {
-            setLoading(true);
-            setStations([]);
-            offsetRef.current = 0;
-            setOffset(0);
-            hasMoreRef.current = true;
-            setHasMore(true);
-          } else {
-            setLoadingMore(true);
-            loadingMoreRef.current = true;
-          }
-
-          const currentOffset = reset ? 0 : offsetRef.current;
-          const API_URL = `${RADIO_API_BASE_URL}/stations/search`;
-          let url = `${API_URL}?limit=${limit}&offset=${currentOffset}&hidebroken=true&order=votes&reverse=true`;
-          if (mode === "burmese") {
-            url += "&countrycode=MM";
-          } else {
-            if (searchTerm.trim() !== "") url += `&name=${searchTerm}`;
-            if (selCountry && selCountry.value !== "unselected") {
-              url += `&countrycode=${selCountry.value}`;
-            }
-            if (selLanguage && selLanguage.value !== "unselected") {
-              const langs: any[] = await get(`${RADIO_API_BASE_URL}/languages`);
-              const langObj = langs.find(
-                (l) => l.iso_639! === selLanguage.value,
-              );
-              if (langObj) url += `&language=${langObj.name!}`;
-            }
-            if (selTag) {
-              url += `&tag=${selTag.value}`;
-            }
-          }
-          const newStations: station[] = await get(url);
-          if (!newStations) return;
-          const stationsWithFallbacks = assignFallbackImages(newStations);
-
-          if (reset) {
-            setStations(deduplicateRadioStations(stationsWithFallbacks));
-          } else {
-            setStations((prev) =>
-              deduplicateRadioStations([...prev, ...stationsWithFallbacks]),
-            );
-          }
-
-          const nextHasMore = newStations.length === limit;
-          hasMoreRef.current = nextHasMore;
-          setHasMore(nextHasMore);
-          if (!reset) {
-            offsetRef.current += limit;
-            setOffset(offsetRef.current);
-          }
-        },
-        catchCb: (error) => {
-          setError(t("radio.api-error"));
-        },
-        finallyCb: () => {
-          requestInFlightRef.current = false;
-          loadingMoreRef.current = false;
-          setLoading(false);
-          setLoadingMore(false);
-        },
-      });
-    },
-    [searchTerm, selCountry, selLanguage, selTag, mode, limit, t],
-  );
-
-  const fetchTags = useCallback(async () => {
-    safeAPICall({
-      fn: async () => {
-        const tags: any[] = await get(
-          `${RADIO_API_BASE_URL}/tags?order=stationcount&hidebroken=true&limit=100`,
-        );
-        if (tags) {
-          const tagNames: labelValuePair[] = tags.map((tag: any) => {
-            return { label: tag.name, value: tag.name } as labelValuePair;
-          });
-          setTags(tagNames);
-        }
-      },
-      catchCb: (error) => {
-        console.error("Error fetching tags:", error);
-      },
-    });
-  }, []);
-
-  const handleScroll = (event: any) => {
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
     const paddingToBottom = 200;
     const isCloseToBottom =
       Math.ceil(layoutMeasurement.height + contentOffset.y) >=
-      contentSize.height - (paddingToBottom * (offset || 20)) / limit;
+      contentSize.height - paddingToBottom;
     if (isCloseToBottom && !loadingMore && hasMore) {
-      fetchStations(false);
+      void load("paging");
     }
   };
 
@@ -231,19 +138,24 @@ const RadioPage = () => {
 
   useEffect(() => {
     if (mode !== "international") return;
-    fetchTags();
-  }, [fetchTags, mode]);
-
-  useEffect(() => {
-    setOffset(0);
-    offsetRef.current = 0;
-    setHasMore(true);
-    hasMoreRef.current = true;
-    const delayDebounceFn = setTimeout(() => {
-      fetchStations(true);
-    }, 300);
-    return () => clearTimeout(delayDebounceFn);
-  }, [mode, searchTerm, selCountry, selLanguage, selTag, fetchStations]);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    void getStationTags(controller.signal)
+      .then((results) => {
+        if (!controller.signal.aborted) {
+          setTags(results.map(({ name }) => ({ label: name, value: name })));
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          console.error("Error fetching tags:", error);
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [mode]);
 
   useEffect(() => {
     if (!countryCode) return;
@@ -408,7 +320,7 @@ const RadioPage = () => {
             paddingBottom: currentRadioTrack ? 120 : 16,
           }}
           refreshing={refreshing}
-          onRefresh={() => fetchStations(true)}
+          onRefresh={() => void load("refreshing")}
           onScroll={handleScroll}
           scrollEventThrottle={400}
         >

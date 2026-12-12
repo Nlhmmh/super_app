@@ -4,7 +4,7 @@ import translationMy from "@/locales/my-MM/translation.json";
 import { labelValuePair } from "@/utils/models";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Localization from "expo-localization";
-import i18n from "i18next";
+import i18n, { use as registerI18nPlugin } from "i18next";
 import { initReactI18next } from "react-i18next";
 
 export const Languages = {
@@ -39,7 +39,7 @@ export const initI18n = async () => {
     savedLanguage = storedLanguage;
   }
 
-  await i18n.use(initReactI18next).init({
+  await registerI18nPlugin(initReactI18next).init({
     compatibilityJSON: "v4",
     resources,
     lng: savedLanguage,

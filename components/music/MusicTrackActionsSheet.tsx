@@ -14,7 +14,7 @@ import {
   addTracksToPlaylist,
   listPlaylists,
   type Playlist,
-} from "./playlistStore";
+} from "@/services/music/playlistStore";
 
 type MusicTrackActionsSheetProps = {
   open: boolean;

@@ -1,6 +1,7 @@
+import { searchCitiesInBatches } from "../services/everyday-tools/clock/cityService.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import Decimal from "decimal.js";
+import { Decimal } from "decimal.js";
 import {
   convertAmount,
   estimateExchangeFees,
@@ -9,9 +10,7 @@ import {
   parsePositiveAmount,
   resolveExchangeRate,
 } from "../utils/everyday-tools/currencyMath.ts";
-import {
-  validateExchangeRateResponse,
-} from "../services/everyday-tools/currency/exchangeRateProvider.ts";
+import { validateExchangeRateResponse } from "../services/everyday-tools/currency/exchangeRateProvider.ts";
 import {
   ExchangeRateService,
   validateRateCache,
@@ -26,9 +25,7 @@ import {
   createDefaultCurrencyPreferences,
   migrateLegacyDefaultCurrencyPreferences,
 } from "../services/everyday-tools/currency/currencyPreferences.ts";
-import {
-  cleanClockPreferences,
-} from "../services/everyday-tools/clock/clockPreferences.ts";
+import { cleanClockPreferences } from "../services/everyday-tools/clock/clockPreferences.ts";
 import {
   findNextTimeZoneTransition,
   formatUtcOffset,
@@ -50,9 +47,15 @@ test("currency conversion uses provider-base cross rates without intermediate ro
   const eurToMmk = getReferenceRate("EUR", "MMK", referenceRates);
   assert.equal(usdToMmk?.toString(), "2100");
   assert.equal(eurToMmk?.toFixed(6), "2333.333333");
-  assert.equal(getReferenceRate("MMK", "USD", referenceRates)?.toFixed(8), "0.00047619");
+  assert.equal(
+    getReferenceRate("MMK", "USD", referenceRates)?.toFixed(8),
+    "0.00047619",
+  );
   assert.equal(getReferenceRate("USD", "ABC", referenceRates), null);
-  assert.equal(convertAmount(new Decimal("0.1"), new Decimal("0.2")).toString(), "0.02");
+  assert.equal(
+    convertAmount(new Decimal("0.1"), new Decimal("0.2")).toString(),
+    "0.02",
+  );
 });
 
 test("currency amount parsing rejects negative and malformed inputs while supporting large amounts", () => {
@@ -60,7 +63,10 @@ test("currency amount parsing rejects negative and malformed inputs while suppor
   assert.equal(parsePositiveAmount("1,000"), null);
   assert.equal(parsePositiveAmount("1e6"), null);
   assert.equal(parsePositiveAmount("0")?.toString(), "0");
-  assert.equal(parsePositiveAmount("123456789012345678901234.56")?.toFixed(2), "123456789012345678901234.56");
+  assert.equal(
+    parsePositiveAmount("123456789012345678901234.56")?.toFixed(2),
+    "123456789012345678901234.56",
+  );
 });
 
 test("custom buy and sell rates reverse using the reciprocal opposite side", () => {
@@ -85,11 +91,23 @@ test("custom buy and sell rates reverse using the reciprocal opposite side", () 
     },
   ];
   assert.equal(
-    resolveExchangeRate("MMK", "USD", "buy", referenceRates, customRates)?.toFixed(8),
+    resolveExchangeRate(
+      "MMK",
+      "USD",
+      "buy",
+      referenceRates,
+      customRates,
+    )?.toFixed(8),
     "0.00023810",
   );
   assert.equal(
-    resolveExchangeRate("MMK", "USD", "sell", referenceRates, customRates)?.toFixed(8),
+    resolveExchangeRate(
+      "MMK",
+      "USD",
+      "sell",
+      referenceRates,
+      customRates,
+    )?.toFixed(8),
     "0.00025000",
   );
   assert.equal(
@@ -133,10 +151,7 @@ test("currency formatting preserves currency fraction rules and groups large val
     formatDecimalCurrency(new Decimal("1234567.895"), "USD", "en-US"),
     "$1,234,567.90",
   );
-  assert.equal(
-    formatDecimalCurrency(new Decimal("12"), "JPY", "en-US"),
-    "¥12",
-  );
+  assert.equal(formatDecimalCurrency(new Decimal("12"), "JPY", "en-US"), "¥12");
 });
 
 test("provider response validation requires a coherent USD-based dataset with MMK", () => {
@@ -231,11 +246,20 @@ test("currency preferences clean invalid values and bound local history", () => 
 test("currency converter defaults to one USD with five destinations", () => {
   const preferences = createDefaultCurrencyPreferences();
   assert.equal(preferences.baseCode, "USD");
-  assert.deepEqual(preferences.targetCodes, ["MMK", "JPY", "NZD", "SGD", "THB"]);
-  assert.deepEqual(
-    cleanCurrencyPreferences(preferences).targetCodes,
-    ["MMK", "JPY", "NZD", "SGD", "THB"],
-  );
+  assert.deepEqual(preferences.targetCodes, [
+    "MMK",
+    "JPY",
+    "NZD",
+    "SGD",
+    "THB",
+  ]);
+  assert.deepEqual(cleanCurrencyPreferences(preferences).targetCodes, [
+    "MMK",
+    "JPY",
+    "NZD",
+    "SGD",
+    "THB",
+  ]);
 });
 
 test("legacy untouched currency defaults migrate while user-customized choices remain intact", () => {
@@ -261,26 +285,20 @@ test("previous MMK multi-currency defaults migrate to the USD source", () => {
     baseCode: "MMK",
     targetCodes: ["USD", "JPY", "NZD", "SGD"],
   };
-  assert.deepEqual(
-    migrateLegacyDefaultCurrencyPreferences(previousFour),
-    {
-      ...previousFour,
-      baseCode: "USD",
-      targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
-    },
-  );
+  assert.deepEqual(migrateLegacyDefaultCurrencyPreferences(previousFour), {
+    ...previousFour,
+    baseCode: "USD",
+    targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
+  });
   const previousFive = {
     ...previousFour,
     targetCodes: ["USD", "JPY", "NZD", "SGD", "THB"],
   };
-  assert.deepEqual(
-    migrateLegacyDefaultCurrencyPreferences(previousFive),
-    {
-      ...previousFive,
-      baseCode: "USD",
-      targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
-    },
-  );
+  assert.deepEqual(migrateLegacyDefaultCurrencyPreferences(previousFive), {
+    ...previousFive,
+    baseCode: "USD",
+    targetCodes: ["MMK", "JPY", "NZD", "SGD", "THB"],
+  });
 });
 
 test("timezone calculations support half-hour, quarter-hour and seasonal offsets", () => {
@@ -289,20 +307,35 @@ test("timezone calculations support half-hour, quarter-hour and seasonal offsets
     390,
   );
   assert.equal(
-    getTimeZoneOffsetMinutes(Date.parse("2026-01-01T00:00:00Z"), "Asia/Kathmandu"),
+    getTimeZoneOffsetMinutes(
+      Date.parse("2026-01-01T00:00:00Z"),
+      "Asia/Kathmandu",
+    ),
     345,
   );
   assert.equal(
-    getTimeZoneOffsetMinutes(Date.parse("2026-01-15T00:00:00Z"), "Pacific/Auckland"),
+    getTimeZoneOffsetMinutes(
+      Date.parse("2026-01-15T00:00:00Z"),
+      "Pacific/Auckland",
+    ),
     780,
   );
   assert.equal(
-    getTimeZoneOffsetMinutes(Date.parse("2026-07-15T00:00:00Z"), "Pacific/Auckland"),
+    getTimeZoneOffsetMinutes(
+      Date.parse("2026-07-15T00:00:00Z"),
+      "Pacific/Auckland",
+    ),
     720,
   );
   assert.equal(formatUtcOffset(345), "UTC+05:45");
-  assert.equal(isDaylightSaving(Date.parse("2026-01-15T00:00:00Z"), "Pacific/Auckland"), true);
-  assert.equal(isDaylightSaving(Date.parse("2026-07-15T00:00:00Z"), "Pacific/Auckland"), false);
+  assert.equal(
+    isDaylightSaving(Date.parse("2026-01-15T00:00:00Z"), "Pacific/Auckland"),
+    true,
+  );
+  assert.equal(
+    isDaylightSaving(Date.parse("2026-07-15T00:00:00Z"), "Pacific/Auckland"),
+    false,
+  );
 });
 
 test("timezone conversion reports both repeated DST times and rejects skipped times", () => {
@@ -357,3 +390,37 @@ test("clock preferences validate saved cities and format settings", () => {
   assert.equal(preferences.hour12, false);
 });
 
+test("batched city search keeps catalog order and stops when cancelled", async () => {
+  const cities = Array.from({ length: 1200 }, (_, index) => ({
+    id: String(index),
+    name: index === 520 || index === 1199 ? "Café" : "Other",
+    asciiName: "",
+    countryCode: "NZ",
+    timeZone: "Pacific/Auckland",
+    latitude: 0,
+    longitude: 0,
+    population: 0,
+    aliases: [],
+  }));
+  const controller = new AbortController();
+  assert.deepEqual(
+    (
+      await searchCitiesInBatches(
+        cities,
+        "CAFE\u0301",
+        "en-US",
+        controller.signal,
+      )
+    ).map((city) => city.id),
+    ["520", "1199"],
+  );
+
+  const pending = searchCitiesInBatches(
+    cities,
+    "missing",
+    "en-US",
+    controller.signal,
+  );
+  controller.abort();
+  assert.deepEqual(await pending, []);
+});

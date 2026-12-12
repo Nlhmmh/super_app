@@ -55,11 +55,13 @@ test("model catalog entries are complete, unique and pinned to a revision", () =
       new URL("../data/ai-assistant/modelCatalog.json", import.meta.url),
       "utf8",
     ),
-  ) as CatalogEntryForTest[];
+  ) as { version: number; models: CatalogEntryForTest[] };
 
-  assert.ok(catalog.length >= 12, "expected the 0.6B model plus bigger models");
+  assert.ok(Number.isInteger(catalog.version) && catalog.version > 0);
+  const { models } = catalog;
+  assert.ok(models.length >= 12, "expected the 0.6B model plus bigger models");
   const ids = new Set<string>();
-  for (const entry of catalog) {
+  for (const entry of models) {
     assert.ok(!ids.has(entry.id), `duplicate catalog id ${entry.id}`);
     ids.add(entry.id);
     assert.ok(Number.isInteger(entry.fileSize) && entry.fileSize > 0);
@@ -71,7 +73,7 @@ test("model catalog entries are complete, unique and pinned to a revision", () =
   }
 
   // Verified against Hugging Face (x-linked-size) at implementation time.
-  const byId = new Map(catalog.map((entry) => [entry.id, entry]));
+  const byId = new Map(models.map((entry) => [entry.id, entry]));
   assert.equal(byId.get("qwen3.5-2b-q4-k-m")?.fileSize, 1270808032);
   assert.equal(byId.get("qwen3.5-4b-q4-k-m")?.fileSize, 2707513696);
   assert.equal(byId.get("qwen3.5-9b-q4-k-m")?.fileSize, 5627044256);

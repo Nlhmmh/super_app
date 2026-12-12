@@ -1,5 +1,5 @@
 import type { AudioTrack } from "@/contexts";
-import { getMusicDatabase } from "./musicDatabase";
+import { getMusicDatabase } from "@/services/music/musicDatabase";
 
 export type Playlist = {
   id: string;

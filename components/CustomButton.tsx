@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import PressedButton from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
 import React from "react";
@@ -28,6 +29,7 @@ type Props = {
   stretch?: boolean;
   width?: DimensionValue;
   accessibilityLabel?: string;
+  iconName?: keyof typeof Ionicons.glyphMap;
 } & React.ComponentProps<typeof PressedButton>;
 
 function CustomButton({
@@ -43,6 +45,7 @@ function CustomButton({
   stretch = false,
   width,
   accessibilityLabel,
+  iconName,
   style: customStyle,
   accessibilityState,
   showShadow,
@@ -66,7 +69,9 @@ function CustomButton({
       backgroundColor: palette.backgroundColor,
       opacity: unavailable ? 0.5 : 1,
     },
+    withIcon: { flexDirection: "row", gap: 8 },
     text: {
+      flexShrink: 1,
       color: palette.foregroundColor,
       fontWeight: "700",
     },
@@ -77,6 +82,7 @@ function CustomButton({
       style={[
         styles.container,
         stretch ? { width: "100%" } : width ? { width } : undefined,
+        iconName && !loading ? styles.withIcon : undefined,
         customStyle,
       ]}
       activeOpacity={0.8}
@@ -114,9 +120,19 @@ function CustomButton({
           color={palette.foregroundColor}
         />
       ) : (
-        <ThemedText type={textType} style={styles.text}>
-          {title}
-        </ThemedText>
+        <>
+          {iconName ? (
+            <Ionicons
+              name={iconName}
+              size={18}
+              color={palette.foregroundColor}
+              accessible={false}
+            />
+          ) : null}
+          <ThemedText type={textType} style={styles.text}>
+            {title}
+          </ThemedText>
+        </>
       )}
     </PressedButton>
   );

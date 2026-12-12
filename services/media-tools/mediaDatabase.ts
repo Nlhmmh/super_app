@@ -1,4 +1,5 @@
-import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
+import { retryableInitialization } from "@/services/retryableInitialization";
+import { openDatabaseAsync } from "expo-sqlite";
 import type { DownloadPauseState } from "expo-file-system";
 
 export type DownloadStatus =
@@ -35,8 +36,9 @@ type DownloadRow = Omit<MediaDownload, "resumeState"> & {
   resumeState: string | null;
 };
 
-let databasePromise: Promise<SQLiteDatabase> | null = null;
-let schemaPromise: Promise<void> | null = null;
+const openDatabase = retryableInitialization(() =>
+  openDatabaseAsync("media-tools.db"),
+);
 
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
@@ -66,33 +68,24 @@ const SCHEMA = `
     ON media_downloads(source_url, status);
 `;
 
-export async function getMediaDatabase(): Promise<SQLiteDatabase> {
-  databasePromise ??= openDatabaseAsync("media-tools.db");
-  const database = await databasePromise;
-  if (!schemaPromise) {
-    schemaPromise = (async () => {
-      await database.execAsync(SCHEMA);
-      const columns = await database.getAllAsync<{ name: string }>(
-        "PRAGMA table_info(media_downloads)",
-      );
-      if (!columns.some((column) => column.name === "provider")) {
-        await database.execAsync(
-          "ALTER TABLE media_downloads ADD COLUMN provider TEXT NOT NULL DEFAULT 'direct'",
-        );
-      }
-      if (!columns.some((column) => column.name === "format_id")) {
-        await database.execAsync(
-          "ALTER TABLE media_downloads ADD COLUMN format_id TEXT",
-        );
-      }
-    })().catch((error: unknown) => {
-      schemaPromise = null;
-      throw error;
-    });
+export const getMediaDatabase = retryableInitialization(async () => {
+  const database = await openDatabase();
+  await database.execAsync(SCHEMA);
+  const columns = await database.getAllAsync<{ name: string }>(
+    "PRAGMA table_info(media_downloads)",
+  );
+  if (!columns.some((column) => column.name === "provider")) {
+    await database.execAsync(
+      "ALTER TABLE media_downloads ADD COLUMN provider TEXT NOT NULL DEFAULT 'direct'",
+    );
   }
-  await schemaPromise;
+  if (!columns.some((column) => column.name === "format_id")) {
+    await database.execAsync(
+      "ALTER TABLE media_downloads ADD COLUMN format_id TEXT",
+    );
+  }
   return database;
-}
+});
 
 function mapRow(row: DownloadRow): MediaDownload {
   return {

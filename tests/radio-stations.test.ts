@@ -1,3 +1,4 @@
+import { buildStationSearchQuery } from "../utils/radioStationSearch.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { station } from "../utils/models.ts";
@@ -45,4 +46,33 @@ test("deduplicates repeated station IDs even if stream URLs differ", () => {
   const duplicate = makeStation("same-id", "https://mirror.example/live");
 
   assert.deepEqual(deduplicateRadioStations([first, duplicate]), [first]);
+});
+
+test("station searches send raw filter values as single URL parameters", () => {
+  const query = buildStationSearchQuery(
+    {
+      mode: "international",
+      name: " မြန်မာ & Jazz + Rock ",
+      country: "unselected",
+      language: "my",
+      tag: "rhythm & blues",
+    },
+    10,
+    10,
+    "Burmese",
+  );
+
+  assert.equal(query.get("offset"), "10");
+  assert.equal(query.get("name"), "မြန်မာ & Jazz + Rock");
+  assert.equal(query.get("tag"), "rhythm & blues");
+  assert.equal(query.get("language"), "Burmese");
+  assert.equal(query.has("countrycode"), false);
+
+  const burmese = buildStationSearchQuery(
+    { mode: "burmese", name: "ignored" },
+    0,
+    10,
+  );
+  assert.equal(burmese.get("countrycode"), "MM");
+  assert.equal(burmese.has("name"), false);
 });

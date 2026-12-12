@@ -1,3 +1,4 @@
+import { renderHomeModules } from "@/components/home/HomeModules";
 import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import IconButton from "@/components/IconButton";
@@ -48,12 +49,8 @@ export default function HomePage() {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const commonStyles = useCommonStyles();
-  const {
-    hapticsEnabled,
-    hapticsReady,
-    reducedMotion,
-    motionPreferences,
-  } = useInteractionPreferences();
+  const { hapticsEnabled, hapticsReady, reducedMotion, motionPreferences } =
+    useInteractionPreferences();
   const motionSettings = resolveMotionPreferences(
     motionPreferences,
     reducedMotion,
@@ -156,11 +153,7 @@ export default function HomePage() {
       y: 0,
       animated: motionSettings.transitionDuration > 0,
     });
-  }, [
-    hapticsEnabled,
-    hapticsReady,
-    motionSettings.transitionDuration,
-  ]);
+  }, [hapticsEnabled, hapticsReady, motionSettings.transitionDuration]);
 
   useEffect(() => {
     if (preferencesLoaded) setEntranceActive(true);
@@ -505,37 +498,13 @@ export default function HomePage() {
           </ThemedView>
         );
       case "modules":
-        return (
-          <ThemedView key={section.id}>
-            {withEntrance(
-              "modules-heading",
-              <ThemedText type={TextType.L} style={styles.sectionTitle}>
-                {t("home.explore")}
-              </ThemedText>,
-            )}
-            <ThemedView style={styles.shortcutGrid}>
-              {modules.map((feature) =>
-                withEntrance(
-                  `module:${feature.id}`,
-                  <CommonButton
-                    featureId={feature.id}
-                    iconName={feature.icon}
-                    text={t(feature.nameKey)}
-                    onPress={() => openFeature(feature)}
-                    variant="secondary"
-                    style={styles.shortcut}
-                    animatePress
-                    animateIcon
-                    hapticFeedback="light"
-                    pressCooldownMs={400}
-                    pressedBackgroundColor={theme.primaryContainer}
-                  />,
-                  styles.moduleCardLayout,
-                ),
-              )}
-            </ThemedView>
-          </ThemedView>
-        );
+        return renderHomeModules({
+          features: modules,
+          openFeature,
+          withEntrance,
+          translate: t,
+          pressedBackgroundColor: theme.primaryContainer,
+        });
       case "useful-links":
         return (
           <ThemedView key={section.id}>
@@ -717,19 +686,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 2,
   },
-  shortcutGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-  },
-  shortcut: {
-    minHeight: 112,
-    borderRadius: 20,
-  },
-  moduleCardLayout: {
-    flexBasis: "45%",
-    flexGrow: 1,
-  },
+
   appCardLayout: {
     flexBasis: "22%",
     flexGrow: 1,

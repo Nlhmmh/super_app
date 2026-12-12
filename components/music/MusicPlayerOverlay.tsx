@@ -22,7 +22,7 @@ import {
   addTracksToPlaylist,
   listPlaylists,
   type Playlist,
-} from "@/components/music/playlistStore";
+} from "@/services/music/playlistStore";
 import {
   useAudioPosition,
   type AudioTrack,

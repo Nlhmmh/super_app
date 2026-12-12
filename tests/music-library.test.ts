@@ -1,3 +1,8 @@
+import {
+  getAdjacentQueueIndex,
+  moveTrackInQueue,
+  shuffleTracks,
+} from "../services/music/playbackQueue.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -12,23 +17,29 @@ import {
 
 test("music playback intent survives transient playlist buffering", () => {
   assert.equal(
-    shouldClearPlaylistPlaybackIntent({
-      playing: false,
-      isBuffering: true,
-      didJustFinish: false,
-      currentTime: 20,
-      duration: 60,
-    }, true),
+    shouldClearPlaylistPlaybackIntent(
+      {
+        playing: false,
+        isBuffering: true,
+        didJustFinish: false,
+        currentTime: 20,
+        duration: 60,
+      },
+      true,
+    ),
     false,
   );
   assert.equal(
-    shouldClearPlaylistPlaybackIntent({
-      playing: false,
-      isBuffering: false,
-      didJustFinish: false,
-      currentTime: 20,
-      duration: 60,
-    }, true),
+    shouldClearPlaylistPlaybackIntent(
+      {
+        playing: false,
+        isBuffering: false,
+        didJustFinish: false,
+        currentTime: 20,
+        duration: 60,
+      },
+      true,
+    ),
     true,
   );
 });
@@ -71,10 +82,7 @@ test("minimal visualizer waveform captures sampled peak amplitudes in reusable b
 });
 
 test("music track title formatting preserves embedded metadata and mixed scripts", () => {
-  assert.equal(
-    formatMusicTrackTitle("မြန်မာ (Official Lyrics)"),
-    "မြန်မာ",
-  );
+  assert.equal(formatMusicTrackTitle("မြန်မာ (Official Lyrics)"), "မြန်မာ");
   assert.equal(formatMusicTrackTitle("Artist - မြန်မာစကား.mp3"), "မြန်မာစကား");
 });
 
@@ -98,4 +106,23 @@ test("music player drag settles using distance and directional velocity", () => 
   assert.equal(shouldExpandMusicPlayerAfterGesture(40, 100, 0), false);
   assert.equal(shouldExpandMusicPlayerAfterGesture(20, 100, -0.6), true);
   assert.equal(shouldExpandMusicPlayerAfterGesture(80, 100, 0.6), false);
+});
+
+test("queue traversal and reordering preserve playback boundaries", () => {
+  assert.equal(getAdjacentQueueIndex(2, 3, 1, false), -1);
+  assert.equal(getAdjacentQueueIndex(2, 3, 1, true), 0);
+  assert.equal(getAdjacentQueueIndex(0, 3, -1, true), 2);
+  assert.equal(getAdjacentQueueIndex(0, 0, 1, true), -1);
+
+  const tracks = [{ uri: "first" }, { uri: "second" }, { uri: "third" }];
+  assert.deepEqual(
+    moveTrackInQueue(tracks, "first", 99)?.map((track) => track.uri),
+    ["second", "third", "first"],
+  );
+  assert.equal(moveTrackInQueue(tracks, "missing", 0), null);
+  assert.deepEqual(
+    shuffleTracks(tracks, () => 0),
+    [tracks[1], tracks[2], tracks[0]],
+  );
+  assert.equal(tracks[0].uri, "first");
 });

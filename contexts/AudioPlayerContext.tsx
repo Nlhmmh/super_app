@@ -1,11 +1,17 @@
+import {
+  prepareNativePlayback,
+  requestVisualizerPermission,
+  useNativePlayback,
+} from "@/hooks/music/useNativePlayback";
+import {
+  getAdjacentQueueIndex,
+  moveTrackInQueue,
+  shuffleTracks,
+} from "@/services/music/playbackQueue";
 import type { station } from "@/utils/models";
 import { isUnknownArtist } from "@/utils/musicMetadata";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-  useAudioPlaylist,
-  useAudioPlayer as useExpoAudioPlayer,
   type AudioPlayer as ExpoAudioPlayer,
   type AudioStatus,
   type AudioPlaylistStatus,
@@ -15,7 +21,7 @@ import {
   addPlaybackTime,
   createPlaybackEvent,
   finishPlaybackEvent,
-} from "@/components/music/playbackHistoryStore";
+} from "@/services/music/playbackHistoryStore";
 import { shouldClearPlaylistPlaybackIntent } from "@/components/music/musicPlaybackUtils";
 import React, {
   createContext,
@@ -54,18 +60,6 @@ export type AudioTrack = {
 
 const isMusicTrack = (track: AudioTrack) =>
   track.kind === "music" || !track.station;
-
-const shuffleTracks = (tracks: AudioTrack[]) => {
-  const shuffled = [...tracks];
-  for (let index = shuffled.length - 1; index > 0; index--) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [shuffled[index], shuffled[swapIndex]] = [
-      shuffled[swapIndex],
-      shuffled[index],
-    ];
-  }
-  return shuffled;
-};
 
 const hasSameLockScreenOptions = (
   activeTrack: AudioTrack | null,
@@ -140,8 +134,8 @@ export function AudioPlayerProvider({
   const [visualizerEnabled, setVisualizerEnabled] = useState(false);
   const [visualizerError, setVisualizerError] = useState<string | null>(null);
 
-  const playerRef = useAudioPlaylist({ updateInterval: 500 });
-  const visualizerPlayer = useExpoAudioPlayer(null, { updateInterval: 500 });
+  const { playlist: playerRef, visualizer: visualizerPlayer } =
+    useNativePlayback();
   const currentTrackRef = useRef<AudioTrack | null>(currentTrack);
   currentTrackRef.current = currentTrack;
   const lastPlaylistIndexRef = useRef<number | null>(null);
@@ -377,7 +371,7 @@ export function AudioPlayerProvider({
       }
       activeMetadataTrackRef.current = track;
     },
-    [playerRef, visualizerPlayer],
+    [playerRef],
   );
 
   const waitForVisualizerLoad = useCallback(async () => {
@@ -465,7 +459,7 @@ export function AudioPlayerProvider({
     try {
       setVisualizerError(null);
       if (Platform.OS === "android") {
-        const permission = await requestRecordingPermissionsAsync();
+        const permission = await requestVisualizerPermission();
         if (!permission.granted) {
           setVisualizerError("permission-denied");
           return false;
@@ -913,12 +907,7 @@ export function AudioPlayerProvider({
         if (visualizerModeRef.current) {
           setIsLoading(true);
           await beforePlayback?.();
-          await setAudioModeAsync({
-            playsInSilentMode: true,
-            shouldPlayInBackground: true,
-            interruptionMode: "doNotMix",
-            interruptionModeAndroid: "doNotMix",
-          });
+          await prepareNativePlayback("doNotMix");
           let playbackQueue = queueRef.current;
           if (queue) {
             const selectedIndex = queue.findIndex(
@@ -1039,12 +1028,7 @@ export function AudioPlayerProvider({
         const interruptionMode = isMusicTrack(selectedTrack)
           ? "doNotMix"
           : "duckOthers";
-        await setAudioModeAsync({
-          playsInSilentMode: true,
-          shouldPlayInBackground: true,
-          interruptionMode,
-          interruptionModeAndroid: interruptionMode,
-        });
+        await prepareNativePlayback(interruptionMode);
         if (attemptId !== playAttemptIdRef.current) return;
 
         setLockScreenControls(selectedTrack);
@@ -1114,13 +1098,12 @@ export function AudioPlayerProvider({
 
   const next = useCallback(async () => {
     if (visualizerModeRef.current) {
-      const currentIndex = visualizerIndexRef.current;
-      const nextIndex =
-        currentIndex + 1 < queueRef.current.length
-          ? currentIndex + 1
-          : repeatModeRef.current === "all"
-            ? 0
-            : -1;
+      const nextIndex = getAdjacentQueueIndex(
+        visualizerIndexRef.current,
+        queueRef.current.length,
+        1,
+        repeatModeRef.current === "all",
+      );
       if (nextIndex < 0) return;
       try {
         await selectVisualizerTrack(
@@ -1147,12 +1130,12 @@ export function AudioPlayerProvider({
         await visualizerPlayer.seekTo(0);
         return;
       }
-      const previousIndex =
-        visualizerIndexRef.current > 0
-          ? visualizerIndexRef.current - 1
-          : repeatModeRef.current === "all"
-            ? queueRef.current.length - 1
-            : -1;
+      const previousIndex = getAdjacentQueueIndex(
+        visualizerIndexRef.current,
+        queueRef.current.length,
+        -1,
+        repeatModeRef.current === "all",
+      );
       if (previousIndex < 0) return;
       try {
         await selectVisualizerTrack(previousIndex, status.playing);
@@ -1387,14 +1370,8 @@ export function AudioPlayerProvider({
 
   const moveQueueTrack = useCallback(
     async (fromUri: string, toIndex: number) => {
-      const fromIndex = queueRef.current.findIndex(
-        (track) => track.uri === fromUri,
-      );
-      if (fromIndex < 0) return;
-      const nextQueue = [...queueRef.current];
-      const [track] = nextQueue.splice(fromIndex, 1);
-      const safeIndex = Math.max(0, Math.min(toIndex, nextQueue.length));
-      nextQueue.splice(safeIndex, 0, track);
+      const nextQueue = moveTrackInQueue(queueRef.current, fromUri, toIndex);
+      if (!nextQueue) return;
       const preferred = visualizerModeRef.current
         ? queueRef.current[visualizerIndexRef.current]?.uri
         : currentTrackRef.current?.uri;
@@ -1418,6 +1395,11 @@ export function AudioPlayerProvider({
       }
     },
     [playerRef, visualizerPlayer],
+  );
+
+  const readVisualizerVolume = useCallback(
+    () => visualizerPlayer.volume,
+    [visualizerPlayer],
   );
 
   const handlePlaylistStatus = useCallback(
@@ -1487,7 +1469,7 @@ export function AudioPlayerProvider({
       );
       setPosition(status.currentTime * 1000);
       setDuration(status.duration * 1000);
-      setVolumeState(visualizerPlayer.volume);
+      setVolumeState(readVisualizerVolume());
       setRepeatModeState(status.loop);
 
       if (track) {
@@ -1507,6 +1489,7 @@ export function AudioPlayerProvider({
       trackListenProgress,
       saveCurrentStation,
       playerRef,
+      readVisualizerVolume,
       setLockScreenControls,
     ],
   );
@@ -1524,16 +1507,15 @@ export function AudioPlayerProvider({
       setIsLoading(status.isBuffering && status.playing);
       setPosition(status.currentTime * 1000);
       setDuration(status.duration * 1000);
-      setVolumeState(visualizerPlayer.volume);
+      setVolumeState(readVisualizerVolume());
       trackListenProgress(track, status);
       if (status.didJustFinish && repeatModeRef.current !== "single" && track) {
-        const nextIndex = visualizerIndexRef.current + 1;
-        const resolvedNextIndex =
-          nextIndex < queueRef.current.length
-            ? nextIndex
-            : repeatModeRef.current === "all"
-              ? 0
-              : -1;
+        const resolvedNextIndex = getAdjacentQueueIndex(
+          visualizerIndexRef.current,
+          queueRef.current.length,
+          1,
+          repeatModeRef.current === "all",
+        );
         if (resolvedNextIndex >= 0) {
           void selectVisualizerTrack(resolvedNextIndex, true, 0, "completed");
         } else {
@@ -1541,7 +1523,12 @@ export function AudioPlayerProvider({
         }
       }
     },
-    [currentTrack, selectVisualizerTrack, trackListenProgress],
+    [
+      currentTrack,
+      readVisualizerVolume,
+      selectVisualizerTrack,
+      trackListenProgress,
+    ],
   );
 
   useEffect(() => {

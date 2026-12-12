@@ -24,10 +24,7 @@ test("Myanmar Gregorian conversion formats Burmese waning and Myanmar Era labels
     formatMyanmarEraAndMoon(date, true),
     "၁၃၈၈ မြန်မာသက္ကရာဇ် · လပြည့်ကျော် ၈",
   );
-  assert.equal(
-    formatMyanmarEraAndMoon(date, false),
-    "1388 ME · waning 8",
-  );
+  assert.equal(formatMyanmarEraAndMoon(date, false), "1388 ME · waning 8");
 });
 
 test("Gregorian civil-date JDN conversion handles leap years and century rules", () => {
@@ -72,8 +69,15 @@ test("Myanmar reverse conversion round-trips valid dates", () => {
 test("Gregorian conversion is timezone-independent for civil-date selections", () => {
   const originalTimezone = process.env.TZ;
   try {
-    const samples: Array<[string, string, number, string]> = [];
-    for (const timezone of ["America/Los_Angeles", "Asia/Yangon", "Pacific/Auckland", "Asia/Tokyo", "America/New_York", "UTC"]) {
+    const samples: [string, string, number, string][] = [];
+    for (const timezone of [
+      "America/Los_Angeles",
+      "Asia/Yangon",
+      "Pacific/Auckland",
+      "Asia/Tokyo",
+      "America/New_York",
+      "UTC",
+    ]) {
       process.env.TZ = timezone;
       const converted = gregorianToMyanmar(new Date(1991, 7, 29, 12));
       const raw = new Mycal("1991-08-29T12:00:00");
@@ -85,11 +89,22 @@ test("Gregorian conversion is timezone-independent for civil-date selections", (
         converted.weekdayEn,
       ]);
       assert.deepEqual(
-        [raw.year.en, raw.month.en, raw.day.mp.en, raw.day.fd.en, raw.weekday.en],
+        [
+          raw.year.en,
+          raw.month.en,
+          raw.day.mp.en,
+          raw.day.fd.en,
+          raw.weekday.en,
+        ],
         ["1353", "Wagaung", "Waning", "4", "Thursday"],
       );
       assert.deepEqual(
-        [dateOnly.year.en, dateOnly.month.en, dateOnly.day.mp.en, dateOnly.day.fd.en],
+        [
+          dateOnly.year.en,
+          dateOnly.month.en,
+          dateOnly.day.mp.en,
+          dateOnly.day.fd.en,
+        ],
         ["1353", "Wagaung", "Waning", "4"],
       );
     }
@@ -128,10 +143,14 @@ test("Forward conversion covers Gregorian 1900-2100 with valid Myanmar fields", 
       if (!civil) continue;
       const days = new Date(year, month, 0).getDate();
       for (let day = 1; day <= days; day++) {
-        const converted = gregorianToMyanmar(new Date(year, month - 1, day, 12));
+        const converted = gregorianToMyanmar(
+          new Date(year, month - 1, day, 12),
+        );
         assert.ok(converted.eraYear >= 1261 && converted.eraYear <= 1462);
         assert.ok(converted.fortnightDay >= 1 && converted.fortnightDay <= 15);
-        assert.ok(["waxing", "full", "waning", "new"].includes(converted.moonPhase));
+        assert.ok(
+          ["waxing", "full", "waning", "new"].includes(converted.moonPhase),
+        );
         count++;
       }
     }

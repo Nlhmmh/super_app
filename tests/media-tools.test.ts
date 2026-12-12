@@ -1,3 +1,4 @@
+import { getNextQueuedDownload } from "../services/media-tools/downloadQueue.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -68,12 +69,18 @@ test("normalizes supported YouTube video URLs and strips playlist/tracking data"
       url: `https://www.youtube.com/watch?v=${videoId}`,
     },
   );
-  assert.equal(normalizeMediaUrl("https://youtube.com/playlist?list=abc").kind, "invalid");
+  assert.equal(
+    normalizeMediaUrl("https://youtube.com/playlist?list=abc").kind,
+    "invalid",
+  );
   assert.equal(
     normalizeMediaUrl("https://youtube.com/shorts/abcdefghijk/extra").kind,
     "invalid",
   );
-  assert.equal(normalizeMediaUrl("https://other.youtube.com/watch?v=abcdefghijk").kind, "direct");
+  assert.equal(
+    normalizeMediaUrl("https://other.youtube.com/watch?v=abcdefghijk").kind,
+    "direct",
+  );
   assert.equal(
     normalizeMediaUrl("https://youtube.com.example.org/video.mp4").kind,
     "direct",
@@ -192,4 +199,13 @@ test("sanitizes path separators and traversal from file names", () => {
     filenameFromUrl("https://example.com/downloads/My%20video.mp4"),
     "My video.mp4",
   );
+});
+
+test("the queue starts the oldest queued item and skips paused or failed work", () => {
+  const paused = { status: "paused", createdAt: 0 };
+  const failed = { status: "failed", createdAt: 1 };
+  const first = { status: "queued", createdAt: 2 };
+  const next = { status: "queued", createdAt: 3 };
+  assert.equal(getNextQueuedDownload([next, paused, failed, first]), first);
+  assert.equal(getNextQueuedDownload([paused, failed]), undefined);
 });

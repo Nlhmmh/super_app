@@ -21,14 +21,17 @@ import {
 } from "react-native";
 import { useTranslation } from "react-i18next";
 import { askNotificationPermission } from "@/utils/permission";
-import { getPlaybackEvents, getTopPlayedTracks } from "./playbackHistoryStore";
+import {
+  getPlaybackEvents,
+  getTopPlayedTracks,
+} from "@/services/music/playbackHistoryStore";
 import {
   deleteSmartPlaylist,
   listSmartPlaylists,
   saveSmartPlaylist,
   type SavedSmartPlaylist,
   type SmartPlaylistCriteria,
-} from "./smartPlaylistStore";
+} from "@/services/music/smartPlaylistStore";
 
 type PresetId = "recent" | "most" | "added" | "favorites";
 type SmartSelection =

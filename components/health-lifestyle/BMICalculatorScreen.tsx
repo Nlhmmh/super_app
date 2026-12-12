@@ -1,31 +1,15 @@
+import { useBmiCalculator } from "@/hooks/health-lifestyle/useBmiCalculator";
 import { TextType, ThemedText } from "@/components/ThemedText";
-import {
-  loadHealthSettings,
-  type HealthSettings,
-} from "@/services/health-lifestyle/healthSettingsStore";
-import { saveBmiHistory } from "@/services/health-lifestyle/healthDatabase";
-import { loadHealthProfile } from "@/services/health-lifestyle/healthProfileStore";
 import { useFeatureUsage } from "@/features/useFeatureUsage";
-import { calculateBmi } from "@/utils/health-lifestyle/healthCalculations";
-import {
-  convertMeasurementFields,
-  formatMeasurement,
-  measurementFieldsToMetric,
-} from "@/utils/health-lifestyle/measurementConversion";
-import { parseNumericInput, validateHealthInputs } from "@/utils/health-lifestyle/healthValidation";
+import { formatMeasurement } from "@/utils/health-lifestyle/measurementConversion";
 import type {
-  BmiHistoryEntry,
   BmiResult,
-  MeasurementSystem,
   OptionalSex,
 } from "@/utils/health-lifestyle/healthTypes";
 import { useTheme } from "@/theme/ThemeContext";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  View,
-} from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import {
   HealthButton,
@@ -49,17 +33,7 @@ const BMI_SCALE_SEGMENTS = [
   { key: "obesityClassIII", width: "20%", color: "#923D50" },
 ] as const;
 
-function createHistoryId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function BmiScale({
-  result,
-  label,
-}: {
-  result: BmiResult;
-  label: string;
-}) {
+function BmiScale({ result, label }: { result: BmiResult; label: string }) {
   const { theme } = useTheme();
   const { t } = useTranslation();
   const progress = useRef(new Animated.Value(0)).current;
@@ -159,140 +133,29 @@ export default function BMICalculatorScreen() {
   useFeatureUsage("bmi-calculator");
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const [age, setAge] = useState("");
-  const [sex, setSex] = useState<OptionalSex>("unspecified");
-  const [units, setUnits] = useState<MeasurementSystem>("metric");
-  const [height, setHeight] = useState("");
-  const [inches, setInches] = useState("");
-  const [weight, setWeight] = useState("");
-  const [result, setResult] = useState<BmiResult | null>(null);
-  const [calculatedAt, setCalculatedAt] = useState<number | null>(null);
-  const [settings, setSettings] = useState<HealthSettings | null>(null);
-  const [inputError, setInputError] = useState<string | null>(null);
-  const [operationError, setOperationError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void Promise.all([loadHealthProfile(), loadHealthSettings()])
-      .then(([profile, loadedSettings]) => {
-        if (!active) return;
-        setSettings(loadedSettings);
-        const nextUnits = profile?.measurementSystem ?? loadedSettings.measurementSystem;
-        setUnits(nextUnits);
-        if (profile) {
-          setAge(String(profile.age));
-          setSex(profile.optionalSex);
-          const fields =
-            nextUnits === "metric"
-              ? {
-                  height: profile.heightCm.toFixed(1),
-                  inches: "",
-                  weight: profile.weightKg.toFixed(1),
-                }
-              : convertMeasurementFields(
-                  {
-                    height: profile.heightCm.toFixed(1),
-                    inches: "",
-                    weight: profile.weightKg.toFixed(1),
-                  },
-                  "metric",
-                  "imperial",
-                );
-          setHeight(fields.height);
-          setInches(fields.inches);
-          setWeight(fields.weight);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        console.error("Could not load BMI calculator data:", cause);
-        setOperationError(t("healthLifestyle.loadError"));
-      });
-    return () => {
-      active = false;
-    };
-  }, [t]);
-
-  function clearResult() {
-    setResult(null);
-    setCalculatedAt(null);
-    setInputError(null);
-    setOperationError(null);
-    setSaved(false);
-  }
-
-  function changeUnits(next: MeasurementSystem) {
-    const converted = convertMeasurementFields(
-      { height, inches, weight },
-      units,
-      next,
-    );
-    setHeight(converted.height);
-    setInches(converted.inches);
-    setWeight(converted.weight);
-    setUnits(next);
-    clearResult();
-  }
-
-  function calculate() {
-    const measurements = measurementFieldsToMetric(
-      { height, inches, weight },
-      units,
-    );
-    const error = validateHealthInputs({
-      age: parseNumericInput(age),
-      ...measurements,
-    });
-    if (error) {
-      setInputError(t(`healthLifestyle.validation.${error}`));
-      setResult(null);
-      setCalculatedAt(null);
-      setSaved(false);
-      return;
-    }
-    try {
-      const nextResult = calculateBmi(
-        measurements.weightKg!,
-        measurements.heightCm!,
-      );
-      setResult(nextResult);
-      setCalculatedAt(Date.now());
-      setInputError(null);
-      setOperationError(null);
-      setSaved(false);
-    } catch (cause) {
-      console.error("Could not calculate BMI:", cause);
-      setOperationError(t("healthLifestyle.calculationError"));
-    }
-  }
-
-  async function saveResult() {
-    if (!result || calculatedAt === null || !settings?.historyEnabled) return;
-    const measurements = measurementFieldsToMetric(
-      { height, inches, weight },
-      units,
-    );
-    const entry: BmiHistoryEntry = {
-      id: createHistoryId(),
-      calculatedAt,
-      age: Number(age),
-      optionalSex: sex,
-      heightCm: measurements.heightCm!,
-      weightKg: measurements.weightKg!,
-      bmi: result.bmi,
-      classification: result.classification,
-    };
-    try {
-      await saveBmiHistory(entry);
-      setSaved(true);
-      setOperationError(null);
-    } catch (cause) {
-      console.error("Could not save BMI history:", cause);
-      setOperationError(t("healthLifestyle.historySaveError"));
-    }
-  }
-
+  const {
+    units,
+    age,
+    setAge,
+    clearResult,
+    sex,
+    setSex,
+    changeUnits,
+    height,
+    setHeight,
+    inches,
+    setInches,
+    weight,
+    setWeight,
+    inputError,
+    operationError,
+    calculate,
+    result,
+    calculatedAt,
+    settings,
+    saved,
+    saveResult,
+  } = useBmiCalculator();
   const displayWeight = (kg: number) =>
     units === "metric"
       ? formatMeasurement(kg, units)
@@ -387,7 +250,11 @@ export default function BMICalculatorScreen() {
             setWeight(value);
             clearResult();
           }}
-          unit={units === "metric" ? t("healthLifestyle.units.kg") : t("healthLifestyle.units.lb")}
+          unit={
+            units === "metric"
+              ? t("healthLifestyle.units.kg")
+              : t("healthLifestyle.units.lb")
+          }
         />
         {inputError ? (
           <HealthNotice tone="error">{inputError}</HealthNotice>
@@ -415,13 +282,12 @@ export default function BMICalculatorScreen() {
             <HealthStat label="BMI" value={result.bmi.toFixed(1)} />
             <HealthStat
               label={t("healthLifestyle.bmi.classification")}
-              value={t(`healthLifestyle.bmi.classifications.${result.classification}`)}
+              value={t(
+                `healthLifestyle.bmi.classifications.${result.classification}`,
+              )}
             />
           </View>
-          <BmiScale
-            result={result}
-            label={t("healthLifestyle.bmi.scale")}
-          />
+          <BmiScale result={result} label={t("healthLifestyle.bmi.scale")} />
           <ThemedText>
             {t(`healthLifestyle.bmi.explanations.${result.classification}`)}
           </ThemedText>

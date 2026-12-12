@@ -38,7 +38,7 @@ import {
   type DailyListening,
   type PlaybackAggregate,
   type PlaybackSummary,
-} from "./playbackHistoryStore";
+} from "@/services/music/playbackHistoryStore";
 
 const getYearStart = (year: number) => new Date(year, 0, 1).getTime();
 const getNextYearStart = (year: number) => new Date(year + 1, 0, 1).getTime();
@@ -222,9 +222,7 @@ export default function MusicWrappedScreen() {
           key={`summary-${year}`}
           entering={
             motionSettings.entranceAnimations
-              ? FadeInDown.duration(
-                  motion.music.statisticRevealDuration,
-                )
+              ? FadeInDown.duration(motion.music.statisticRevealDuration)
               : undefined
           }
           style={{

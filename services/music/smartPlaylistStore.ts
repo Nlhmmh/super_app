@@ -1,4 +1,4 @@
-import { getMusicDatabase } from "./musicDatabase";
+import { getMusicDatabase } from "@/services/music/musicDatabase";
 
 export type SmartPlaylistCriteria = {
   artist?: string;

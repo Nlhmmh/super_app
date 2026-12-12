@@ -1,3 +1,4 @@
+import { getNextQueuedDownload } from "@/services/media-tools/downloadQueue";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Directory, DownloadTask, File, Paths } from "expo-file-system";
 import * as Network from "expo-network";
@@ -36,6 +37,7 @@ import {
 import { normalizeMediaUrl } from "@/utils/media-tools/urlValidator";
 import {
   deleteMediaFile,
+  finalizeMediaFile,
   getMediaFileInfo,
   renameMediaFile,
   storeMediaInDownloads,
@@ -146,8 +148,8 @@ function getMimeType(filename: string, mediaType: "video" | "audio"): string {
     webm: "video/webm",
   };
   return mediaType === "audio"
-    ? audioMimeTypes[extension ?? ""] ?? "audio/octet-stream"
-    : videoMimeTypes[extension ?? ""] ?? "video/octet-stream";
+    ? (audioMimeTypes[extension ?? ""] ?? "audio/octet-stream")
+    : (videoMimeTypes[extension ?? ""] ?? "video/octet-stream");
 }
 
 export function DownloadManagerProvider({
@@ -205,9 +207,7 @@ export function DownloadManagerProvider({
     runningRef.current = true;
     try {
       while (true) {
-        const item = itemsRef.current
-          .filter((download) => download.status === "queued")
-          .sort((a, b) => a.createdAt - b.createdAt)[0];
+        const item = getNextQueuedDownload(itemsRef.current);
         if (!item) break;
         activeIdRef.current = item.id;
 
@@ -237,9 +237,7 @@ export function DownloadManagerProvider({
           const freeBytes = Paths.availableDiskSpace;
           if (
             freeBytes >= 0 &&
-            freeBytes <
-              (item.expectedBytes ?? 0) +
-                EXTRA_STORAGE_BYTES
+            freeBytes < (item.expectedBytes ?? 0) + EXTRA_STORAGE_BYTES
           ) {
             throw new Error("There is not enough free storage for this file.");
           }
@@ -313,59 +311,17 @@ export function DownloadManagerProvider({
             const nameWithoutExtension = sanitizeMediaFilename(
               item.filename.replace(/\.[a-z0-9]{2,5}$/i, ""),
             );
-            const baseName = `${nameWithoutExtension}.${extension}`;
-            const stem = baseName.slice(0, -(extension.length + 1));
-            let filename = baseName;
-            if (Platform.OS !== "android") {
-              const existingNames = new Set(
-                directory
-                  .list()
-                  .filter((entry): entry is File => entry instanceof File)
-                  .map((entry) => entry.name.toLowerCase()),
-              );
-              let suffix = 2;
-              while (existingNames.has(filename.toLowerCase())) {
-                filename = `${stem} (${suffix++}).${extension}`;
-              }
-            }
+            const filename = `${nameWithoutExtension}.${extension}`;
             const mimeType = getMimeType(filename, item.mediaType);
-            let storedFile: {
-              fileUri: string;
-              filename: string;
-              sizeBytes: number;
-            };
-            if (Platform.OS === "android") {
-              storedFile = await storeMediaInDownloads(
-                nativeFile.uri,
-                filename,
-                mimeType,
-              );
-              if (storedFile.sizeBytes !== result.sizeBytes) {
-                await deleteMediaFile(storedFile.fileUri);
-                throw new Error(
-                  "The downloaded media could not be verified in device storage.",
-                );
-              }
-              deleteFileIfPresent(nativeFile);
-            } else {
-              const finalFile = new File(directory, filename);
-              await nativeFile.move(finalFile);
-              if (!finalFile.exists || finalFile.size !== result.sizeBytes) {
-                throw new Error(
-                  "The downloaded media could not be verified in device storage.",
-                );
-              }
-              storedFile = {
-                fileUri: finalFile.uri,
-                filename: finalFile.name,
-                sizeBytes: finalFile.size,
-              };
-            }
-            if (storedFile.sizeBytes !== result.sizeBytes) {
-              throw new Error(
+            const storedFile = await finalizeMediaFile({
+              source: nativeFile,
+              directory,
+              filename,
+              mimeType,
+              expectedSize: result.sizeBytes,
+              errorMessage:
                 "The downloaded media could not be verified in device storage.",
-              );
-            }
+            });
             await updateItem(item.id, {
               filename: storedFile.filename,
               mimeType,
@@ -458,67 +414,21 @@ export function DownloadManagerProvider({
             );
           }
 
-          let filename = item.filename;
-          if (Platform.OS !== "android") {
-            const existingNames = new Set(
-              directory
-                .list()
-                .filter(
-                  (entry): entry is File =>
-                    entry instanceof File && entry.name !== temporaryFile.name,
-                )
-                .map((entry) => entry.name.toLowerCase()),
-            );
-            const dot = filename.lastIndexOf(".");
-            const stem = dot > 0 ? filename.slice(0, dot) : filename;
-            const extension = dot > 0 ? filename.slice(dot) : "";
-            let suffix = 2;
-            while (existingNames.has(filename.toLowerCase())) {
-              filename = `${stem} (${suffix++})${extension}`;
-            }
-          }
-
-          const downloadedSize = downloadedFile.size;
-          let fileUri: string;
-          let finalSize: number;
-          if (Platform.OS === "android") {
-            const storedFile = await storeMediaInDownloads(
-              downloadedFile.uri,
-              filename,
-              item.mimeType,
-            );
-            filename = storedFile.filename;
-            fileUri = storedFile.fileUri;
-            finalSize = storedFile.sizeBytes;
-            if (finalSize !== downloadedSize) {
-              await deleteMediaFile(fileUri);
-              throw new Error(
-                "The completed file could not be verified in storage.",
-              );
-            }
-            deleteFileIfPresent(downloadedFile);
-          } else {
-            const finalFile = new File(directory, filename);
-            await downloadedFile.move(finalFile);
-            if (!finalFile.exists || finalFile.size <= 0) {
-              throw new Error(
-                "The completed file could not be verified in storage.",
-              );
-            }
-            fileUri = finalFile.uri;
-            finalSize = finalFile.size;
-          }
-          if (finalSize <= 0 || finalSize !== downloadedSize) {
-            throw new Error(
+          const storedFile = await finalizeMediaFile({
+            source: downloadedFile,
+            directory,
+            filename: item.filename,
+            mimeType: item.mimeType,
+            expectedSize: downloadedFile.size,
+            errorMessage:
               "The completed file could not be verified in storage.",
-            );
-          }
+          });
           await updateItem(item.id, {
-            filename,
+            filename: storedFile.filename,
             status: "completed",
-            downloadedBytes: finalSize,
-            expectedBytes: finalSize,
-            fileUri,
+            downloadedBytes: storedFile.sizeBytes,
+            expectedBytes: storedFile.sizeBytes,
+            fileUri: storedFile.fileUri,
             resumeState: null,
             error: null,
           });
@@ -549,12 +459,6 @@ export function DownloadManagerProvider({
       setManagerError(message);
     } finally {
       runningRef.current = false;
-      if (
-        !managerErrorRef.current &&
-        itemsRef.current.some((item) => item.status === "queued")
-      ) {
-        setTimeout(() => void runQueue(), 0);
-      }
     }
   }, [isReady, updateItem]);
 
@@ -600,7 +504,10 @@ export function DownloadManagerProvider({
               await saveMediaDownload(missing);
               return missing;
             }
-            if (Platform.OS === "android" && !item.fileUri.startsWith("content://")) {
+            if (
+              Platform.OS === "android" &&
+              !item.fileUri.startsWith("content://")
+            ) {
               const storedFile = await storeMediaInDownloads(
                 item.fileUri,
                 item.filename,
@@ -825,7 +732,9 @@ export function DownloadManagerProvider({
       const item = itemsRef.current.find((download) => download.id === id);
       if (!item) return;
       if (item.provider === "youtube" && isActive(item.status)) {
-        throw new Error("Cancelling an active YouTube download is not supported yet.");
+        throw new Error(
+          "Cancelling an active YouTube download is not supported yet.",
+        );
       }
       taskRefs.current.get(id)?.cancel();
       deleteFileIfPresent(getTemporaryFile(id));

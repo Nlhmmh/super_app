@@ -7,14 +7,13 @@ import { ThemedView } from "@/components/ThemedView";
 import TouchableOpacity from "@/components/PressedButton";
 import { useWeatherAstronomy } from "@/contexts/WeatherAstronomyContext";
 import { useFeatureUsage } from "@/features/useFeatureUsage";
-import { fetchWeather, isWeatherCacheStale, readWeatherCache } from "@/services/weather-astronomy/weatherService";
-import type { WeatherForecast } from "@/services/weather-astronomy/types";
+import { useForecast } from "@/hooks/weather-astronomy/useForecast";
 import { useTheme } from "@/theme/ThemeContext";
 import { getWeatherCodeLabel, getWeatherIcon } from "@/utils/weather-astronomy/weatherCodes";
 import { convertPrecipitation, convertPressure, convertTemperature, convertWind } from "@/utils/weather-astronomy/unitConversion";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 
@@ -23,49 +22,9 @@ export default function WeatherDashboard() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { location, units } = useWeatherAstronomy();
-  const [forecast, setForecast] = useState<WeatherForecast | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [stale, setStale] = useState(false);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const { forecast, loading, stale, fetchedAt, error: forecastError, load } = useForecast(location);
+  const error = forecastError ? t(`weatherAstronomy.${forecastError}`) : "";
   const [selectedDay, setSelectedDay] = useState(0);
-
-  const load = useCallback(async (allowStale = true) => {
-    setLoading(true);
-    setError("");
-    const cached = await readWeatherCache(location.id);
-    if (allowStale && cached) {
-      setForecast(cached.forecast);
-      setFetchedAt(cached.fetchedAt);
-      setStale(isWeatherCacheStale(cached));
-    }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    let lastError: unknown;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const result = await fetchWeather(location.id, location.latitude, location.longitude, location.timezone, undefined, controller.signal);
-        setForecast(result);
-        setFetchedAt(Date.now());
-        setStale(false);
-        lastError = null;
-        break;
-      } catch (reason) {
-        lastError = reason;
-        if (controller.signal.aborted) break;
-        await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
-      }
-    }
-    clearTimeout(timeout);
-    if (lastError) {
-      setError(cached ? t("weatherAstronomy.offlineCached") : t("weatherAstronomy.weatherLoadError"));
-    }
-    setLoading(false);
-  }, [location, t]);
-
-  useEffect(() => {
-    void load(true);
-  }, [load]);
 
   const temperature = (value: number | null) => {
     const converted = convertTemperature(value, units.temperature);
