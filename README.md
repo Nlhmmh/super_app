@@ -1,9 +1,12 @@
 # Super App
 
-Super App is a cross-platform mobile app built with Expo, React Native, and TypeScript. It brings radio, local music, a Myanmar Calendar, Device & System utilities, a sensor toolkit, and offline Health & Lifestyle estimates into one place, with English and Burmese interfaces and light and dark themes.
+Super App is an Expo and React Native app with an offline AI assistant, local music and radio, media downloads, a Myanmar Calendar, weather and everyday utilities. The interface supports English and Burmese, with light and dark themes.
+
+[Run the app](#getting-started) · [Offline AI Assistant](#offline-ai-assistant) · [Music player](#music-player) · [Architecture and data ownership](PROJECT_CONTEXT.md)
 
 ## Features
 
+- **[Offline AI Assistant](#offline-ai-assistant)** runs a downloaded or imported GGUF language model on the device. Start a chat, reopen a conversation, or adjust response and memory settings.
 - **Personalized Home dashboard**: global feature search, reorderable favourite tools, bounded recent history, and configurable dashboard sections with local persistence. Home cards use brief spring press feedback and a one-time staggered entrance; feature icons have interaction-specific motion; search sticks while scrolling; sections reveal once, the header compacts, and a scroll-to-top action appears on long pages. The floating tab indicator tracks the active route, and optional bottom-navigation auto-hide is off by default.
 - **Weather & Astronomy**: Open-Meteo weather forecasts with local caching, offline Suncalc solar calculations, lunar phase and Myanmar calendar integration, saved locations and local reminder scheduling.
 - **Everyday Tools**: offline city-based World Clock, DST-aware timezone conversion and meeting planning, plus a currency converter with daily reference rates, locally entered rates, fee estimates and device-only rate history.
@@ -22,6 +25,60 @@ Super App is a cross-platform mobile app built with Expo, React Native, and Type
 - **Sensor Toolkit**: use the compass, spirit level, inclinometer, motion detector, vibration meter, and other device sensor and location tools. Hardware-dependent tools detect unsupported sensors and explain availability.
 - **Settings**: select the app language and theme, edit the display name and profile image, toggle local haptic feedback, and configure Performance, Balanced, Expressive, or None motion modes with independent animation options.
 - **Audio playback**: continue listening while navigating the app; background playback is configured for iOS and Android. Sensor readings and music visualization are processed locally.
+
+## Offline AI Assistant
+
+Open **Offline AI Assistant** from Home or search. Use a native development build with `llama.rn`. Expo Go does not include the inference runtime. The app ships with a [model catalog](data/ai-assistant/modelCatalog.json). Model files are installed separately.
+
+### Start your first chat
+
+1. Open **Models**. Check the download size, recommended memory and license. Download a catalog model or import a local GGUF file.
+2. Return to the assistant. It tries the last selected model first, then looks for another installed file if the preferred file is missing.
+3. Open **New conversation** when the model is ready. Type in **Ask anything…** and tap the arrow to send. The field moves below the messages after the first send.
+
+```mermaid
+flowchart TD
+    Open["Open the assistant or a saved chat"] --> Active{"Model already loaded?"}
+    Active -->|Yes| Chat["Chat on this device"]
+    Active -->|No| Installed{"Installed model available?"}
+    Installed -->|No| Models["Download or import in Models"]
+    Models -->|Return to the assistant| Open
+    Installed -->|Yes| Load["Load the preferred available model"]
+    Load -->|Ready| Chat
+    Load -->|Failed| Recover["Select another model or check the file in Models"]
+    Recover --> Models
+```
+
+| What you see | What you can do |
+| --- | --- |
+| Loading in the chat header | Type a draft or read previous messages. Send becomes available when the model is ready and the draft contains text. |
+| Select model | Tap the header to choose an installed model or open **Manage models**. |
+| A reply is appearing | Tap Stop to interrupt it. Scroll up to read earlier messages and use the down arrow to return to the latest reply. |
+| A completed reply | Copy, share or regenerate it. Code blocks have their own copy button. |
+| A model fails to load | Check the file and device memory. Choose another model or lower the context length in **AI settings** before trying again. |
+
+**History** searches conversation titles. Pinned chats appear first, followed by groups based on the last update. Tap a row to open it or use its three-dot menu to pin, rename or delete it. The header menu clears all history after confirmation.
+
+**AI settings** offers three performance profiles, thinking and reasoning controls, Wi-Fi-only downloads and unloading when inactive. Expand **System prompt** for presets or custom instructions. Expand **Advanced settings** for sampling, token limits, CPU threads and diagnostics. Reset changes the draft. Save applies it. Changing the context length or thread count can reload the active model.
+
+### Privacy and device limits
+
+- Inference runs locally. Catalog downloads need a network connection. Keep the app in the foreground during downloads. An interrupted transfer can resume only when valid resume data exists.
+- Conversations are stored in the local `ai-assistant.db` SQLite database without app-level encryption. Copy and Share send the selected content to the clipboard or the system share sheet.
+- A valid file header or checksum does not guarantee that the device can run a model. Memory use, response speed and Burmese answer quality depend on the device and model.
+
+See the [model loading flow](PROJECT_CONTEXT.md#offline-ai-assistant) and [reply sequence](PROJECT_CONTEXT.md#chat-streaming-and-storage) for implementation details.
+
+## Music player
+
+| Task | Gesture or control |
+| --- | --- |
+| Open the full player | Swipe up on the mini-player or tap the track title. A short deliberate pull is enough. |
+| Return to the library | Drag down from the top of the player, tap the backdrop or use Android Back. Scroll the player content to the top before dragging down. |
+| Change the display | Choose Artwork or Visualizer. Player Settings controls artwork style and visualizer quality. |
+| Reduce movement | Use the app’s motion preferences or the system reduced-motion setting. |
+
+The player keeps the artwork and seek controls in place while the sheet opens. The mini-player progress line follows normal playback and jumps immediately on backward seeks and large forward jumps.
 
 ## Media Tools
 
@@ -59,32 +116,24 @@ cd android
 ## Requirements
 
 - Node.js 24.3 or newer and npm
-- A compatible iOS simulator/device, Android emulator/device, or web browser
+- Android Studio, the Android SDK and an emulator or connected device for Android development
 - Xcode for local iOS simulator/device builds on macOS
 
 ## Getting started
 
-Install dependencies:
+For a first Android run, start an emulator or connect a device, then run the following from the repository root.
 
 ```sh
-npm install
-```
-
-Start the Expo development server:
-
-```sh
-npm run start
-```
-
-Use the Expo terminal menu or QR code to open the app on a device. You can also start a platform directly:
-
-```sh
+npm ci
 npm run android
-npm run ios
-npm run web
 ```
 
-The iOS and Android commands launch the Expo development server for that platform. A native build may be needed when using native modules or a development client.
+The Android script runs `expo run:android` to build and install the native app. Once a compatible development build is installed, use `npm run start` to restart Metro for JavaScript changes. Rebuild after native dependency or config plugin changes.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run ios` | Build and launch the iOS app locally on macOS. |
+| `npm run web` | Start the web development server. A web preview cannot verify native model loading, device sensors or Android media extraction. |
 
 ## Useful commands
 
@@ -107,11 +156,12 @@ Keep UI components focused on rendering and coordinating interactions. Put domai
 | Path                   | Purpose                                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------- |
 | `app/`                 | Expo Router screens and route layouts                                              |
-| `app/media-tools/`    | Media Tools downloader, queue, library, player, settings, and help routes          |
+| `app/media-tools/`    | Media Tools downloader, queue, library, player and settings routes          |
 | `app/(tabs)/`          | Home and settings tabs                                                             |
 | `app/myanmar-calendar/` | Myanmar Calendar route                                                             |
 | `app/info/`            | Legacy Phone Info redirect                                                        |
 | `app/radio/`           | Radio mode selection, station browsing, station details, and favourites            |
+| `app/ai-assistant/` | Assistant home, chat, history, model management, settings and help |
 | `app/music/`           | Local music browsing and playback                                                  |
 | `app/sensor/`          | Sensor toolkit menu and individual measurement routes                             |
 | `app/utilities/`       | Device & System hub, Phone Info, and utility routes                                |
@@ -123,7 +173,8 @@ Keep UI components focused on rendering and coordinating interactions. Put domai
 | `features/`            | Central feature registry, search ranking, navigation, usage tracking, and preferences |
 | `components/calendar/` | Myanmar Calendar screens and controls                                              |
 | `components/info/`     | Phone Info device and cellular information sections                                |
-| `components/music/`    | Local music library, player, playlists, and playback persistence                   |
+| `components/ai-assistant/` | Chat, Markdown, model cards, history actions and settings controls |
+| `components/music/`    | Local music library, player, playlists and visualizer UI                   |
 | `components/radio/`    | Radio station cards and player UI                                                  |
 | `components/sensor/`   | Sensor tools, shared measurement UI, and help                                      |
 | `components/utilities/` | Device & System screens and the in-app utilities guide                            |
@@ -135,6 +186,8 @@ Keep UI components focused on rendering and coordinating interactions. Put domai
 | `assets/images/radio/` | Bundled radio artwork used as fallback images                                      |
 | `i18n/` and `locales/` | Localization setup and English (`en-US`) / Burmese (`my-MM`) translations          |
 | `theme/`               | Theme definitions and theme context                                                |
+| `hooks/ai-assistant/` and `services/ai-assistant/` | Model lifecycle, inference, conversations and persistence |
+| `services/music/` | Music database, playlists, queue, artist lookup and playback history |
 | `services/`            | Local health persistence, weather/astronomy providers, currency, and clock services |
 | `data/everyday-tools/` | Bundled currency metadata and offline GeoNames-derived city catalog                |
 | `AGENTS.md`            | Contributor guidance for implementation and validation                             |
@@ -169,7 +222,6 @@ Additional Myanmar stations are bundled in `utils/additionalStations.ts`, so tho
 
 ## Platform notes
 
-- Offline AI Assistant is available under `/ai-assistant`. It uses `llama.rn` with the React Native New Architecture and requires a development/build-time native app; Expo Go does not provide the inference runtime. Its pinned GGUF catalog includes Qwen3 0.6B, Qwen3.5 2B/4B/9B and alternative Qwen, Llama and Gemma models; all remain candidates until native device testing. Users can download models or import local GGUF files, which are validated and stored in app-private document storage, never bundled into the APK. Paused downloads retain native resume state locally and downloads are foreground-only (they pause when the app backgrounds); an interrupted transfer without resumable state must restart. Model-specific context and output defaults are applied unless overridden in AI Settings. Custom imports are checked for a GGUF header and locally hashed, but architecture metadata and runtime compatibility are unknown. Conversations use the local `ai-assistant.db` SQLite database and are not encrypted by this app. Burmese quality, offline inference, and device performance remain to be measured.
 - Audio background modes are configured in `app.json`.
 - Home haptics use Expo Haptics and can be disabled in Settings. Motion preferences are stored locally, default to Balanced, and always defer to the system reduced-motion setting. The mini-player artwork and entrance transitions use Reanimated; its decorative equalizer runs only during active playback while Home is visible. Android release-build performance has not been measured for these Home changes.
 - Android music-library access requests audio-file permission; iOS local tracks can be selected from Files.

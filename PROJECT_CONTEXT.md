@@ -4,10 +4,10 @@ This document is a detailed orientation guide for coding assistants and contribu
 
 ## Project at a glance
 
-- **Product:** Super App, a mobile app for radio, local music and media downloads, weather and astronomy, Device & System utilities, a Myanmar Calendar, offline sensor measurement tools, Health & Lifestyle estimates, and Everyday Tools for currency and time.
+- **Product:** Super App, a mobile app for offline AI chat, radio, local music and media downloads, weather and astronomy, Device & System utilities, a Myanmar Calendar, offline sensor measurement tools, Health & Lifestyle estimates, and Everyday Tools for currency and time.
 - **Stack:** Expo SDK 58.0.26, React Native 0.88.1, React 19.3.0, TypeScript 6.0.3, Expo Router 58.
 - **Target:** Android. iOS and web configurations remain in the Expo project, but current work is focused on Android.
-- **Node:** Node 24.3 or newer is required. The repository includes `.nvmrc` set to Node 24.
+- **Node:** Node 24.3 or newer is required. CI uses Node 24 and installs the lockfile with `npm ci`.
 - **Generated native projects:** The generated Android project is present. iOS is configured in Expo, but no generated `ios/` project is currently present. Run Expo prebuild after app config or plugin changes before building the affected native target.
 - **Entry point:** `expo-router/entry`; the root screen at `/` waits for user state to load and then routes to `/start`.
 - **Languages:** English (`en-US`) and Burmese (`my-MM`); Burmese is the translation fallback.
@@ -41,7 +41,7 @@ Station artwork falls back to one of the bundled images under `assets/images/rad
 - **Weather & Astronomy (`/weather-astronomy`):** Open-Meteo weather forecasts, Open-Meteo geocoding, saved locations, Suncalc sunrise/sunset/twilight and lunar calculations, Myanmar lunar integration, units, and optional local reminders.
 - **Everyday Tools (`/everyday-tools`):** currency conversion defaults to 1 USD with visible MMK, JPY, NZD, SGD, and THB comparisons, plus provider caching and custom rates; the module also includes an offline GeoNames-derived World Clock city catalog, DST-aware timezone conversion, meeting planning, and independently clearable local settings.
 - **Health & Lifestyle (`/health-lifestyle`):** offline adult BMI and calorie/macronutrient estimates, optional profile, explicitly saved calculation history and trends, settings, and bilingual help. Calculators are intended for adults 18 and older and provide educational estimates, not diagnoses or personalized medical advice. Pregnancy/breastfeeding targets and targets below 1,500 kcal/day are suppressed; the latter is an app display rule, not a medical safety threshold.
-- **Offline AI Assistant (`/ai-assistant`):** local GGUF inference through `llama.rn`, streamed chat, conversation history, a pinned multi-model catalog, resumable foreground downloads, catalog and custom GGUF import/validation, generation settings, and a controlled local tool registry. The module uses the app-wide theme/localization and shared action components. Native inference is isolated behind `InferenceEngine`; model files remain in app-private storage and conversations remain in `ai-assistant.db`. The chat UI uses a compact header, integrated composer (send/stop), welcome prompts, markdown assistant rendering, optional collapsible reasoning (parsed from `<think>`/reasoning tags), copy/regenerate/share actions, model picker, and keyboard-aware scrolling. Streaming is normalized to handle cumulative or delta callbacks and avoid duplicated text; reasoning is separated from the visible answer. Catalog entries include Qwen3 0.6B, Qwen3.5 2B/4B/9B and alternatives, with model-specific initial context/output defaults; all remain candidates until native device validation. Custom GGUF imports only receive header and checksum validation; architecture and runtime compatibility are not inferred.
+- **Offline AI Assistant** runs GGUF models locally and provides streamed chat, searchable history, model management and generation settings. See [Offline AI Assistant](#offline-ai-assistant).
 - **Media Tools (`/media-tools`):** Android-only yt-dlp YouTube metadata/format extraction and authorized downloading, plus direct HTTPS audio/video downloads, a device-local queue/library, and offline playback.
 - **Music (`/music`):** scans the device's local audio library, with search, sorting, filters, favorites, grid/list views, queue controls, and playback options. On Android it requests audio-library access; audio can continue in the background. Missing or placeholder artist names are looked up in MusicBrainz only after the user starts playback for that track. Only title, duration, and an album name when available are sent; local paths and URIs are never sent. The music area also includes local playlists, listening Insights and history, rule-based smart playlists, playback visualization, and a year-by-year Wrapped summary. Playlists are stored in SQLite and keep metadata snapshots so unavailable files can be identified; M3U import/export supports local `file://` and `content://` URIs, and imported files are limited to 2 MB. Smart playlist rules evaluate against the current local library and recorded listening history; genre filters only work if the device supplies genre metadata.
 - Music presentation separates display metadata and deterministic fallback artwork from raw track paths and identifiers. The library card and compact mini-player remain presentation-only; centralized audio state in `AudioPlayerContext` remains the source of truth.
@@ -120,6 +120,58 @@ The route layouts and screens live under `app/`; Expo Router derives navigation 
 
 ## System architecture
 
+### Offline AI Assistant
+
+The root assistant provider survives navigation. It loads settings, model records and conversation metadata on first entry to the assistant. Direct chat routes can render during that lookup. The provider checks for an installed file after the screen gets a frame to paint, then starts asynchronous native loading. Keep the composer editable and gate Send on a ready model.
+
+```mermaid
+flowchart TD
+    Entry["Assistant home or chat in foreground"] --> State{"Model state"}
+    State -->|Ready| Reuse["Reuse active model"]
+    State -->|Loading| Wait["Keep the current load and show status"]
+    State -->|No active model| Lock["Wait for exclusive model activity if a model is installed"]
+    Lock --> Files["Check saved selection first, then available local files"]
+    Files -->|File found| Native["Load GGUF with llama.rn"]
+    Native -->|Success while assistant is active| Reuse
+    Native -->|Error| Recovery["Show failure and allow manual selection"]
+    Files -->|No usable file| Recovery
+```
+
+`useAssistantModels` uses a concrete chat route to track load attempts. It waits for existing model or generation activity to finish through `AssistantActivity` and avoids concurrent loads. If the user leaves the assistant or backgrounds the app, the automatic load checks whether it should keep the native model before publishing it to the UI. The optional unload-on-inactive setting releases an idle model in the background. Loading uses CPU inference in the current hook.
+
+| Area | Implementation and ownership |
+| --- | --- |
+| Model files | `ModelManager` stores GGUF files in the app-private `ai-assistant/models` documents directory. Catalog downloads validate size, GGUF header and pinned SHA-256. Local imports validate the header and compute a hash. |
+| Model preferences | AsyncStorage stores assistant settings, last selection and download resume data. The catalog lives in `data/ai-assistant/modelCatalog.json`. |
+| Conversation data | `ai-assistant.db` stores conversations, messages, model records and tool execution records. This database has no app-level encryption. |
+| History and settings | A virtualized section list groups title matches by pin and update date. Settings keep a draft until Save. Context length and thread changes can reload an active model. |
+| Model evaluation | Use a native build with an installed GGUF to measure startup, memory, output quality and streaming. CI covers application logic and does not measure device inference. |
+
+### Chat streaming and storage
+
+```mermaid
+sequenceDiagram
+    participant Chat as Chat screen
+    participant Gen as Generation hook
+    participant DB as SQLite
+    participant Model as Native inference
+    Chat->>Chat: Show optimistic user and assistant rows
+    Chat->>Gen: Send text for the conversation
+    Gen->>DB: Save user message and assistant placeholder
+    Gen->>Model: Generate with bounded conversation context
+    loop During generation
+        Model-->>Gen: Token updates
+        Gen-->>Chat: Stream visible answer and separate reasoning
+        Gen->>DB: Queue updated reply snapshot
+    end
+    Gen->>DB: Commit final or interrupted reply
+    Gen-->>Chat: Publish saved reply
+    Chat->>DB: Refresh conversation messages
+```
+
+`useChatMessages` overlays the saved final reply while the database query catches up. The list passes live text to the streaming row and memoizes completed rows. The message list follows the latest reply when the user is near the bottom. Earlier messages remain readable during generation.
+
+
 ### Personalized Home and feature discovery
 
 - `features/featureRegistry.ts` is the centralized typed source of truth for modules and individual tools. New features should add one registry entry and the matching localized name and description keys.
@@ -186,6 +238,8 @@ flowchart TD
     Router --> Everyday["Everyday Tools"]
     Router --> Media["Media Tools"]
     Router --> Health["Health & Lifestyle"]
+    Router --> Assistant["Offline AI Assistant"]
+    Assistant --> LocalAI["Local GGUF inference and SQLite"]
     Utilities --> PhoneInfo["Phone Info: device + cellular"]
     Utilities --> OtherTools["Network, speed, battery, diagnostics, screen light"]
     Music --> Player["AudioPlayerContext + player overlay"]
@@ -196,6 +250,12 @@ flowchart TD
     Everyday --> CurrencyData["ExchangeRate-API + local currency store"]
     Everyday --> ClockData["Bundled GeoNames cities + IANA timezone data"]
 ```
+
+### Music player gestures and progress
+
+The mini-player opens on a tap or an upward pull. The sheet follows the drag and settles using the release direction, velocity and travel distance. A downward pull collapses it when the expanded content is at the top. A stable content height and a crossfade between controls prevent layout jumps during the gesture.
+
+`MusicPlayerProgress` reads playback position independently of the rest of the overlay. It interpolates normal forward updates and snaps on track changes, backward seeks and large jumps. Motion preferences control the spring and interpolation. Artwork can occupy the visualizer area while sampling is inactive.
 
 ### Startup and navigation flow
 
@@ -262,7 +322,7 @@ Phone Info deliberately contains only device and cellular sections. The Network 
 | Currency reference rates and snapshots | ExchangeRate-API and AsyncStorage | USD-based daily rates are fetched on demand and cached locally for end-user use; the provider integration has no historical endpoint. Do not bundle or redistribute rate values. |
 | Custom currency rates and conversions | Currency preferences in AsyncStorage | User-entered rates, conversion history and selections remain on-device; rates are not independently verified and conversion values are not guaranteed transaction quotes. |
 | World Clock and timezone data | GeoNames-derived bundled city metadata, runtime IANA data, and AsyncStorage | City search and timezone calculations work offline; GeoNames attribution and CC BY 4.0 apply to the city snapshot. |
-| Media files and download queue | App-private documents directory and `media-tools.db` SQLite store | Direct media URLs are contacted by the device; media and history stay local. No credentials/cookies or analytics uploads. |
+| Media files and download queue | Android MediaStore, iOS temporary cache, and `media-tools.db` SQLite store | Direct media URLs are contacted by the device; media and history stay local. No credentials/cookies or analytics uploads. |
 | Health profile | Expo SecureStore through `services/health-lifestyle/healthProfileStore.ts` | Optional and device-local; profile values are never sent to external APIs or written to module logs. |
 | Health calculation history | `health-lifestyle.db` through `services/health-lifestyle/healthDatabase.ts` | User explicitly saves calculations; history saving defaults to enabled. SQLite is not encrypted by this app; profile and history can be deleted separately. |
 | Health settings | AsyncStorage through `services/health-lifestyle/healthSettingsStore.ts` | Local history toggle and measurement/energy display preferences. |
@@ -277,7 +337,7 @@ Phone Info deliberately contains only device and cellular sections. The Network 
 - `services/music/musicDatabase.ts` initializes the local `music-library.db` SQLite database. Playlist metadata/tracks, saved smart-playlist rules, and playback sessions are stored there. `playlistStore.ts`, `smartPlaylistStore.ts`, and `playbackHistoryStore.ts` contain the focused persistence and query operations.
 - `contexts/AudioPlayerContext.tsx` records local-music play sessions, listened-time deltas, completion/skip/pause outcomes, and serializes database writes. The latest roughly 15 seconds of listened time can be lost if the process terminates abruptly. `/music/insights` offers period summaries and recent history with a clear-history action; `/music/wrapped` filters aggregate metrics to the selected calendar year.
 - `/music/playlists` supports create, rename, delete, duplicate, multi-track add/remove, drag reorder, custom covers, queue/Play Next, playback, and M3U import/export. Files missing from the scanned library remain as metadata snapshots and are excluded from playback until available. Playlist tracks are sorted manually by default; optional title/artist sorting also changes play/export order. Built-in smart lists are computed from local library/history data; custom rules can filter by artist, available genre metadata, duration, recent-addition age, and recorded play count.
-- The expanded shared music-player overlay displays an inline equalizer above the progress bar and starts visualization automatically during local music playback. It switches from `AudioPlaylist` to a separate `AudioPlayer` because Expo's playlist API does not expose audio-sample events. The visualizer subscribes to samples only while the expanded overlay is visible, the app is foregrounded, and playback is active; it releases the subscription when any condition ends. `visualizerProcessing.ts` uses reusable buffers and a radix-2 FFT. A small Expo Audio patch caps Android waveform capture at 256 frames, avoiding unused sample transfer beyond the largest FFT profile. Battery Saver and High Quality are the user-selectable modes. The modes adjust FFT size, bands, and analysis/update cadence. Quality preference is stored in AsyncStorage. The bar graph uses Reanimated shared values and transform-based scaling, with no per-sample React state updates. Playback position is isolated in its own context so high-frequency progress updates only rerender the progress control, not the library or full player overlay; the progress control is mounted only while expanded. Visualizer-player status updates use a 500 ms interval. Skia is not used: a small number of simple bars do not justify another native rendering dependency. No particles, blur, or glow effects are rendered. On Android, playback sampling may request `RECORD_AUDIO`; no ambient audio is saved or transmitted. A short matched Android release profile on a 120 Hz Samsung SM-S928Q while playing the same local track showed the optimized expanded view at a lower CPU cost than before the sample-size patch and frame jank decreased. These brief high-end-device measurements are not representative of budget Android hardware.
+- The expanded shared music-player overlay shows Artwork or Visualizer above the progress bar. It switches from `AudioPlaylist` to a separate `AudioPlayer` because Expo's playlist API does not expose audio-sample events. The visualizer subscribes to samples only while the expanded overlay is visible, the app is foregrounded, and playback is active; it releases the subscription when any condition ends. `visualizerProcessing.ts` uses reusable buffers and a radix-2 FFT. A small Expo Audio patch caps Android waveform capture at 256 frames, avoiding unused sample transfer beyond the largest FFT profile. Battery Saver and High Quality are the user-selectable modes. The modes adjust FFT size, bands, and analysis/update cadence. Quality preference is stored in AsyncStorage. The bar graph uses Reanimated shared values and transform-based scaling, with no per-sample React state updates. Playback position is isolated in its own context so high-frequency progress updates only rerender the progress control, not the library or full player overlay; the full progress control stays mounted so expansion does not change the content height. Visualizer-player status updates use a 500 ms interval. Skia is not used: a small number of simple bars do not justify another native rendering dependency. No particles, blur, or glow effects are rendered. On Android, playback sampling may request `RECORD_AUDIO`; no ambient audio is saved or transmitted. A short matched Android release profile on a 120 Hz Samsung SM-S928Q while playing the same local track showed the optimized expanded view at a lower CPU cost than before the sample-size patch and frame jank decreased. These brief high-end-device measurements are not representative of budget Android hardware.
 - `components/music/useMusicLibrary.ts` manages local audio-library permission, scanning, filtering, sorting, pagination, and track favorites. `app/music/index.tsx` connects the library UI to the shared audio player and playback queue.
 - `services/music/artist/artistLookup.ts` searches MusicBrainz on explicit playback for unknown artists, then falls back to iTunes and LRCLIB when a provider is limited, unavailable, or has no reliable match. It cleans common filename suffixes, extracts artist/title hints from clear separators, applies conservative title/duration/album and ambiguity checks, and caches successful matches for 30 days. No-match results are not cached, so another playback can try again. MusicBrainz requests are spaced at least 1.1 seconds apart; iTunes requests at least 3 seconds apart; LRCLIB requests at least 1.1 seconds apart. Provider timing and retry-after backoffs are persisted. Last.fm is not configured because it requires an API key. Local diagnostics log request details and response status/selected headers; LRCLIB response bodies are omitted because they can contain lyrics. MusicBrainz supports international and Unicode titles, but Burmese catalog coverage depends on community contributions and is not guaranteed. Confirm each provider's terms before commercial distribution.
 - Background audio and lock-screen playback are configured through `expo-audio` in `app.json` with `enableBackgroundPlayback: true`. iOS requires the `audio` background mode, and Android requires the media playback foreground-service permissions and service. Run `npx expo prebuild --no-install` after plugin/config changes, then rebuild the native app.
@@ -313,6 +373,7 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 │   ├── (tabs)/                       # Home and Settings tabs
 │   ├── info/                         # Legacy /info redirect
 │   ├── media-tools/                  # Downloader, queue, library, player, settings
+│   ├── ai-assistant/                 # Home, chat, history, models, settings and help
 │   ├── music/                        # Library, playlists, insights, Wrapped
 │   ├── myanmar-calendar/             # Myanmar Calendar screen
 │   ├── radio/                        # Mode selection, stations, favourites
@@ -336,6 +397,7 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 ├── assets/
 │   └── images/radio/                 # Fallback station artwork
 ├── components/
+│   ├── ai-assistant/                 # Chat, Markdown, model management and settings UI
 │   ├── animations/                  # Staggered entrance primitives
 │   ├── calendar/                     # Calendar screen, picker, help
 │   ├── everyday-tools/               # Currency, clock, timezone, settings, help
@@ -359,8 +421,8 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 │   └── *.tsx                         # Shared themed controls and layout primitives
 ├── contexts/                         # App-wide user, language, audio, download and feature state
 ├── features/                         # Central feature registry, search, navigation, and preferences
-├── hooks/                            # Shared Home and Everyday Tools hooks
-├── services/                         # Media, weather/astronomy, currency, and clock services
+├── hooks/                            # Shared hooks and AI model/chat lifecycle
+├── services/                         # AI inference and persistence, music and other feature services
 ├── data/everyday-tools/              # Currency metadata and bundled offline city catalog
 ├── modules/media-downloader/         # Local Android Expo module and config plugin
 ├── tests/                            # Focused Node tests for feature and domain logic
@@ -391,6 +453,7 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 | `/` and `/start` | `app/index.tsx`, `app/start.tsx` | Root readiness gate and start screen |
 | `/(tabs)/home`, `/(tabs)/setting` | `app/(tabs)/` | Home and settings screens |
 | `/radio/*` | `app/radio/` | Radio screens compose `components/radio/` |
+| `/ai-assistant/*` | `app/ai-assistant/` | Assistant screens compose `components/ai-assistant/` and consume the root assistant provider |
 | `/music/*` | `app/music/` | Music screens compose `components/music/` |
 | `/myanmar-calendar` | `app/myanmar-calendar/index.tsx` | `MyanmarCalendarScreen` and calendar helpers |
 | `/sensor`, `/sensor/[tool]` | `app/sensor/` | `SensorToolkit` and tool components |
@@ -398,7 +461,7 @@ The tree below shows the main source boundaries. Individual shared controls, tra
 | `/weather-astronomy/*` | `app/weather-astronomy/` | Weather/astronomy hub, screens, settings, and help |
 | `/everyday-tools/*` | `app/everyday-tools/` | Currency, World Clock, timezone, settings, and help |
 | `/health-lifestyle/*` | `app/health-lifestyle/` | Health dashboard, BMI/calorie calculators, profile, history, settings, and help |
-| `/media-tools/*` | `app/media-tools/` | Direct downloader, persistent local queue, downloaded library, offline player, settings, and help |
+| `/media-tools/*` | `app/media-tools/` | Direct downloader, persistent local queue, downloaded library, offline player and settings |
 | `/info` | `app/info/index.tsx` | Compatibility redirect to `/utilities/phone-info` |
 
 The route files are intentionally thin where possible: screen composition and feature behavior belong in `components/`, reusable state belongs in `contexts/` or feature-specific stores, and domain/permission helpers belong in `utils/`.
@@ -481,13 +544,13 @@ npm run ios
 npm run android
 ```
 
-Plain `npm install` is configured through `.npmrc` to use legacy peer dependency resolution because i18next declares a TypeScript 5 peer range while Expo SDK 58 uses TypeScript 6. This peer-resolution behavior is project-specific and should remain in `.npmrc`.
+Use `npm ci` for a clean install from the committed lockfile, matching GitHub Actions.
 
 `npm run format` runs Prettier over project JavaScript, TypeScript, and stylesheet source files. `.prettierignore` excludes dependencies, generated/native build folders, bundled assets, and lockfiles. `npm run typecheck` runs `tsc --noEmit` for IDE and build-level TypeScript diagnostics. `npm test` runs the focused Node test files under `tests/` with Node TypeScript stripping. There is no standalone `build` npm script; `eas.json` defines EAS profiles and `build-android.sh` provides a local Android production APK workflow.
 
 ## Recent implementation notes
 
-- Added the Offline AI Assistant MVP with stable `llama.rn` 0.12.9 and `expo-build-properties` 58.0.12. The Expo plugin adds optional OpenCL/Hexagon native libraries and the project already uses React Native New Architecture. Android native compilation succeeds with the inference library, and the app APK builds when excluding the unrelated pre-existing native-symbol stripping failure for `libffmpeg.zip.so`/`libpython.zip.so`. The assistant includes local streaming generation, cancellation, bounded context construction, SQLite conversations, model download/import/checksum validation, bilingual screens, settings, and an allowlisted tool registry. The chat UI was revamped (compact header, integrated composer, welcome prompts, markdown/code-block rendering, reasoning panel, copy/regenerate/share, model picker, keyboard/scroll fixes) and streaming was hardened to normalize delta/cumulative callbacks and strip/segregate `<think>` reasoning blocks. The final static suite passes 73 tests, including execution of the AI database DDL in SQLite. Device inference, Burmese quality, and benchmark measurements are intentionally not claimed until manual validation is performed.
+- The assistant now opens chat while model initialization runs, uses a single centered composer for new chats, groups history by date and exposes advanced settings in expandable panels.
 - The latest UI pass improves localized layout behavior and shared component consistency. Home now wraps the recent-tools heading so the Burmese Clear History action remains onscreen, and useful-app labels use a single-line shared-button mode to keep Facebook and Messenger cards compact. The feature-search history Clear action uses the themed secondary button style instead of a transparent subtle button. Music filter rows rely on their checkboxes for selected state and no longer add redundant selected borders.
 - The Health & Lifestyle dashboard now emphasizes BMI and Calories as full-width primary feature cards with shared `CommonButton` actions, themed icon tiles, strong primary borders, descriptions, and clear primary actions. Settings moved out of the title row to the end of the scrollable page and is presented as a themed card with a localized description and shared secondary action. Help remains in the header. The settings description is localized in English and Burmese.
 - The Myanmar Calendar Today action remains a floating shared `CommonButton` near the bottom safe-area edge, with compact reserved scroll padding and explicit high-contrast selected-text colors for its icon and label. The button uses the calendar primary background and white selected-text token.
