@@ -13,6 +13,8 @@ const PROGUARD_RULES = [
   "-dontwarn org.w3c.dom.bootstrap.DOMImplementationRegistry",
   "# Commons Compress instantiates ZIP extra-field types by reflection.",
   "-keep class org.apache.commons.compress.archivers.zip.** { *; }",
+  "# Chaquopy looks up the downloader's progress callback by name.",
+  "-keep class expo.modules.mediadownloader.MediaDownloadProgressBridge { public void onProgress(long, java.lang.Long); }",
 ];
 
 module.exports = function withMediaDownloader(config) {

@@ -19,6 +19,15 @@ fun interface MediaDownloadProgressListener {
   fun onProgress(downloadedBytes: Long, expectedBytes: Long?)
 }
 
+// Chaquopy calls this method by name from Python.
+internal class MediaDownloadProgressBridge(
+  private val listener: MediaDownloadProgressListener?
+) {
+  fun onProgress(downloadedBytes: Long, expectedBytes: Long?) {
+    listener?.onProgress(downloadedBytes, expectedBytes)
+  }
+}
+
 internal class MediaDownloaderEngine(private val context: Context) {
   private val pythonModule by lazy {
     synchronized(Python::class.java) {
@@ -80,7 +89,7 @@ internal class MediaDownloaderEngine(private val context: Context) {
       pythonLibraryDirectory.absolutePath,
       jobDirectory.absolutePath,
       formatId,
-      progressListener ?: MediaDownloadProgressListener { _, _ -> }
+      MediaDownloadProgressBridge(progressListener)
     ).toString()
     val response = parseResult(result).toMutableMap()
     val output = response["filePath"] as? String
