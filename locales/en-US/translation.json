@@ -150,8 +150,8 @@
     "activeDownloads": "Queue",
     "history": "History",
     "emptyDownloads": "No downloads yet",
-    "foregroundQueueNotice": "Direct-file transfers can pause and resume while the app is open. YouTube downloads show indeterminate progress and cannot yet pause, cancel, or recover in the background.",
-    "remaining": "left",
+    "backgroundQueueNotice": "Downloads run natively in the background and survive navigation, screen lock and app restarts. Paused downloads stay paused until you resume them.",
+    "remainingTime": "{{time}} remaining",
     "pause": "Pause",
     "resume": "Resume",
     "cancel": "Cancel",
@@ -207,7 +207,7 @@
     "historySettings": "Download history",
     "clearHistoryHelp": "Clearing history does not remove completed media files.",
     "currentLimitations": "Current limitations",
-    "settingsLimitations": "One foreground transfer at a time. YouTube downloads cannot yet pause, cancel, or recover in the background. No WorkManager service, persistent notification, external folder picker, or share-intent receiver is configured.",
+    "settingsLimitations": "One transfer at a time. Direct downloads pause and resume with validated HTTP ranges. YouTube downloads poll a cooperative pause/cancel signal while transferring; FFmpeg processing cannot be paused mid-merge. After force-stop, downloads recover only after you reopen the app. No parallel downloads.",
     "status": {
       "queued": "Queued",
       "preparing": "Preparing",
@@ -216,8 +216,24 @@
       "processing": "Verifying file",
       "completed": "Completed",
       "failed": "Failed",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "waiting_for_network": "Waiting for network",
+      "interrupted": "Interrupted",
+      "recovering": "Recovering",
+      "finalizing": "Saving file"
     },
+    "backgroundEnabled": "Background downloading",
+    "backgroundEnabledDescription": "Continue downloads while the app is backgrounded or the screen is locked.",
+    "progressNotifications": "Progress notifications",
+    "progressNotificationsDescription": "Show native progress notifications with pause and cancel actions.",
+    "completionNotifications": "Completion notifications",
+    "completionNotificationsDescription": "Notify when a download finishes.",
+    "failureNotifications": "Failure notifications",
+    "failureNotificationsDescription": "Notify when a download fails, with a retry action.",
+    "autoRecover": "Recover interrupted downloads",
+    "autoRecoverDescription": "Resume eligible interrupted downloads after restart or network loss.",
+    "maxRetries": "Maximum automatic retries",
+    "maxRetriesDescription": "Current maximum: {{count}}",
     "helpSections": {
       "directLinks": {
         "title": "Use direct media links",
@@ -233,12 +249,20 @@
       },
       "storageHelp": {
         "title": "Files and queue",
-        "body": "On Android, completed files are saved in Downloads/Super App. On iOS, use the share sheet's Save to Files action. Queue records and download metadata stay on-device and are not uploaded. Direct downloads can pause and resume. YouTube downloads currently have indeterminate progress and cannot pause, cancel, or recover in the background; completed files remain until deleted."
+        "body": "On Android, completed files are saved in Downloads/Super App. On iOS, use the share sheet's Save to Files action. Queue records and download metadata stay on-device and are not uploaded. Android downloads run in a native foreground service, so they continue while you navigate away, lock the screen, or restart the app; interrupted transfers recover automatically, and paused downloads stay paused. Direct downloads resume with validated HTTP ranges. YouTube downloads can pause/cancel cooperatively while transferring, but FFmpeg processing cannot be paused mid-merge."
       },
       "privacyHelp": {
         "title": "Privacy",
         "body": "The device contacts YouTube or the direct media host to analyze and download the requested media. Super App does not use a backend, request account credentials, store cookies, or send download history to analytics."
       }
+    },
+    "retryAttempt": "Automatic retry {{count}}",
+    "filterDownloads": {
+      "all": "All",
+      "active": "Active",
+      "paused": "Paused",
+      "completed": "Completed",
+      "failed": "Failed"
     }
   },
   "aiAssistant": {

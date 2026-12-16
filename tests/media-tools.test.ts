@@ -16,8 +16,33 @@ import {
 getRecommendedYoutubeFormat,
 getYoutubeFormats,
 } from "../utils/media-tools/youtubeFormats.ts";
-import { getDownloadProgressRatio } from "../utils/media-tools/downloadProgress.ts";
+import {
+  formatRemainingDuration,
+  getDownloadProgressRatio,
+} from "../utils/media-tools/downloadProgress.ts";
+import {
+  canTransitionDownloadStatus,
+  classifyDownloadError,
+  getRecoveryDecision,
+  getRetryDelayMs,
+  mergeNativeJob,
+  parseNativeDownloadJob,
+  shouldAutoRetry,
+} from "../utils/media-tools/downloadState.ts";
 import { FEATURE_MAP } from "../features/featureRegistry.ts";
+
+test("remaining durations are readable and omit zero-valued units", () => {
+  assert.equal(formatRemainingDuration(0), "0s");
+  assert.equal(formatRemainingDuration(-5), "0s");
+  assert.equal(formatRemainingDuration(Number.NaN), "0s");
+  assert.equal(formatRemainingDuration(45), "45s");
+  assert.equal(formatRemainingDuration(59.9), "59s");
+  assert.equal(formatRemainingDuration(60), "1m");
+  assert.equal(formatRemainingDuration(75), "1m 15s");
+  assert.equal(formatRemainingDuration(3600), "1h");
+  assert.equal(formatRemainingDuration(3661), "1h 1m 1s");
+  assert.equal(formatRemainingDuration(7325), "2h 2m 5s");
+});
 
 test("download progress ratios report known totals and clamp at completion", () => {
   assert.equal(getDownloadProgressRatio(0, 100), 0);
@@ -235,4 +260,163 @@ test("restart preserves resumable partials and discards incomplete downloads wit
     recoverInterruptedDownload({ ...resumable, status: "completed" }),
     null,
   );
+});
+
+test("the native state machine rejects restarting terminal jobs and allows recovery paths", () => {
+  assert.equal(canTransitionDownloadStatus("paused", "queued"), true);
+  assert.equal(canTransitionDownloadStatus("downloading", "paused"), true);
+  assert.equal(canTransitionDownloadStatus("waiting_for_network", "queued"), true);
+  assert.equal(canTransitionDownloadStatus("interrupted", "recovering"), true);
+  assert.equal(canTransitionDownloadStatus("recovering", "queued"), true);
+  assert.equal(canTransitionDownloadStatus("processing", "finalizing"), true);
+  assert.equal(canTransitionDownloadStatus("finalizing", "completed"), true);
+  assert.equal(canTransitionDownloadStatus("failed", "queued"), true);
+  // Completed never restarts; cancelled may only re-queue via manual Retry
+  // (recovery and automatic retry never touch cancelled jobs).
+  assert.equal(canTransitionDownloadStatus("completed", "queued"), false);
+  assert.equal(canTransitionDownloadStatus("cancelled", "queued"), true);
+  assert.equal(canTransitionDownloadStatus("cancelled", "downloading"), false);
+  assert.equal(canTransitionDownloadStatus("completed", "downloading"), false);
+  // Processing is not downloading.
+  assert.equal(canTransitionDownloadStatus("processing", "downloading"), false);
+});
+
+test("retry classification is bounded and permanent failures never retry", () => {
+  assert.equal(classifyDownloadError("ERR_DOWNLOAD_NETWORK").retryable, true);
+  assert.equal(classifyDownloadError("ERR_DOWNLOAD_RATE_LIMITED").retryable, true);
+  assert.equal(classifyDownloadError("ERR_DOWNLOAD_EXPIRED").retryable, true);
+  assert.equal(classifyDownloadError("ERR_DOWNLOAD_INVALID").retryable, false);
+  assert.equal(classifyDownloadError("ERR_DOWNLOAD_STORAGE").retryable, false);
+  assert.equal(classifyDownloadError("ERR_DOWNLOAD_UNSUPPORTED_FORMAT").retryable, false);
+  assert.equal(classifyDownloadError(null).retryable, false);
+  assert.equal(shouldAutoRetry("ERR_DOWNLOAD_NETWORK", 0, 3, true), true);
+  assert.equal(shouldAutoRetry("ERR_DOWNLOAD_NETWORK", 3, 3, true), false);
+  assert.equal(shouldAutoRetry("ERR_DOWNLOAD_NETWORK", 0, 3, false), false);
+  assert.equal(shouldAutoRetry("ERR_DOWNLOAD_INVALID", 0, 3, true), false);
+});
+
+test("retry backoff grows exponentially, respects Retry-After, and is capped", () => {
+  assert.equal(getRetryDelayMs(1), 2_000);
+  assert.equal(getRetryDelayMs(2), 4_000);
+  assert.equal(getRetryDelayMs(3), 8_000);
+  assert.equal(getRetryDelayMs(20), 60_000);
+  assert.equal(getRetryDelayMs(1, 5_000), 5_000);
+  assert.equal(getRetryDelayMs(1, 999_999), 60_000);
+});
+
+test("recovery keeps paused and terminal jobs untouched and waits for eligible networks", () => {
+  const wifi = { wifiOnly: true, onWifi: false, hasNetwork: true };
+  assert.equal(getRecoveryDecision("paused", wifi), "keep");
+  assert.equal(getRecoveryDecision("cancelled", wifi), "keep");
+  assert.equal(getRecoveryDecision("completed", wifi), "keep");
+  assert.equal(getRecoveryDecision("failed", wifi), "keep");
+  assert.equal(getRecoveryDecision("downloading", wifi), "wait-for-network");
+  assert.equal(
+    getRecoveryDecision("downloading", { wifiOnly: false, onWifi: false, hasNetwork: false }),
+    "wait-for-network",
+  );
+  assert.equal(
+    getRecoveryDecision("interrupted", { wifiOnly: false, onWifi: false, hasNetwork: true }),
+    "queue",
+  );
+  assert.equal(
+    getRecoveryDecision("queued", { wifiOnly: true, onWifi: true, hasNetwork: true }),
+    "queue",
+  );
+});
+
+test("native payload validation rejects malformed jobs and preserves unknown sizes", () => {
+  assert.equal(parseNativeDownloadJob(null), null);
+  assert.equal(parseNativeDownloadJob("job"), null);
+  assert.equal(parseNativeDownloadJob({ id: "x" }), null);
+  assert.equal(
+    parseNativeDownloadJob({ id: "x", status: "bogus", provider: "direct" }),
+    null,
+  );
+  const job = parseNativeDownloadJob({
+    id: "job-1",
+    provider: "direct",
+    sourceUrl: "https://example.com/a.mp4",
+    downloadUrl: "https://example.com/a.mp4",
+    filename: "a.mp4",
+    mimeType: "video/mp4",
+    mediaType: "video",
+    expectedBytes: null,
+    downloadedBytes: 10,
+    status: "downloading",
+    progress: null,
+    speedBytesPerSecond: 2048,
+    etaSeconds: null,
+    canPause: true,
+    canResume: false,
+    canCancel: true,
+  });
+  assert.ok(job);
+  assert.equal(job.expectedBytes, null);
+  assert.equal(job.progress, null);
+  assert.equal(job.speedBytesPerSecond, 2048);
+  // Out-of-range progress is clamped, negative sizes are rejected as unknown.
+  const clamped = parseNativeDownloadJob({
+    id: "job-2",
+    provider: "direct",
+    status: "downloading",
+    expectedBytes: -5,
+    downloadedBytes: -1,
+    progress: 7,
+  });
+  assert.ok(clamped);
+  assert.equal(clamped.expectedBytes, null);
+  assert.equal(clamped.downloadedBytes, 0);
+  assert.equal(clamped.progress, 1);
+});
+
+test("stale native snapshots do not revert a newer local rename or playback position", () => {
+  const existing = {
+    id: "job-1",
+    provider: "direct" as const,
+    formatId: null,
+    sourceUrl: "https://example.com/a.mp4",
+    downloadUrl: "https://example.com/a.mp4",
+    filename: "Renamed.mp4",
+    mimeType: "video/mp4",
+    mediaType: "video" as const,
+    expectedBytes: 100,
+    downloadedBytes: 100,
+    status: "completed" as const,
+    fileUri: "content://downloads/renamed",
+    resumeState: null,
+    error: null,
+    errorCode: null,
+    etag: null,
+    lastModified: null,
+    retryCount: 0,
+    nextRetryAt: null,
+    resumeSupported: true,
+    completedAt: 1000,
+    canPause: false,
+    canResume: false,
+    canCancel: false,
+    createdAt: 500,
+    updatedAt: 5000,
+    lastPosition: 42,
+  };
+  const native = parseNativeDownloadJob({
+    id: "job-1",
+    provider: "direct",
+    filename: "a.mp4",
+    mimeType: "video/mp4",
+    mediaType: "video",
+    status: "completed",
+    fileUri: "content://downloads/original",
+    downloadedBytes: 100,
+    expectedBytes: 100,
+    createdAt: 500,
+    updatedAt: 2000,
+    completedAt: 1000,
+  });
+  assert.ok(native);
+  const merged = mergeNativeJob(existing, native);
+  assert.equal(merged.filename, "Renamed.mp4");
+  assert.equal(merged.fileUri, "content://downloads/renamed");
+  assert.equal(merged.lastPosition, 42);
 });

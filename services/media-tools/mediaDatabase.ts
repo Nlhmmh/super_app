@@ -7,7 +7,11 @@ export type DownloadStatus =
   | "preparing"
   | "downloading"
   | "paused"
+  | "waiting_for_network"
+  | "interrupted"
+  | "recovering"
   | "processing"
+  | "finalizing"
   | "completed"
   | "failed"
   | "cancelled";
@@ -27,13 +31,33 @@ export type MediaDownload = {
   fileUri: string | null;
   resumeState: DownloadPauseState | null;
   error: string | null;
+  /** Structured native error code (ERR_DOWNLOAD_*), null when none. */
+  errorCode: string | null;
+  /** HTTP validators persisted by the native manager for safe resume. */
+  etag: string | null;
+  lastModified: string | null;
+  retryCount: number;
+  nextRetryAt: number | null;
+  resumeSupported: boolean;
+  completedAt: number | null;
+  /** Capability flags reported by the native manager for the current state. */
+  canPause: boolean;
+  canResume: boolean;
+  canCancel: boolean;
   createdAt: number;
   updatedAt: number;
   lastPosition: number;
 };
 
-type DownloadRow = Omit<MediaDownload, "resumeState"> & {
+type DownloadRow = Omit<
+  MediaDownload,
+  "resumeState" | "resumeSupported" | "canPause" | "canResume" | "canCancel"
+> & {
   resumeState: string | null;
+  resumeSupported: number;
+  canPause: number;
+  canResume: number;
+  canCancel: number;
 };
 
 const openDatabase = retryableInitialization(() =>
@@ -58,6 +82,16 @@ const SCHEMA = `
     file_uri TEXT,
     resume_state TEXT,
     error TEXT,
+    error_code TEXT,
+    etag TEXT,
+    last_modified TEXT,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    next_retry_at INTEGER,
+    resume_supported INTEGER NOT NULL DEFAULT 0,
+    completed_at INTEGER,
+    can_pause INTEGER NOT NULL DEFAULT 0,
+    can_resume INTEGER NOT NULL DEFAULT 0,
+    can_cancel INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     last_position REAL NOT NULL DEFAULT 0
@@ -84,6 +118,27 @@ export const getMediaDatabase = retryableInitialization(async () => {
       "ALTER TABLE media_downloads ADD COLUMN format_id TEXT",
     );
   }
+  // Native-manager execution/recovery columns. Added in place; existing
+  // records, files and playback positions are preserved.
+  const addedColumns: Record<string, string> = {
+    error_code: "TEXT",
+    etag: "TEXT",
+    last_modified: "TEXT",
+    retry_count: "INTEGER NOT NULL DEFAULT 0",
+    next_retry_at: "INTEGER",
+    resume_supported: "INTEGER NOT NULL DEFAULT 0",
+    completed_at: "INTEGER",
+    can_pause: "INTEGER NOT NULL DEFAULT 0",
+    can_resume: "INTEGER NOT NULL DEFAULT 0",
+    can_cancel: "INTEGER NOT NULL DEFAULT 0",
+  };
+  for (const [name, definition] of Object.entries(addedColumns)) {
+    if (!columns.some((column) => column.name === name)) {
+      await database.execAsync(
+        `ALTER TABLE media_downloads ADD COLUMN ${name} ${definition}`,
+      );
+    }
+  }
   return database;
 });
 
@@ -93,6 +148,10 @@ function mapRow(row: DownloadRow): MediaDownload {
     resumeState: row.resumeState
       ? (JSON.parse(row.resumeState) as DownloadPauseState)
       : null,
+    resumeSupported: row.resumeSupported === 1,
+    canPause: row.canPause === 1,
+    canResume: row.canResume === 1,
+    canCancel: row.canCancel === 1,
   };
 }
 
@@ -104,6 +163,10 @@ export async function listMediaDownloads(): Promise<MediaDownload[]> {
       filename, mime_type AS mimeType, media_type AS mediaType,
       expected_bytes AS expectedBytes, downloaded_bytes AS downloadedBytes,
       status, file_uri AS fileUri, resume_state AS resumeState, error,
+      error_code AS errorCode, etag, last_modified AS lastModified,
+      retry_count AS retryCount, next_retry_at AS nextRetryAt,
+      resume_supported AS resumeSupported, completed_at AS completedAt,
+      can_pause AS canPause, can_resume AS canResume, can_cancel AS canCancel,
       created_at AS createdAt, updated_at AS updatedAt,
       last_position AS lastPosition
       FROM media_downloads ORDER BY created_at DESC`,
@@ -117,8 +180,10 @@ export async function saveMediaDownload(item: MediaDownload): Promise<void> {
     `INSERT INTO media_downloads (
       id, provider, format_id, source_url, download_url, filename, mime_type, media_type,
       expected_bytes, downloaded_bytes, status, file_uri, resume_state, error,
+      error_code, etag, last_modified, retry_count, next_retry_at, resume_supported,
+      completed_at, can_pause, can_resume, can_cancel,
       created_at, updated_at, last_position
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       provider = excluded.provider,
       format_id = excluded.format_id,
@@ -133,6 +198,16 @@ export async function saveMediaDownload(item: MediaDownload): Promise<void> {
       file_uri = excluded.file_uri,
       resume_state = excluded.resume_state,
       error = excluded.error,
+      error_code = excluded.error_code,
+      etag = excluded.etag,
+      last_modified = excluded.last_modified,
+      retry_count = excluded.retry_count,
+      next_retry_at = excluded.next_retry_at,
+      resume_supported = excluded.resume_supported,
+      completed_at = excluded.completed_at,
+      can_pause = excluded.can_pause,
+      can_resume = excluded.can_resume,
+      can_cancel = excluded.can_cancel,
       updated_at = excluded.updated_at,
       last_position = excluded.last_position`,
     item.id,
@@ -149,6 +224,16 @@ export async function saveMediaDownload(item: MediaDownload): Promise<void> {
     item.fileUri,
     item.resumeState ? JSON.stringify(item.resumeState) : null,
     item.error,
+    item.errorCode,
+    item.etag,
+    item.lastModified,
+    item.retryCount,
+    item.nextRetryAt,
+    item.resumeSupported ? 1 : 0,
+    item.completedAt,
+    item.canPause ? 1 : 0,
+    item.canResume ? 1 : 0,
+    item.canCancel ? 1 : 0,
     item.createdAt,
     item.updatedAt,
     item.lastPosition,

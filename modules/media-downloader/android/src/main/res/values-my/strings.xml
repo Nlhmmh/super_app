@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dl_progress_channel">ဒေါင်းလုဒ် တိုးတက်မှု</string>
+    <string name="dl_result_channel">ဒေါင်းလုဒ် ရလဒ်များ</string>
+    <string name="dl_progress_title">ဒေါင်းလုဒ် လုပ်နေသည်: %1$s</string>
+    <string name="dl_paused_title">ခေတ္တ ရပ်ထားသည်: %1$s</string>
+    <string name="dl_waiting_title">ကွန်ရက်ကို စောင့်နေသည်: %1$s</string>
+    <string name="dl_processing_title">ပြုပြင်နေသည်: %1$s</string>
+    <string name="dl_completed_title">ဒေါင်းလုဒ် ပြီးဆုံးပါပြီ</string>
+    <string name="dl_failed_title">ဒေါင်းလုဒ် မအောင်မြင်ပါ</string>
+    <string name="dl_action_pause">ခေတ္တ ရပ်ပါ</string>
+    <string name="dl_action_resume">ဆက်လုပ်ပါ</string>
+    <string name="dl_action_cancel">ပယ်ဖျက်ပါ</string>
+    <string name="dl_action_retry">ထပ်ကြိုးစားပါ</string>
+    <string name="dl_eta">%1$s ကျန်သေးသည်</string>
+</resources>

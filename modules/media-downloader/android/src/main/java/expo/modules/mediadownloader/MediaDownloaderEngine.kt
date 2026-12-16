@@ -19,12 +19,20 @@ fun interface MediaDownloadProgressListener {
   fun onProgress(downloadedBytes: Long, expectedBytes: Long?)
 }
 
-// Chaquopy calls this method by name from Python.
+// Chaquopy calls these methods by name from Python.
 internal class MediaDownloadProgressBridge(
-  private val listener: MediaDownloadProgressListener?
+  private val listener: MediaDownloadProgressListener?,
+  private val controlProvider: (() -> String)? = null,
+  private val processingListener: (() -> Unit)? = null,
 ) {
   fun onProgress(downloadedBytes: Long, expectedBytes: Long?) {
     listener?.onProgress(downloadedBytes, expectedBytes)
+  }
+
+  fun controlState(): String = controlProvider?.invoke().orEmpty()
+
+  fun onProcessing() {
+    processingListener?.invoke()
   }
 }
 
@@ -68,11 +76,32 @@ internal class MediaDownloaderEngine(private val context: Context) {
     input: String,
     formatId: String?,
     progressListener: MediaDownloadProgressListener? = null
+  ): Map<String, Any?> = downloadWithControl(
+    input,
+    formatId,
+    File(context.filesDir, "media-tools/${UUID.randomUUID()}"),
+    progressListener,
+    controlProvider = { "" },
+    processingListener = {},
+  )
+
+  /**
+   * Native-manager download: uses a stable per-job directory (so yt-dlp `.part`
+   * and fragment checkpoints survive pause/process death) and polls a cooperative
+   * control signal from the Python progress hook. Returns the engine map, which
+   * contains `interrupted` = "pause"/"cancel" when the signal stopped the transfer.
+   */
+  fun downloadWithControl(
+    input: String,
+    formatId: String?,
+    jobDirectory: File,
+    progressListener: MediaDownloadProgressListener? = null,
+    controlProvider: () -> String = { "" },
+    processingListener: () -> Unit = {},
   ): Map<String, Any?> {
     ensureSupportedRuntime()
     val url = normalizeYoutubeUrl(input)
-    val jobDirectory = File(context.filesDir, "media-tools/${UUID.randomUUID()}")
-    if (!jobDirectory.mkdirs()) {
+    if (!jobDirectory.isDirectory && !jobDirectory.mkdirs()) {
       throw CodedException(
         "ERR_MEDIA_STORAGE",
         "The app could not create a private download directory.",
@@ -89,9 +118,12 @@ internal class MediaDownloaderEngine(private val context: Context) {
       pythonLibraryDirectory.absolutePath,
       jobDirectory.absolutePath,
       formatId,
-      MediaDownloadProgressBridge(progressListener)
+      MediaDownloadProgressBridge(progressListener, controlProvider, processingListener)
     ).toString()
     val response = parseResult(result).toMutableMap()
+    if (response.containsKey("interrupted")) {
+      return response
+    }
     val output = response["filePath"] as? String
       ?: throw CodedException("ERR_MEDIA_DOWNLOAD", "The download did not produce a file.", null)
     val file = File(output).canonicalFile

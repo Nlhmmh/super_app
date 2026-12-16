@@ -14,7 +14,12 @@ const PROGUARD_RULES = [
   "# Commons Compress instantiates ZIP extra-field types by reflection.",
   "-keep class org.apache.commons.compress.archivers.zip.** { *; }",
   "# Chaquopy looks up the downloader's progress callback by name.",
-  "-keep class expo.modules.mediadownloader.MediaDownloadProgressBridge { public void onProgress(long, java.lang.Long); }",
+  "-keep class expo.modules.mediadownloader.MediaDownloadProgressBridge { public void onProgress(long, java.lang.Long); public java.lang.String controlState(); public void onProcessing(); }",
+  "# WorkManager/Room create WorkDatabase_Impl and Worker subclasses reflectively.",
+  "# Without these keeps R8 strips the no-arg WorkDatabase_Impl constructor and",
+  "# the release build crashes in androidx.startup before the app starts.",
+  "-keep class androidx.work.impl.WorkDatabase_Impl { *; }",
+  "-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }",
 ];
 
 module.exports = function withMediaDownloader(config) {

@@ -102,6 +102,94 @@ export function MediaSettings() {
                   }
                 />
               </View>
+              {(
+                [
+                  ["backgroundEnabled", "backgroundEnabled"],
+                  ["progressNotifications", "progressNotifications"],
+                  ["completionNotifications", "completionNotifications"],
+                  ["failureNotifications", "failureNotifications"],
+                  ["autoRecover", "autoRecover"],
+                ] as const
+              ).map(([key, labelKey]) => (
+                <View
+                  key={key}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <ThemedView style={{ flex: 1 }}>
+                    <ThemedText bold>
+                      {t(`mediaTools.${labelKey}`)}
+                    </ThemedText>
+                    <ThemedText
+                      type={TextType.SM}
+                      style={{ color: theme.textTint }}
+                    >
+                      {t(`mediaTools.${labelKey}Description`)}
+                    </ThemedText>
+                  </ThemedView>
+                  <Switch
+                    value={manager.downloadSettings[key]}
+                    onValueChange={(value) =>
+                      reportMediaAction(
+                        manager.updateDownloadSettings({ [key]: value }),
+                        t,
+                      )
+                    }
+                  />
+                </View>
+              ))}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
+                <ThemedView style={{ flex: 1 }}>
+                  <ThemedText bold>{t("mediaTools.maxRetries")}</ThemedText>
+                  <ThemedText
+                    type={TextType.SM}
+                    style={{ color: theme.textTint }}
+                  >
+                    {t("mediaTools.maxRetriesDescription", {
+                      count: manager.downloadSettings.maxRetries,
+                    })}
+                  </ThemedText>
+                </ThemedView>
+                <ActionButton
+                  label="-"
+                  icon="remove-circle-outline"
+                  tone="secondary"
+                  disabled={manager.downloadSettings.maxRetries <= 0}
+                  onPress={() =>
+                    reportMediaAction(
+                      manager.updateDownloadSettings({
+                        maxRetries: manager.downloadSettings.maxRetries - 1,
+                      }),
+                      t,
+                    )
+                  }
+                />
+                <ActionButton
+                  label="+"
+                  icon="add-circle-outline"
+                  tone="secondary"
+                  disabled={manager.downloadSettings.maxRetries >= 5}
+                  onPress={() =>
+                    reportMediaAction(
+                      manager.updateDownloadSettings({
+                        maxRetries: manager.downloadSettings.maxRetries + 1,
+                      }),
+                      t,
+                    )
+                  }
+                />
+              </View>
               <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
                 {t("mediaTools.storageLocation")}
               </ThemedText>

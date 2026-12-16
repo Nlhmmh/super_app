@@ -17,7 +17,9 @@ export function isActiveDownloadStatus(status: string): boolean {
   return (
     status === "preparing" ||
     status === "downloading" ||
-    status === "processing"
+    status === "processing" ||
+    status === "finalizing" ||
+    status === "recovering"
   );
 }
 

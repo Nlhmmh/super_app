@@ -2,6 +2,26 @@ import { APP_BACKGROUNDED_MESSAGE } from "@/services/media-tools/providers/downl
 import { runDirectDownload } from "@/services/media-tools/providers/runDirectDownload";
 import { runYoutubeDownload } from "@/services/media-tools/providers/runYoutubeDownload";
 import {
+  cancelNativeDownload,
+  configureNativeDownloads,
+  enqueueNativeDownload,
+  getNativeDownload,
+  getNativeDownloads,
+  isNativeDownloadManagerAvailable,
+  onNativeDownloadChanged,
+  pauseNativeDownload,
+  reconcileNativeDownloads,
+  removeNativeDownloadJob,
+  removeTerminalNativeDownloadJobs,
+  retryNativeDownload,
+  resumeNativeDownload,
+  type NativeDownloadJob,
+} from "@/modules/media-downloader/src";
+import {
+  mergeNativeJob,
+  nativeJobToMediaDownload,
+} from "@/utils/media-tools/downloadState";
+import {
   getNextQueuedDownload,
   isActiveDownloadStatus,
   recoverInterruptedDownload,
@@ -18,6 +38,8 @@ import React, {
   useRef,
   useState,
 } from "react";
+import * as Notifications from "expo-notifications";
+import { useTranslation } from "react-i18next";
 import { AppState, Platform } from "react-native";
 import {
   clearMediaDownloadHistory,
@@ -56,6 +78,57 @@ type YoutubeDownloadInput = {
   mediaType: "video" | "audio";
 };
 
+export type MediaDownloadSettings = {
+  progressNotifications: boolean;
+  completionNotifications: boolean;
+  failureNotifications: boolean;
+  autoRecover: boolean;
+  backgroundEnabled: boolean;
+  maxRetries: number;
+};
+
+const DEFAULT_DOWNLOAD_SETTINGS: MediaDownloadSettings = {
+  progressNotifications: true,
+  completionNotifications: true,
+  failureNotifications: true,
+  autoRecover: true,
+  backgroundEnabled: true,
+  maxRetries: 3,
+};
+
+const DOWNLOAD_SETTINGS_KEY = "media-tools.download-settings";
+
+/** Android uses the authoritative native manager; other platforms keep the JS queue. */
+const NATIVE_DOWNLOADS_AVAILABLE =
+  Platform.OS === "android" && isNativeDownloadManagerAvailable();
+
+function parseDownloadSettings(raw: string | null): MediaDownloadSettings {
+  if (!raw) return DEFAULT_DOWNLOAD_SETTINGS;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) {
+      return DEFAULT_DOWNLOAD_SETTINGS;
+    }
+    const record = parsed as Record<string, unknown>;
+    const bool = (key: keyof MediaDownloadSettings, fallback: boolean) =>
+      typeof record[key] === "boolean" ? (record[key] as boolean) : fallback;
+    const retries = record.maxRetries;
+    return {
+      progressNotifications: bool("progressNotifications", true),
+      completionNotifications: bool("completionNotifications", true),
+      failureNotifications: bool("failureNotifications", true),
+      autoRecover: bool("autoRecover", true),
+      backgroundEnabled: bool("backgroundEnabled", true),
+      maxRetries:
+        typeof retries === "number" && Number.isFinite(retries)
+          ? Math.min(10, Math.max(0, Math.floor(retries)))
+          : 3,
+    };
+  } catch {
+    return DEFAULT_DOWNLOAD_SETTINGS;
+  }
+}
+
 type DownloadManagerValue = {
   downloads: MediaDownload[];
   speeds: Record<string, number>;
@@ -63,6 +136,10 @@ type DownloadManagerValue = {
   error: string | null;
   wifiOnly: boolean;
   setWifiOnly: (enabled: boolean) => Promise<void>;
+  downloadSettings: MediaDownloadSettings;
+  updateDownloadSettings: (
+    patch: Partial<MediaDownloadSettings>,
+  ) => Promise<void>;
   enqueue: (input: DownloadInput) => Promise<void>;
   enqueueYoutube: (input: YoutubeDownloadInput) => Promise<void>;
   pause: (id: string) => Promise<void>;
@@ -135,10 +212,27 @@ export function DownloadManagerProvider({
   const managerErrorRef = useRef<string | null>(null);
   const appIsActiveRef = useRef(AppState.currentState !== "background");
   const persistenceRef = useRef(Promise.resolve());
+  const { i18n } = useTranslation();
+  const [downloadSettings, setDownloadSettings] =
+    useState<MediaDownloadSettings>(DEFAULT_DOWNLOAD_SETTINGS);
+  const downloadSettingsRef = useRef<MediaDownloadSettings>(
+    DEFAULT_DOWNLOAD_SETTINGS,
+  );
+  // Language captured for the one-time native initialization.
+  const initialLanguageRef = useRef(i18n.language);
 
   const publish = useCallback((items: MediaDownload[]) => {
-    itemsRef.current = items;
-    setDownloads(items);
+    // Dedupe by id (first occurrence wins): a native job-changed event can
+    // apply a job before its enqueue promise resolves and prepends it again,
+    // which would otherwise render duplicate list keys.
+    const seen = new Set<string>();
+    const unique = items.filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+    itemsRef.current = unique;
+    setDownloads(unique);
   }, []);
 
   const updateItem = useCallback(
@@ -154,6 +248,106 @@ export function DownloadManagerProvider({
       await persistence;
     },
     [publish],
+  );
+
+  // ---- Native manager synchronization (Android) ----
+  // The native manager owns execution. These helpers only mirror its snapshots
+  // into the presentation/library database and React state. Stopping them
+  // (unmount/background) never stops native work.
+
+  const applyNativeJobs = useCallback(
+    (jobs: readonly NativeDownloadJob[]) => {
+      if (jobs.length === 0) return;
+      const byId = new Map(itemsRef.current.map((item) => [item.id, item]));
+      for (const job of jobs) {
+        const existing = byId.get(job.id);
+        const merged = existing
+          ? mergeNativeJob(existing, job)
+          : nativeJobToMediaDownload(job);
+        byId.set(job.id, merged);
+        const persistence = persistenceRef.current
+          .catch(() => undefined)
+          .then(() => saveMediaDownload(merged));
+        persistenceRef.current = persistence;
+        void persistence.catch((error: unknown) => {
+          console.error("Could not persist native download snapshot:", error);
+        });
+        setSpeeds((current) => ({
+          ...current,
+          [job.id]: job.speedBytesPerSecond ?? 0,
+        }));
+      }
+      const next = [...byId.values()].sort(
+        (a, b) => b.createdAt - a.createdAt,
+      );
+      publish(next);
+    },
+    [publish],
+  );
+
+  const applyNativeJob = useCallback(
+    (job: NativeDownloadJob) => applyNativeJobs([job]),
+    [applyNativeJobs],
+  );
+
+  const refreshNativeDownloads = useCallback(async () => {
+    if (!NATIVE_DOWNLOADS_AVAILABLE) return;
+    try {
+      const jobs = await reconcileNativeDownloads();
+      applyNativeJobs(jobs);
+    } catch (error) {
+      console.error("Could not reconcile native downloads:", error);
+      try {
+        applyNativeJobs(await getNativeDownloads());
+      } catch (fallbackError) {
+        console.error("Could not load native downloads:", fallbackError);
+      }
+    }
+  }, [applyNativeJobs]);
+
+  /**
+   * Android 13+ requires the runtime POST_NOTIFICATIONS permission; without it
+   * the system suppresses every download notification (progress, completion,
+   * failure) even though the channels exist. Request it at the user-initiated
+   * enqueue/settings moments — never at startup. Denial is not fatal: native
+   * downloads and the foreground service still run, they just stay silent.
+   */
+  const ensureNotificationPermission = useCallback(async () => {
+    if (Platform.OS !== "android") return;
+    if (Number(Platform.Version) < 33) return;
+    try {
+      const current = await Notifications.getPermissionsAsync();
+      const granted =
+        current.granted === true ||
+        (current as { status?: string }).status === "granted";
+      if (!granted) {
+        await Notifications.requestPermissionsAsync();
+      }
+    } catch (error) {
+      console.error("Could not request notification permission:", error);
+    }
+  }, []);
+
+  const configureNative = useCallback(
+    async (patch?: Partial<MediaDownloadSettings> & { wifiOnly?: boolean }) => {
+      if (!NATIVE_DOWNLOADS_AVAILABLE) return;
+      const settings = downloadSettingsRef.current;
+      await configureNativeDownloads({
+        wifiOnly: patch?.wifiOnly ?? wifiOnlyRef.current,
+        progressNotifications:
+          patch?.progressNotifications ?? settings.progressNotifications,
+        completionNotifications:
+          patch?.completionNotifications ?? settings.completionNotifications,
+        failureNotifications:
+          patch?.failureNotifications ?? settings.failureNotifications,
+        autoRecover: patch?.autoRecover ?? settings.autoRecover,
+        backgroundEnabled:
+          patch?.backgroundEnabled ?? settings.backgroundEnabled,
+        maxRetries: patch?.maxRetries ?? settings.maxRetries,
+        language: i18n.language,
+      });
+    },
+    [i18n.language],
   );
 
   const pauseActive = useCallback(
@@ -278,11 +472,114 @@ export function DownloadManagerProvider({
     let active = true;
     void (async () => {
       await getMediaDatabase();
-      const [stored, storedWifiOnly] = await Promise.all([
+      const [stored, storedWifiOnly, storedSettings] = await Promise.all([
         listMediaDownloads(),
         AsyncStorage.getItem(WIFI_ONLY_KEY),
+        AsyncStorage.getItem(DOWNLOAD_SETTINGS_KEY),
       ]);
       if (!active) return;
+      const settings = parseDownloadSettings(storedSettings);
+      downloadSettingsRef.current = settings;
+      setDownloadSettings(settings);
+      wifiOnlyRef.current = storedWifiOnly === "true";
+      setWifiOnlyState(wifiOnlyRef.current);
+
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        // Native manager is authoritative. Migrate legacy presentation records
+        // that have no native job (written by the old JS queue) by enqueueing
+        // them natively; completed records stay library-only and are verified.
+        await configureNativeDownloads({
+          wifiOnly: wifiOnlyRef.current,
+          progressNotifications: settings.progressNotifications,
+          completionNotifications: settings.completionNotifications,
+          failureNotifications: settings.failureNotifications,
+          autoRecover: settings.autoRecover,
+          backgroundEnabled: settings.backgroundEnabled,
+          maxRetries: settings.maxRetries,
+          language: initialLanguageRef.current,
+        }).catch((error: unknown) => {
+          console.error("Could not configure native downloads:", error);
+        });
+        let nativeJobs: NativeDownloadJob[] = [];
+        try {
+          nativeJobs = await reconcileNativeDownloads();
+        } catch (error) {
+          console.error("Could not reconcile native downloads:", error);
+          nativeJobs = await getNativeDownloads().catch(() => []);
+        }
+        const nativeIds = new Set(nativeJobs.map((job) => job.id));
+        const verified: MediaDownload[] = [];
+        for (const item of stored) {
+          if (nativeIds.has(item.id)) {
+            verified.push(item);
+            continue;
+          }
+          if (item.status === "completed") {
+            if (item.fileUri) {
+              const info = await getMediaFileInfo(item.fileUri).catch(() => ({
+                exists: false,
+                sizeBytes: 0,
+              }));
+              if (!info.exists) {
+                const missing: MediaDownload = {
+                  ...item,
+                  status: "failed",
+                  fileUri: null,
+                  error: "The downloaded file is missing.",
+                };
+                await saveMediaDownload(missing);
+                verified.push(missing);
+                continue;
+              }
+            }
+            verified.push(item);
+            continue;
+          }
+          if (
+            item.status === "queued" ||
+            item.status === "preparing" ||
+            item.status === "downloading" ||
+            item.status === "paused" ||
+            item.status === "processing" ||
+            item.status === "waiting_for_network" ||
+            item.status === "interrupted" ||
+            item.status === "recovering" ||
+            item.status === "finalizing"
+          ) {
+            try {
+              const job = await enqueueNativeDownload({
+                id: item.id,
+                provider: item.provider,
+                formatId: item.formatId,
+                sourceUrl: item.sourceUrl,
+                downloadUrl: item.downloadUrl,
+                filename: item.filename,
+                mimeType: item.mimeType,
+                mediaType: item.mediaType,
+                expectedBytes: item.expectedBytes,
+                startPaused: item.status === "paused",
+              });
+              nativeJobs = [...nativeJobs, job];
+              nativeIds.add(job.id);
+              verified.push(item);
+            } catch (error) {
+              console.error("Could not migrate legacy download:", error);
+              verified.push(
+                item.status === "paused"
+                  ? item
+                  : { ...item, status: "failed" as const, error: getErrorMessage(error) },
+              );
+            }
+            continue;
+          }
+          verified.push(item);
+        }
+        if (!active) return;
+        publish(verified);
+        applyNativeJobs(nativeJobs);
+        setIsReady(true);
+        return;
+      }
       const reconciled = await Promise.all(
         stored.map(async (item) => {
           const recovery = recoverInterruptedDownload(item);
@@ -365,15 +662,37 @@ export function DownloadManagerProvider({
     return () => {
       active = false;
     };
-  }, [publish]);
+  }, [publish, applyNativeJobs]);
 
   useEffect(() => {
-    if (isReady) void runQueue();
+    if (!NATIVE_DOWNLOADS_AVAILABLE || !isReady) return;
+    // Keep native notification language in sync with the app language.
+    void configureNative().catch((error: unknown) => {
+      console.error("Could not update native download language:", error);
+    });
+  }, [configureNative, isReady]);
+
+  useEffect(() => {
+    if (isReady && !NATIVE_DOWNLOADS_AVAILABLE) void runQueue();
   }, [isReady, runQueue]);
+
+  // One native subscription for the provider lifetime. Unsubscribing on
+  // unmount never stops native work; the next snapshot reconcile resyncs.
+  useEffect(() => {
+    if (!NATIVE_DOWNLOADS_AVAILABLE) return;
+    const subscription = onNativeDownloadChanged(applyNativeJob);
+    return () => subscription?.remove();
+  }, [applyNativeJob]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       appIsActiveRef.current = state === "active";
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        // Native downloads continue in the background; foregrounding only
+        // reconciles the authoritative snapshot.
+        if (state === "active") void refreshNativeDownloads();
+        return;
+      }
       if (state !== "active" && activeIdRef.current) {
         void pauseActive(activeIdRef.current).catch((error: unknown) => {
           console.error(
@@ -384,7 +703,7 @@ export function DownloadManagerProvider({
       }
     });
     return () => subscription.remove();
-  }, [pauseActive]);
+  }, [pauseActive, refreshNativeDownloads]);
 
   const enqueue = useCallback(
     async ({ url, filename }: DownloadInput) => {
@@ -408,6 +727,10 @@ export function DownloadManagerProvider({
             "downloading",
             "paused",
             "processing",
+            "waiting_for_network",
+            "interrupted",
+            "recovering",
+            "finalizing",
             "completed",
           ].includes(item.status),
       );
@@ -425,6 +748,23 @@ export function DownloadManagerProvider({
         sanitizeMediaFilename(sourceName),
         metadata.mimeType,
       );
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        await ensureNotificationPermission();
+        const job = await enqueueNativeDownload({
+          id,
+          provider: "direct",
+          sourceUrl: validation.url,
+          downloadUrl: metadata.url,
+          filename: safeName,
+          mimeType: metadata.mimeType,
+          mediaType: metadata.mimeType.startsWith("audio/") ? "audio" : "video",
+          expectedBytes: metadata.sizeBytes,
+        });
+        const record = nativeJobToMediaDownload(job);
+        await saveMediaDownload(record);
+        publish([record, ...itemsRef.current]);
+        return;
+      }
       const item: MediaDownload = {
         id,
         provider: "direct",
@@ -440,6 +780,16 @@ export function DownloadManagerProvider({
         fileUri: null,
         resumeState: null,
         error: null,
+        errorCode: null,
+        etag: null,
+        lastModified: null,
+        retryCount: 0,
+        nextRetryAt: null,
+        resumeSupported: false,
+        completedAt: null,
+        canPause: false,
+        canResume: false,
+        canCancel: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
         lastPosition: 0,
@@ -448,7 +798,7 @@ export function DownloadManagerProvider({
       publish([item, ...itemsRef.current]);
       void runQueue();
     },
-    [publish, runQueue],
+    [publish, runQueue, ensureNotificationPermission],
   );
 
   const enqueueYoutube = useCallback(
@@ -470,6 +820,10 @@ export function DownloadManagerProvider({
             "downloading",
             "paused",
             "processing",
+            "waiting_for_network",
+            "interrupted",
+            "recovering",
+            "finalizing",
             "completed",
           ].includes(item.status),
       );
@@ -480,6 +834,24 @@ export function DownloadManagerProvider({
       }
       const id = `youtube-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const safeTitle = sanitizeMediaFilename(title);
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        await ensureNotificationPermission();
+        const job = await enqueueNativeDownload({
+          id,
+          provider: "youtube",
+          formatId,
+          sourceUrl: validation.url,
+          downloadUrl: validation.url,
+          filename: safeTitle,
+          mimeType: mediaType === "audio" ? "audio/mp4" : "video/x-matroska",
+          mediaType,
+          expectedBytes: null,
+        });
+        const record = nativeJobToMediaDownload(job);
+        await saveMediaDownload(record);
+        publish([record, ...itemsRef.current]);
+        return;
+      }
       const item: MediaDownload = {
         id,
         provider: "youtube",
@@ -495,6 +867,16 @@ export function DownloadManagerProvider({
         fileUri: null,
         resumeState: null,
         error: null,
+        errorCode: null,
+        etag: null,
+        lastModified: null,
+        retryCount: 0,
+        nextRetryAt: null,
+        resumeSupported: false,
+        completedAt: null,
+        canPause: false,
+        canResume: false,
+        canCancel: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
         lastPosition: 0,
@@ -503,34 +885,96 @@ export function DownloadManagerProvider({
       publish([item, ...itemsRef.current]);
       void runQueue();
     },
-    [publish, runQueue],
+    [publish, runQueue, ensureNotificationPermission],
+  );
+
+  const runNativeCommand = useCallback(
+    async (
+      command: (id: string) => Promise<NativeDownloadJob | null>,
+      id: string,
+    ) => {
+      try {
+        const job = await command(id);
+        if (job) applyNativeJob(job);
+      } catch (error) {
+        console.error("Native download command failed:", error);
+        await refreshNativeDownloads();
+        throw error;
+      }
+    },
+    [applyNativeJob, refreshNativeDownloads],
+  );
+
+  /** Recreates a native job for a legacy presentation record (retry/resume). */
+  const ensureNativeJob = useCallback(
+    async (item: MediaDownload): Promise<NativeDownloadJob> => {
+      return enqueueNativeDownload({
+        id: item.id,
+        provider: item.provider,
+        formatId: item.formatId,
+        sourceUrl: item.sourceUrl,
+        downloadUrl: item.downloadUrl,
+        filename: item.filename,
+        mimeType: item.mimeType,
+        mediaType: item.mediaType,
+        expectedBytes: item.expectedBytes,
+        etag: item.etag,
+        lastModified: item.lastModified,
+      });
+    },
+    [],
   );
 
   const pause = useCallback(
     async (id: string) => {
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        await runNativeCommand(pauseNativeDownload, id);
+        return;
+      }
       const item = itemsRef.current.find((download) => download.id === id);
       if (item?.provider === "youtube") {
         throw new Error("Pausing YouTube downloads is not supported yet.");
       }
       await pauseActive(id);
     },
-    [pauseActive],
+    [pauseActive, runNativeCommand],
   );
 
   const resume = useCallback(
     async (id: string) => {
       const item = itemsRef.current.find((download) => download.id === id);
-      if (!item || item.status !== "paused") return;
+      if (!item) return;
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        if (item.status === "paused" || item.status === "waiting_for_network") {
+          try {
+            await runNativeCommand(resumeNativeDownload, id);
+          } catch {
+            const job = await ensureNativeJob(item);
+            applyNativeJob(job);
+          }
+        } else if (
+          item.status === "interrupted" ||
+          item.status === "recovering"
+        ) {
+          await runNativeCommand(resumeNativeDownload, id);
+        }
+        return;
+      }
+      if (item.status !== "paused") return;
       await updateItem(id, { status: "queued", error: null });
       void runQueue();
     },
-    [runQueue, updateItem],
+    [applyNativeJob, ensureNativeJob, runNativeCommand, runQueue, updateItem],
   );
 
   const cancel = useCallback(
     async (id: string) => {
       const item = itemsRef.current.find((download) => download.id === id);
       if (!item) return;
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        await runNativeCommand(cancelNativeDownload, id);
+        return;
+      }
       if (item.provider === "youtube" && isActiveDownloadStatus(item.status)) {
         throw new Error(
           "Cancelling an active YouTube download is not supported yet.",
@@ -545,13 +989,24 @@ export function DownloadManagerProvider({
         error: null,
       });
     },
-    [updateItem],
+    [runNativeCommand, updateItem],
   );
 
   const retry = useCallback(
     async (id: string) => {
       const item = itemsRef.current.find((download) => download.id === id);
       if (!item || !["failed", "cancelled"].includes(item.status)) return;
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        const existing = await getNativeDownload(id).catch(() => null);
+        if (existing) {
+          await runNativeCommand(retryNativeDownload, id);
+        } else {
+          // Legacy record with no native job: recreate it natively.
+          const job = await ensureNativeJob(item);
+          applyNativeJob(job);
+        }
+        return;
+      }
       await updateItem(id, {
         status: "queued",
         downloadedBytes: 0,
@@ -561,7 +1016,13 @@ export function DownloadManagerProvider({
       });
       void runQueue();
     },
-    [runQueue, updateItem],
+    [
+      applyNativeJob,
+      ensureNativeJob,
+      runNativeCommand,
+      runQueue,
+      updateItem,
+    ],
   );
 
   const remove = useCallback(
@@ -572,6 +1033,11 @@ export function DownloadManagerProvider({
         await deleteMediaFile(item.fileUri);
       }
       await removeMediaDownload(id);
+      if (NATIVE_DOWNLOADS_AVAILABLE) {
+        await removeNativeDownloadJob(id).catch((error: unknown) => {
+          console.error("Could not remove native download job:", error);
+        });
+      }
       publish(itemsRef.current.filter((download) => download.id !== id));
     },
     [publish],
@@ -606,12 +1072,21 @@ export function DownloadManagerProvider({
       }
     }
     await clearMediaDownloadHistory();
+    if (NATIVE_DOWNLOADS_AVAILABLE) {
+      await removeTerminalNativeDownloadJobs().catch((error: unknown) => {
+        console.error("Could not clear native download history:", error);
+      });
+    }
     publish(
       itemsRef.current.filter(
         (item) =>
           isActiveDownloadStatus(item.status) ||
           item.status === "queued" ||
-          item.status === "paused",
+          item.status === "paused" ||
+          item.status === "waiting_for_network" ||
+          item.status === "interrupted" ||
+          item.status === "recovering" ||
+          item.status === "finalizing",
       ),
     );
   }, [publish]);
@@ -624,18 +1099,53 @@ export function DownloadManagerProvider({
     [updateItem],
   );
 
-  const setWifiOnly = useCallback(async (enabled: boolean) => {
-    const previous = wifiOnlyRef.current;
-    wifiOnlyRef.current = enabled;
-    setWifiOnlyState(enabled);
-    try {
-      await AsyncStorage.setItem(WIFI_ONLY_KEY, String(enabled));
-    } catch (error) {
-      wifiOnlyRef.current = previous;
-      setWifiOnlyState(previous);
-      throw error;
-    }
-  }, []);
+  const setWifiOnly = useCallback(
+    async (enabled: boolean) => {
+      const previous = wifiOnlyRef.current;
+      wifiOnlyRef.current = enabled;
+      setWifiOnlyState(enabled);
+      try {
+        await AsyncStorage.setItem(WIFI_ONLY_KEY, String(enabled));
+        await configureNative({ wifiOnly: enabled });
+        if (NATIVE_DOWNLOADS_AVAILABLE && enabled === false) {
+          await refreshNativeDownloads();
+        }
+      } catch (error) {
+        wifiOnlyRef.current = previous;
+        setWifiOnlyState(previous);
+        throw error;
+      }
+    },
+    [configureNative, refreshNativeDownloads],
+  );
+
+  const updateDownloadSettings = useCallback(
+    async (patch: Partial<MediaDownloadSettings>) => {
+      const previous = downloadSettingsRef.current;
+      const next = { ...previous, ...patch };
+      downloadSettingsRef.current = next;
+      setDownloadSettings(next);
+      try {
+        await AsyncStorage.setItem(
+          DOWNLOAD_SETTINGS_KEY,
+          JSON.stringify(next),
+        );
+        if (
+          patch.progressNotifications === true ||
+          patch.completionNotifications === true ||
+          patch.failureNotifications === true
+        ) {
+          await ensureNotificationPermission();
+        }
+        await configureNative(next);
+      } catch (error) {
+        downloadSettingsRef.current = previous;
+        setDownloadSettings(previous);
+        throw error;
+      }
+    },
+    [configureNative, ensureNotificationPermission],
+  );
 
   const value = useMemo<DownloadManagerValue>(
     () => ({
@@ -645,6 +1155,8 @@ export function DownloadManagerProvider({
       error: managerError,
       wifiOnly,
       setWifiOnly,
+      downloadSettings,
+      updateDownloadSettings,
       enqueue,
       enqueueYoutube,
       pause,
@@ -663,6 +1175,8 @@ export function DownloadManagerProvider({
       managerError,
       wifiOnly,
       setWifiOnly,
+      downloadSettings,
+      updateDownloadSettings,
       enqueue,
       enqueueYoutube,
       pause,

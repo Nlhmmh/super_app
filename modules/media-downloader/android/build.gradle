@@ -47,6 +47,10 @@ chaquopy {
 dependencies {
   implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
   implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+  // Durable recovery/retry scheduling for the native download manager.
+  implementation("androidx.work:work-runtime-ktx:2.10.0")
+  // NotificationCompat for native download notifications.
+  implementation("androidx.core:core-ktx:1.15.0")
   androidTestImplementation("androidx.test:runner:1.6.2")
   androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

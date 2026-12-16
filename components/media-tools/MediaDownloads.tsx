@@ -4,14 +4,17 @@ import { ThemedView } from "@/components/ThemedView";
 import { useDownloadManager } from "@/contexts/DownloadManagerContext";
 import type { MediaDownload } from "@/services/media-tools/mediaDatabase";
 import { useTheme } from "@/theme/ThemeContext";
-import { getDownloadProgressRatio } from "@/utils/media-tools/downloadProgress";
+import {
+  formatRemainingDuration,
+  getDownloadProgressRatio,
+} from "@/utils/media-tools/downloadProgress";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
+import { useState } from "react";
 import { ActivityIndicator, Alert, FlatList, View } from "react-native";
 import {
   formatBytes,
-  formatTime,
   reportMediaAction,
   ActionButton,
   SurfaceCard,
@@ -58,7 +61,12 @@ function DownloadCard({
       </View>
       {(item.status === "downloading" ||
         item.status === "preparing" ||
-        item.status === "processing") && (
+        item.status === "processing" ||
+        item.status === "finalizing" ||
+        item.status === "recovering" ||
+        item.status === "interrupted" ||
+        item.status === "waiting_for_network" ||
+        item.status === "paused") && (
         <ThemedView style={{ gap: 5 }}>
           {progress !== null ? (
             <ThemedView
@@ -86,7 +94,9 @@ function DownloadCard({
             {formatBytes(item.expectedBytes)}
             {speed && speed > 0 ? ` · ${formatBytes(speed)}/s` : ""}
             {secondsRemaining !== null
-              ? ` · ${formatTime(secondsRemaining)} ${t("mediaTools.remaining")}`
+              ? ` · ${t("mediaTools.remainingTime", {
+                  time: formatRemainingDuration(secondsRemaining),
+                })}`
               : ""}
           </ThemedText>
         </ThemedView>
@@ -96,6 +106,12 @@ function DownloadCard({
           {item.error}
         </ThemedText>
       )}
+      {item.retryCount > 0 &&
+        (item.status === "queued" || item.status === "waiting_for_network") && (
+          <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+            {t("mediaTools.retryAttempt", { count: item.retryCount })}
+          </ThemedText>
+        )}
       {item.status === "completed" && (
         <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
           {formatBytes(item.downloadedBytes)}
@@ -108,18 +124,41 @@ function DownloadCard({
   );
 }
 
+type DownloadFilter = "all" | "active" | "paused" | "completed" | "failed";
+
+const ACTIVE_DOWNLOAD_STATUSES = [
+  "queued",
+  "preparing",
+  "downloading",
+  "processing",
+  "waiting_for_network",
+  "interrupted",
+  "recovering",
+  "finalizing",
+];
+
 export function DownloadManager() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const manager = useDownloadManager();
+  const [filter, setFilter] = useState<DownloadFilter>("all");
   const active = manager.downloads.filter((item) =>
-    ["queued", "preparing", "downloading", "paused", "processing"].includes(
-      item.status,
-    ),
+    ACTIVE_DOWNLOAD_STATUSES.includes(item.status),
   );
+  const paused = manager.downloads.filter((item) => item.status === "paused");
   const history = manager.downloads.filter((item) =>
     ["completed", "failed", "cancelled"].includes(item.status),
   );
+  const visible =
+    filter === "all"
+      ? [...active, ...paused, ...history]
+      : filter === "active"
+        ? active
+        : filter === "paused"
+          ? paused
+          : filter === "completed"
+            ? manager.downloads.filter((item) => item.status === "completed")
+            : manager.downloads.filter((item) => item.status === "failed");
 
   const clearHistory = () =>
     Alert.alert(
@@ -141,7 +180,8 @@ export function DownloadManager() {
       speed={manager.speeds[item.id]}
       actions={
         <>
-          {item.status === "downloading" && item.provider === "direct" && (
+          {(item.canPause ||
+            (item.provider === "direct" && item.status === "downloading")) && (
             <ActionButton
               label={t("mediaTools.pause")}
               icon="pause"
@@ -149,22 +189,19 @@ export function DownloadManager() {
               onPress={() => reportMediaAction(manager.pause(item.id), t)}
             />
           )}
-          {item.status === "paused" && (
+          {(item.canResume ||
+            item.status === "paused" ||
+            item.status === "waiting_for_network") && (
             <ActionButton
               label={t("mediaTools.resume")}
               icon="play"
               onPress={() => reportMediaAction(manager.resume(item.id), t)}
             />
           )}
-          {item.status === "queued" && (
-            <ActionButton
-              label={t("mediaTools.cancel")}
-              icon="close"
-              tone="danger"
-              onPress={() => reportMediaAction(manager.cancel(item.id), t)}
-            />
-          )}
-          {item.status === "downloading" && item.provider === "direct" && (
+          {(item.canCancel ||
+            item.status === "queued" ||
+            item.status === "paused" ||
+            (item.provider === "direct" && item.status === "downloading")) && (
             <ActionButton
               label={t("mediaTools.cancel")}
               icon="close"
@@ -208,7 +245,7 @@ export function DownloadManager() {
     <ThemedView style={{ flex: 1 }} useTheme>
       <BackBtnWithTitle title={t("mediaTools.downloads")} />
       <FlatList
-        data={[...active, ...history]}
+        data={visible}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
@@ -218,8 +255,32 @@ export function DownloadManager() {
               {t("mediaTools.activeDownloads")}
             </ThemedText>
             <ThemedText style={{ color: theme.textTint }}>
-              {t("mediaTools.foregroundQueueNotice")}
+              {t("mediaTools.backgroundQueueNotice")}
             </ThemedText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {(
+                ["all", "active", "paused", "completed", "failed"] as const
+              ).map((value) => (
+                <ActionButton
+                  key={value}
+                  label={t(`mediaTools.filterDownloads.${value}`)}
+                  icon={
+                    value === "completed"
+                      ? "checkmark-circle"
+                      : value === "failed"
+                        ? "alert-circle"
+                        : value === "paused"
+                          ? "pause-circle"
+                          : value === "active"
+                            ? "cloud-download"
+                            : "list"
+                  }
+                  tone="secondary"
+                  selected={filter === value}
+                  onPress={() => setFilter(value)}
+                />
+              ))}
+            </View>
             {!!history.length && (
               <View
                 style={{

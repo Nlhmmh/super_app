@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dl_progress_channel">Download progress</string>
+    <string name="dl_result_channel">Download results</string>
+    <string name="dl_progress_title">Downloading: %1$s</string>
+    <string name="dl_paused_title">Paused: %1$s</string>
+    <string name="dl_waiting_title">Waiting for network: %1$s</string>
+    <string name="dl_processing_title">Processing: %1$s</string>
+    <string name="dl_completed_title">Download complete</string>
+    <string name="dl_failed_title">Download failed</string>
+    <string name="dl_action_pause">Pause</string>
+    <string name="dl_action_resume">Resume</string>
+    <string name="dl_action_cancel">Cancel</string>
+    <string name="dl_action_retry">Retry</string>
+    <string name="dl_eta">%1$s remaining</string>
+</resources>

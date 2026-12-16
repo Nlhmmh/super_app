@@ -208,6 +208,17 @@ def download(
     progress_by_file = {}
 
     def report_progress(progress):
+        # Cooperative interruption: the native manager sets a control signal
+        # (pause/cancel) that stops the transfer at the next progress tick while
+        # preserving .part/fragment checkpoints for later continuation.
+        try:
+            control = progress_listener.controlState()
+        except Exception:
+            control = ""
+        if control in ("pause", "cancel"):
+            raise yt_dlp.utils.DownloadError(
+                f"__SUPERAPP_INTERRUPT_{control.upper()}__"
+            )
         if progress.get("status") not in ("downloading", "finished"):
             return
         info = progress.get("info_dict") or {}
@@ -245,6 +256,15 @@ def download(
             expected_bytes,
         )
 
+    def report_postprocessor(postprocessor):
+        # FFmpeg merging/processing is reported separately from downloading so
+        # the UI and notifications never claim 100% while still processing.
+        try:
+            if postprocessor.get("status") == "started":
+                progress_listener.onProcessing()
+        except Exception:
+            pass
+
     options.update(
         {
             "format": "bestvideo+bestaudio/best",
@@ -253,6 +273,7 @@ def download(
             "overwrites": False,
             "continuedl": True,
             "progress_hooks": [report_progress],
+            "postprocessor_hooks": [report_postprocessor],
         }
     )
     try:
@@ -316,6 +337,13 @@ def download(
             }
         )
     except yt_dlp.utils.DownloadError as error:
+        marker = "__SUPERAPP_INTERRUPT_PAUSE__"
+        cancel_marker = "__SUPERAPP_INTERRUPT_CANCEL__"
+        if marker in str(error):
+            # Preserve .part/fragment files so the download can continue later.
+            return json.dumps({"interrupted": "pause"})
+        if cancel_marker in str(error):
+            return json.dumps({"interrupted": "cancel"})
         _remove_partial_files(output_directory)
         return _error_result(error)
     except OSError:
