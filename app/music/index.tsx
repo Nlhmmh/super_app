@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform } from "react-native";
 import { useFeatureUsage } from "@/features/useFeatureUsage";
+import { useMusicTaggingContextOptional } from "@/contexts/MusicTaggingContext";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
 import Animated, { FadeInDown } from "react-native-reanimated";
@@ -23,6 +24,11 @@ const MusicPlayerPage = () => {
     reducedMotion,
   );
   const library = useMusicLibrary();
+  const tagging = useMusicTaggingContextOptional();
+
+  useEffect(() => {
+    tagging?.registerLibraryTracks(library.tracks, library.favoriteTrackUris);
+  }, [library.tracks, library.favoriteTrackUris, tagging]);
   const {
     currentTrack,
     isPlaying,
@@ -181,6 +187,9 @@ const MusicPlayerPage = () => {
             onToggleFavorites={toggleFavoritesView}
             viewMode={library.viewMode}
             setViewMode={library.setViewMode}
+            onOpenSmartTagger={
+              tagging ? () => tagging.openOrganize() : undefined
+            }
           />
         </Animated.View>
         <MusicLibraryList
@@ -207,6 +216,7 @@ const MusicPlayerPage = () => {
           onRetryEmpty={retryLibraryLoad}
           onRetryWithTracks={() => void library.scanMusicLibrary(true)}
           onLoadMore={library.handleLoadMore}
+          hasMoreTracks={library.displayLimit < library.visibleTracks.length}
           onPressTrack={(track) => void playTrack(track)}
           onPlayNext={(track) => void queueTrack(track, true)}
           onAddToQueue={(track) => void queueTrack(track, false)}

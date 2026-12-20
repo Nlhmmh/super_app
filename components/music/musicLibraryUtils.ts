@@ -1,7 +1,7 @@
 import type { AudioTrack } from "@/contexts";
-import { labelValuePair } from "@/utils/models";
-import { isUnknownArtist } from "@/utils/musicMetadata";
-import * as MediaLibrary from "expo-media-library/legacy";
+import type { labelValuePair } from "@/utils/models";
+import { isUnknownArtist } from "../../utils/musicMetadata.ts";
+import type * as MediaLibrary from "expo-media-library/legacy";
 
 export type MusicSort = "name-asc" | "name-desc" | "newest" | "oldest";
 export type IndexedMusicTrack = AudioTrack & { searchIndex: string };
@@ -22,7 +22,10 @@ export const THIRTY_SECOND_TRACK_FILTER_SECONDS = 30;
 
 export const getTitle = (filename: string) => filename.replace(/\.[^.]+$/, "");
 
-export { getMusicTrackTitle as formatMusicTrackTitle } from "./musicDisplayUtils";
+export {
+  getMusicTrackTitle as formatMusicTrackTitle,
+  getMusicDisplayTitle,
+} from "./musicDisplayUtils.ts";
 
 export const isInRecordingFolder = (uri: string) => {
   let path = uri;
@@ -168,6 +171,76 @@ export const parseMusicLibraryCache = (
       .filter((track): track is AudioTrack => track !== null)
       .map(indexTrack),
   };
+};
+
+export type MusicTrackFilterOptions = {
+  query: string;
+  showFavoritesOnly: boolean;
+  favoriteUris: ReadonlySet<string>;
+  hideShortTracks: boolean;
+  hideTracksUnder30Seconds: boolean;
+  hideCallRecordings: boolean;
+};
+
+/** Same ordering as the library screen (`useMusicLibrary.sortedTracks`). */
+export const sortMusicTracks = <T extends AudioTrack>(
+  tracks: readonly T[],
+  sortMode: MusicSort,
+): T[] =>
+  [...tracks].sort((a, b) => {
+    if (sortMode === "name-asc" || sortMode === "name-desc") {
+      const nameOrder = (a.title || "").localeCompare(b.title || "", undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+      return sortMode === "name-asc" ? nameOrder : -nameOrder;
+    }
+    const dateDifference =
+      Number(a.creationTime || 0) - Number(b.creationTime || 0);
+    return sortMode === "newest" ? -dateDifference : dateDifference;
+  });
+
+const trackSearchText = (track: AudioTrack): string => {
+  const indexed = track as IndexedMusicTrack;
+  if (typeof indexed.searchIndex === "string") return indexed.searchIndex;
+  return [track.title, track.artist, track.album]
+    .filter((value): value is string => typeof value === "string")
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase();
+};
+
+/** Same filtering as the library screen (`useMusicLibrary.visibleTracks`). */
+export const filterMusicTracks = <T extends AudioTrack>(
+  tracks: readonly T[],
+  options: MusicTrackFilterOptions,
+): T[] => {
+  const query = options.query.trim().toLocaleLowerCase();
+  return tracks.filter((track) => {
+    if (options.showFavoritesOnly && !options.favoriteUris.has(track.uri)) {
+      return false;
+    }
+    if (
+      options.hideShortTracks &&
+      typeof track.duration === "number" &&
+      track.duration > 0 &&
+      track.duration < SHORT_TRACK_FILTER_SECONDS
+    ) {
+      return false;
+    }
+    if (
+      options.hideTracksUnder30Seconds &&
+      typeof track.duration === "number" &&
+      track.duration > 0 &&
+      track.duration < THIRTY_SECOND_TRACK_FILTER_SECONDS
+    ) {
+      return false;
+    }
+    if (options.hideCallRecordings && isInRecordingFolder(track.uri)) {
+      return false;
+    }
+    return trackSearchText(track).includes(query);
+  });
 };
 
 export const createMusicSortOptions = (

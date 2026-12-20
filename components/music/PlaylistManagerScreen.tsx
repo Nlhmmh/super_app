@@ -885,6 +885,8 @@ export default function PlaylistManagerScreen() {
                   <PlaylistEmptyMessage
                     title={t("music.playlists-empty-title")}
                     description={t("music.playlists-empty-description")}
+                    actionLabel={t("music.create-playlist")}
+                    onActionPress={() => openNameDialog("create")}
                   />
                 }
               />

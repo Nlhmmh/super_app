@@ -9,11 +9,20 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView } from "react-native";
 import { useTheme } from "@/theme/ThemeContext";
-import { formatMusicTrackTitle } from "./musicLibraryUtils";
+import { getMusicDisplayTitle } from "./musicLibraryUtils";
 import {
   getTrackPlaybackDetails,
   type TrackPlaybackDetails,
 } from "@/services/music/playbackHistoryStore";
+import { listMetadataOverrides } from "@/services/music/ai-tagging/metadataOverrideStore";
+import { getLatestTaggingRecord } from "@/services/music/ai-tagging/musicTaggingStore";
+import type {
+  MetadataOverride,
+  TaggingRecord,
+} from "@/services/music/ai-tagging/musicTaggingTypes";
+import { useMusicTaggingContextOptional } from "@/contexts/MusicTaggingContext";
+import { deterministicSuggestion } from "@/services/music/ai-tagging/filenameNormalizer";
+import { loadSmartTaggerSettings } from "@/services/music/ai-tagging/smartTaggerSettingsStore";
 
 type MusicTrackDetailsSheetProps = {
   open: boolean;
@@ -63,15 +72,21 @@ export default function MusicTrackDetailsSheet({
 }: MusicTrackDetailsSheetProps) {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
+  const tagging = useMusicTaggingContextOptional();
   const [history, setHistory] = useState<TrackPlaybackDetails | null>(null);
   const [historyError, setHistoryError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [override, setOverride] = useState<MetadataOverride | null>(null);
+  const [taggingRecord, setTaggingRecord] = useState<TaggingRecord | null>(null);
+  const [autoSuggestions, setAutoSuggestions] = useState(false);
 
   useEffect(() => {
     if (!open || !track) return;
     let active = true;
     setHistory(null);
     setHistoryError(false);
+    setOverride(null);
+    setTaggingRecord(null);
     void getTrackPlaybackDetails(track.uri)
       .then((details) => {
         if (active) setHistory(details);
@@ -80,6 +95,25 @@ export default function MusicTrackDetailsSheet({
         console.error("Could not load track playback details:", error);
         if (active) setHistoryError(true);
       });
+    void listMetadataOverrides()
+      .then((overrides) => {
+        if (active) setOverride(overrides.get(track.uri) ?? null);
+      })
+      .catch((error: unknown) => {
+        console.error("Could not load metadata override:", error);
+      });
+    void getLatestTaggingRecord(track.uri)
+      .then((record) => {
+        if (active) setTaggingRecord(record);
+      })
+      .catch((error: unknown) => {
+        console.error("Could not load tagging record:", error);
+      });
+    void loadSmartTaggerSettings()
+      .then((loaded) => {
+        if (active) setAutoSuggestions(loaded.automaticSuggestions);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -100,10 +134,34 @@ export default function MusicTrackDetailsSheet({
     history?.lastPlayedAt ?? undefined,
     i18n.language,
   );
+  const suggestion =
+    taggingRecord?.suggestion ??
+    (autoSuggestions ? deterministicSuggestion(track) : null);
   const rows: [string, string | undefined][] = [
-    [t("music.track-detail-title"), formatMusicTrackTitle(track.title)],
+    [
+      t("music.track-detail-title"),
+      getMusicDisplayTitle(track.title, track.metadataOverridden === true),
+    ],
     [t("music.track-detail-artist"), track.artist],
     [t("music.track-detail-album"), track.album],
+    [
+      t("music.ai-tagger-original-title"),
+      override?.originalTitle ?? undefined,
+    ],
+    [
+      t("music.ai-tagger-original-artist"),
+      override?.originalArtist ?? undefined,
+    ],
+    [t("music.ai-tagger-original-album"), override?.originalAlbum ?? undefined],
+    [
+      t("music.ai-tagger-source"),
+      override
+        ? t(`music.ai-tagger-source-${override.metadataSource === "ai-suggestion" ? "ai" : override.metadataSource === "filename" ? "filename" : "manual"}`)
+        : undefined,
+    ],
+    [t("music.ai-tagger-suggested-title"), suggestion?.title ?? undefined],
+    [t("music.ai-tagger-suggested-artist"), suggestion?.artist ?? undefined],
+    [t("music.ai-tagger-suggested-album"), suggestion?.album ?? undefined],
     [
       t("music.track-detail-duration"),
       typeof track.duration === "number" && track.duration > 0
@@ -188,6 +246,62 @@ export default function MusicTrackDetailsSheet({
                 )}
               </ThemedView>
             ))}
+          {tagging && (
+            <ThemedView
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: 8,
+                paddingVertical: 12,
+              }}
+            >
+              <CustomButton
+                title={t("music.ai-tagger-fix-action")}
+                size="small"
+                iconName="sparkles-outline"
+                onPress={() => {
+                  onClose();
+                  tagging.fixTrackWithAi(track);
+                }}
+                style={{ minHeight: 44 }}
+              />
+              <CustomButton
+                title={t("music.ai-tagger-edit-action")}
+                variant="secondary"
+                size="small"
+                iconName="create-outline"
+                onPress={() => {
+                  onClose();
+                  tagging.editTrackMetadata(track);
+                }}
+                style={{ minHeight: 44 }}
+              />
+              <CustomButton
+                title={t("music.ai-tagger-regenerate")}
+                variant="tertiary"
+                size="small"
+                iconName="refresh-outline"
+                onPress={() => {
+                  onClose();
+                  tagging.fixTrackWithAi(track);
+                }}
+                style={{ minHeight: 44 }}
+              />
+              {override && (
+                <CustomButton
+                  title={t("music.ai-tagger-restore-action")}
+                  variant="secondary"
+                  size="small"
+                  iconName="arrow-undo-outline"
+                  onPress={() => {
+                    tagging.restoreTrackMetadata(track);
+                    onClose();
+                  }}
+                  style={{ minHeight: 44 }}
+                />
+              )}
+            </ThemedView>
+          )}
         </ScrollView>
       }
     />

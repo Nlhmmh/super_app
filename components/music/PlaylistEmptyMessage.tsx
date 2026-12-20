@@ -1,3 +1,4 @@
+import CustomButton from "@/components/CustomButton";
 import { ThemedText,TextType } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
@@ -9,9 +10,13 @@ import Animated,{ FadeInDown } from "react-native-reanimated";
 export default function PlaylistEmptyMessage({
   title,
   description,
+  actionLabel,
+  onActionPress,
 }: {
   title: string;
   description: string;
+  actionLabel?: string;
+  onActionPress?: () => void;
 }) {
   const { motionPreferences, reducedMotion } = useInteractionPreferences();
   const motionSettings = resolveMusicMotionPreferences(
@@ -43,9 +48,18 @@ export default function PlaylistEmptyMessage({
         />
       </Animated.View>
       <ThemedText bold>{title}</ThemedText>
-      <ThemedText type={TextType.SM} style={{ textAlign: "center" }}>
+      <ThemedText type={TextType.SM} style={{ textAlign: "center", color: theme.textTint }}>
         {description}
       </ThemedText>
+      {actionLabel && onActionPress && (
+        <CustomButton
+          title={actionLabel}
+          iconName="add"
+          large
+          onPress={onActionPress}
+          style={{ minHeight: 52, marginTop: 8, paddingHorizontal: 28 }}
+        />
+      )}
     </ThemedView>
   );
 }

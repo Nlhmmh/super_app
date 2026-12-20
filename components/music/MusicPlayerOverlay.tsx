@@ -11,6 +11,7 @@ import { TextType,ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import MusicTrackArtwork from "@/components/music/MusicTrackArtwork";
 import MusicTrackDetailsSheet from "@/components/music/MusicTrackDetailsSheet";
+import SmartTaggerSettings from "@/components/music/ai-tagging/SmartTaggerSettings";
 import {
 getMusicPlayerHeightAfterGesture,
 shouldExpandMusicPlayerAfterGesture,
@@ -22,9 +23,11 @@ type VisualizerQualityMode,
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
 addTracksToPlaylist,
+createPlaylist,
 listPlaylists,
 type Playlist,
 } from "@/services/music/playlistStore";
+import CreatePlaylistEmptyState from "@/components/music/CreatePlaylistEmptyState";
 import { type AudioTrack } from "@/contexts/AudioPlayerContext";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { useTheme } from "@/theme/ThemeContext";
@@ -1009,6 +1012,10 @@ const MusicPlayerOverlay = ({
         centered
         flexStart
         body={
+          <ScrollView
+            style={{ maxHeight: 560 }}
+            showsVerticalScrollIndicator={false}
+          >
           <ThemedView style={{ gap: 16 }}>
             <ThemedText type={TextType.SM} bold>
               {t("music.artwork-presentation")}
@@ -1182,7 +1189,9 @@ const MusicPlayerOverlay = ({
                 {t("music.visualizer-preference-error")}
               </ThemedText>
             )}
+            <SmartTaggerSettings />
           </ThemedView>
+          </ScrollView>
         }
       />
 
@@ -1226,9 +1235,24 @@ const MusicPlayerOverlay = ({
               style={{ alignSelf: "flex-end", minHeight: 44 }}
             />
           ) : playlists.length === 0 ? (
-            <ThemedText style={{ paddingVertical: 16 }}>
-              {t("music.no-playlists-to-add")}
-            </ThemedText>
+            <CreatePlaylistEmptyState
+              onCreate={async (name) => {
+                const playlistId = await createPlaylist(name);
+                await addTracksToPlaylist(playlistId, [track]);
+                triggerHapticFeedback("success", hapticsReady && hapticsEnabled);
+                setPlaylistPickerOpen(false);
+                Alert.alert(
+                  t("music.playlist-add-success-title"),
+                  t("music.playlist-add-success-message", {
+                    track:
+                      track.title?.trim() ||
+                      track.uri.split("/").pop() ||
+                      track.uri,
+                    playlist: name,
+                  }),
+                );
+              }}
+            />
           ) : (
             <FlatList
               data={playlists}

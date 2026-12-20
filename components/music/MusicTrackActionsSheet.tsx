@@ -12,9 +12,12 @@ import TouchableOpacity from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
 import {
   addTracksToPlaylist,
+  createPlaylist,
   listPlaylists,
   type Playlist,
 } from "@/services/music/playlistStore";
+import CreatePlaylistEmptyState from "./CreatePlaylistEmptyState";
+import { useMusicTaggingContextOptional } from "@/contexts/MusicTaggingContext";
 
 type MusicTrackActionsSheetProps = {
   open: boolean;
@@ -35,6 +38,7 @@ export default function MusicTrackActionsSheet({
 }: MusicTrackActionsSheetProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const tagging = useMusicTaggingContextOptional();
   const [playlistOpen, setPlaylistOpen] = useState(false);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(false);
@@ -114,6 +118,32 @@ export default function MusicTrackActionsSheet({
       label: t("music.track-details"),
       onPress: onTrackDetails,
     },
+    ...(tagging && track
+      ? [
+          {
+            key: "fix-with-ai",
+            icon: "sparkles-outline" as const,
+            label: t("music.ai-tagger-fix-action"),
+            onPress: () => tagging.fixTrackWithAi(track),
+          },
+          {
+            key: "edit-metadata",
+            icon: "create-outline" as const,
+            label: t("music.ai-tagger-edit-action"),
+            onPress: () => tagging.editTrackMetadata(track),
+          },
+          ...(tagging.hasMetadataOverride(track.uri)
+            ? [
+                {
+                  key: "restore-original",
+                  icon: "arrow-undo-outline" as const,
+                  label: t("music.ai-tagger-restore-action"),
+                  onPress: () => tagging.restoreTrackMetadata(track),
+                },
+              ]
+            : []),
+        ]
+      : []),
   ];
 
   return (
@@ -191,9 +221,22 @@ export default function MusicTrackActionsSheet({
               }}
             />
           ) : playlists.length === 0 ? (
-            <ThemedText style={{ paddingVertical: 16 }}>
-              {t("music.no-playlists-to-add")}
-            </ThemedText>
+            <CreatePlaylistEmptyState
+              onCreate={async (name) => {
+                if (!track) throw new Error("No track selected");
+                const playlistId = await createPlaylist(name);
+                await addTracksToPlaylist(playlistId, [track]);
+                setPlaylistOpen(false);
+                Alert.alert(
+                  t("music.playlist-add-success-title"),
+                  t("music.playlist-add-success-message", {
+                    track:
+                      track.title ?? track.uri.split("/").pop() ?? track.uri,
+                    playlist: name,
+                  }),
+                );
+              }}
+            />
           ) : (
             <FlatList
               data={playlists}

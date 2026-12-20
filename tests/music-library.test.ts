@@ -6,7 +6,15 @@ import {
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getMusicTrackTitle as formatMusicTrackTitle } from "../components/music/musicDisplayUtils.ts";
+import {
+  getMusicDisplayTitle,
+  getMusicTrackTitle as formatMusicTrackTitle,
+} from "../components/music/musicDisplayUtils.ts";
+import {
+  filterMusicTracks,
+  sortMusicTracks,
+  type IndexedMusicTrack,
+} from "../components/music/musicLibraryUtils.ts";
 import { shouldClearPlaylistPlaybackIntent } from "../components/music/musicPlaybackUtils.ts";
 import { calculateWaveform } from "../components/music/visualizerProcessing.ts";
 import {
@@ -87,6 +95,21 @@ test("music track title formatting preserves embedded metadata and mixed scripts
   assert.equal(formatMusicTrackTitle("Artist - မြန်မာစကား.mp3"), "မြန်မာစကား");
 });
 
+test("approved Artist - Song Title overrides are displayed verbatim", () => {
+  assert.equal(
+    getMusicDisplayTitle("Eminem - Lose Yourself", true),
+    "Eminem - Lose Yourself",
+  );
+  assert.equal(
+    getMusicDisplayTitle("ရွှေထူး - ချစ်သူ", true),
+    "ရွှေထူး - ချစ်သူ",
+  );
+  // Filename-derived titles keep the existing cleanup formatting.
+  assert.equal(getMusicDisplayTitle("Eminem - Lose Yourself"), "Lose Yourself");
+  assert.equal(getMusicDisplayTitle("Eminem - Lose Yourself", false), "Lose Yourself");
+  assert.equal(getMusicDisplayTitle("", true), "");
+});
+
 test("music playback progress stays clamped and handles unavailable duration", () => {
   assert.equal(getMusicProgressRatio(250, 1000), 0.25);
   assert.equal(getMusicProgressRatio(-1, 1000), 0);
@@ -135,6 +158,71 @@ test("mini player follows playback intervals and snaps on discontinuities", () =
   assert.equal(getMusicProgressDuration(500, 250), 0);
   assert.equal(getMusicProgressDuration(500, 9000), 0);
   assert.equal(getMusicProgressDuration(NaN, 500), 0);
+});
+
+test("shared sort/filter utilities match library screen behavior", () => {
+  const mk = (
+    uri: string,
+    title: string,
+    patch: Partial<IndexedMusicTrack> = {},
+  ): IndexedMusicTrack => ({
+    uri,
+    title,
+    searchIndex: `${title} ${patch.artist ?? ""}`.toLocaleLowerCase(),
+    ...patch,
+  });
+  const tracks = [
+    mk("file:///b.mp3", "Beta Song", { artist: "Singer B", creationTime: 200 }),
+    mk("file:///a.mp3", "Alpha Song", { artist: "Singer A", creationTime: 100 }),
+    mk("file:///short.mp3", "Alpha Jingle", { duration: 10, creationTime: 300 }),
+    mk("file:///rec.mp3", "Alpha Call", {
+      uri: "file:///Recordings/call.mp3",
+      creationTime: 400,
+    }),
+  ];
+  assert.deepEqual(
+    sortMusicTracks(tracks, "name-asc").map((track) => track.title),
+    ["Alpha Call", "Alpha Jingle", "Alpha Song", "Beta Song"],
+  );
+  assert.deepEqual(
+    sortMusicTracks(tracks, "newest").map((track) => track.uri),
+    ["file:///Recordings/call.mp3", "file:///short.mp3", "file:///b.mp3", "file:///a.mp3"],
+  );
+  const base = {
+    query: "alpha",
+    showFavoritesOnly: false,
+    favoriteUris: new Set<string>(),
+    hideShortTracks: true,
+    hideTracksUnder30Seconds: true,
+    hideCallRecordings: true,
+  };
+  assert.deepEqual(
+    filterMusicTracks(tracks, base).map((track) => track.title),
+    ["Alpha Song"],
+  );
+  assert.deepEqual(
+    filterMusicTracks(tracks, {
+      ...base,
+      hideShortTracks: false,
+      hideTracksUnder30Seconds: false,
+      hideCallRecordings: false,
+    }).map((track) => track.title),
+    ["Beta Song", "Alpha Song", "Alpha Jingle", "Alpha Call"].filter(
+      (title) => title !== "Beta Song",
+    ),
+  );
+  assert.deepEqual(
+    filterMusicTracks(tracks, {
+      ...base,
+      query: "",
+      showFavoritesOnly: true,
+      favoriteUris: new Set(["file:///b.mp3"]),
+      hideShortTracks: false,
+      hideTracksUnder30Seconds: false,
+      hideCallRecordings: false,
+    }).map((track) => track.title),
+    ["Beta Song"],
+  );
 });
 
 test("player accepts deliberate slow pulls in both directions on tall screens", () => {

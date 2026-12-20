@@ -38,6 +38,7 @@ type MusicLibraryControlsProps = {
   viewMode: "grid" | "list";
   setViewMode: (viewMode: "grid" | "list") => void;
   showViewModeControls?: boolean;
+  onOpenSmartTagger?: () => void;
 };
 
 const MusicLibraryControls = ({
@@ -59,6 +60,7 @@ const MusicLibraryControls = ({
   viewMode,
   setViewMode,
   showViewModeControls = true,
+  onOpenSmartTagger,
 }: MusicLibraryControlsProps) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -141,6 +143,27 @@ const MusicLibraryControls = ({
               height: 44,
             }}
           />
+          {onOpenSmartTagger && (
+            <IconButton
+              accessibilityRole="button"
+              onIcon="sparkles-outline"
+              offIcon="sparkles-outline"
+              size={22}
+              variant="subtle"
+              onPress={onOpenSmartTagger}
+              animatePress
+              hapticFeedback="selection"
+              color={theme.onSecondaryContainer}
+              showShadow={false}
+              pressedBackgroundColor={theme.primaryContainer}
+              accessibilityLabel={t("music.ai-tagger-organize-action")}
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+              }}
+            />
+          )}
           <IconButton
             accessibilityRole="button"
             isOn={filtersActive}

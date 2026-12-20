@@ -82,6 +82,8 @@ Extend existing files when responsibility is unchanged. Create a focused file wh
 | `services/music/playbackHistoryStore.ts` | Playback event tracking, aggregates, and listening-history queries                   |
 | `services/music/smartPlaylistStore.ts`   | Saved smart-playlist rule persistence                                                |
 | `services/music/artist/artistLookup.ts`         | MusicBrainz artist lookup, confidence checks, rate limiting, and persistent cache    |
+| `services/music/ai-tagging/`       | AI Smart Tagger: filename cleanup, prompt/validation, queue, override + record stores |
+| `contexts/MusicTaggingContext.tsx` | Root Smart Tagger sheet host and track-action entry points                             |
 | `components/sensor/`                       | Sensor Toolkit tools, shared measurement UI, sensor subscriptions, and local history |
 | `components/sensor/SensorHelp.tsx`         | Reusable offline help button, diagrams, and localized sensor guide modal             |
 | `components/utilities/`                    | Device & System screens, utility hub, and offline help                               |
@@ -205,6 +207,7 @@ Read only the relevant subsection and matching PROJECT_CONTEXT.md section before
 - Keep artwork/metadata presentation separate from raw track IDs and paths. Visualizer sampling stops when hidden or playback stops; preserve quality settings.
 - Preserve playlist metadata snapshots for missing tracks; skip unavailable tracks during playback. M3U imports accept local file/content URIs and are capped at 2 MB.
 - Artist lookup occurs after playback starts for missing/placeholder artists; never transmit local paths. Preserve confidence checks, rate limits, successful-match cache and provider backoff.
+- AI Smart Tagger (`services/music/ai-tagging/`, `contexts/MusicTaggingContext.tsx`) reuses the AI Assistant engine through `generateTaggingText` on `AIAssistantContext` — never add a second inference engine, model load, or concurrent generation. The AI suggestion is generated first when a model is installed (deterministic filename cleanup is supplied as a candidate/fallback, and online artist verification precedes generation when that setting is on); never apply unvalidated model output. Approved corrections are stored only as `music_metadata_overrides` keyed by track URI; never rename files or rewrite embedded tags. `useMusicLibrary` is the central override-resolution point — do not duplicate override logic in cards, playlists or the player. Suggestions are fingerprint-guarded (URI + metadata + model + prompt version), persisted incrementally, and interrupted records are marked failed on startup rather than auto-resumed.
 - Use Radio Browser and bundled `utils/additionalStations.ts` records; preserve assigned fallback artwork and `themelo-` IDs. Keep Burmese mode free of international filters. Guard overlapping pagination requests.
 
 ### Media Tools

@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import MarqueeText from "@/components/MarqueeText";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
@@ -9,7 +10,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import TouchableOpacity from "@/components/PressedButton";
 import { ActivityIndicator } from "react-native";
-import { formatMusicTrackTitle } from "./musicLibraryUtils";
+import { getMusicDisplayTitle } from "./musicLibraryUtils";
 import MusicTrackArtwork from "./MusicTrackArtwork";
 import AnimatedFavouriteIcon from "@/components/animations/AnimatedFavouriteIcon";
 import PlaybackIndicator from "@/components/animations/PlaybackIndicator";
@@ -40,6 +41,13 @@ type MusicTrackCardProps = {
   onPressTrack: (track: AudioTrack) => void;
   onToggleFavoriteTrack: (uri: string) => void;
   onMoreActions: (track: AudioTrack) => void;
+  /**
+   * Selection contexts (e.g. playlist add-songs picker): when defined, the
+   * card acts as a selectable row — selected highlight + check badge, no
+   * press-loading spinner, and the ⋯ menu can be hidden.
+   */
+  isSelected?: boolean;
+  hideMoreActions?: boolean;
 };
 
 function MusicTrackCard(props: MusicTrackCardProps) {
@@ -57,7 +65,10 @@ function MusicTrackCard(props: MusicTrackCardProps) {
     onPressTrack,
     onToggleFavoriteTrack,
     onMoreActions,
+    isSelected,
+    hideMoreActions = false,
   } = props;
+  const selectionMode = isSelected !== undefined;
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { motionPreferences, reducedMotion } = useInteractionPreferences();
@@ -68,7 +79,8 @@ function MusicTrackCard(props: MusicTrackCardProps) {
   const playRequestActiveRef = useRef(false);
   const [pressedLoading, setPressedLoading] = useState(false);
   const showLoading = isLoading || pressedLoading;
-  const isHighlighted = isCurrent && (isPlaying || isLoading);
+  const isHighlighted =
+    (isCurrent && (isPlaying || isLoading)) || isSelected === true;
   const highlightProgress = useSharedValue(isHighlighted ? 1 : 0);
   const cardAnimatedStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
@@ -89,7 +101,10 @@ function MusicTrackCard(props: MusicTrackCardProps) {
     () => onMoreActions(track),
     [onMoreActions, track],
   );
-  const displayTitle = formatMusicTrackTitle(track.title);
+  const displayTitle = getMusicDisplayTitle(
+    track.title,
+    track.metadataOverridden === true,
+  );
   const artistName = !track.artist ? t("music.unknown-artist") : track.artist;
 
   useEffect(() => {
@@ -103,6 +118,10 @@ function MusicTrackCard(props: MusicTrackCardProps) {
   }, [highlightProgress, isHighlighted, motionSettings.activeTrackTransitions]);
 
   const handlePress = async () => {
+    if (selectionMode) {
+      onPress();
+      return;
+    }
     if (isCurrent && isPlaying) {
       await onPress();
       return;
@@ -135,9 +154,13 @@ function MusicTrackCard(props: MusicTrackCardProps) {
         {
           width: layout === "grid" ? "48%" : "100%",
           minWidth: 0,
-          borderWidth: isCurrent && !isHighlighted ? 1 : 0,
+          borderWidth: isSelected
+            ? 1.5
+            : isCurrent && !isHighlighted
+              ? 1
+              : 0,
           borderRadius: 14,
-          borderColor: theme.outlineVariant,
+          borderColor: isSelected ? theme.primary : theme.outlineVariant,
           paddingHorizontal: layout === "grid" ? 6 : 4,
           paddingVertical: layout === "grid" ? 6 : 8,
           flexDirection: layout === "grid" ? "column" : "row",
@@ -149,9 +172,15 @@ function MusicTrackCard(props: MusicTrackCardProps) {
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={`${displayTitle}, ${artistName}`}
-        accessibilityState={{ selected: isCurrent, busy: showLoading }}
+        accessibilityState={{
+          selected: isCurrent || isSelected === true,
+          busy: showLoading,
+          checked: selectionMode ? isSelected === true : undefined,
+        }}
         onPressIn={() => {
-          if (!isCurrent || !isPlaying) setPressedLoading(true);
+          if (!selectionMode && (!isCurrent || !isPlaying)) {
+            setPressedLoading(true);
+          }
         }}
         onPressOut={() => {
           requestAnimationFrame(() => {
@@ -273,6 +302,14 @@ function MusicTrackCard(props: MusicTrackCardProps) {
           gap: 0,
         }}
       >
+        {isSelected ? (
+          <Ionicons
+            name="checkmark-circle"
+            size={22}
+            color={theme.primary}
+            accessibilityElementsHidden
+          />
+        ) : null}
         {showLoading ? (
           <ActivityIndicator size="small" color={theme.onPrimaryContainer} />
         ) : null}
@@ -306,19 +343,21 @@ function MusicTrackCard(props: MusicTrackCardProps) {
             color={isFavorite ? theme.error : theme.onBackground}
           />
         </TouchableOpacity>
-        <IconButton
-          onIcon="ellipsis-vertical"
-          offIcon="ellipsis-vertical"
-          size={20}
-          accessibilityLabel={t("music.track-actions")}
-          onPress={onOpenActions}
-          animatePress
-          hapticFeedback="light"
-          showShadow={false}
-          pressedBackgroundColor={theme.primaryContainer}
-          color={theme.onBackground}
-          touchTargetSize={44}
-        />
+        {!hideMoreActions && (
+          <IconButton
+            onIcon="ellipsis-vertical"
+            offIcon="ellipsis-vertical"
+            size={20}
+            accessibilityLabel={t("music.track-actions")}
+            onPress={onOpenActions}
+            animatePress
+            hapticFeedback="light"
+            showShadow={false}
+            pressedBackgroundColor={theme.primaryContainer}
+            color={theme.onBackground}
+            touchTargetSize={44}
+          />
+        )}
       </ThemedView>
     </Animated.View>
   );

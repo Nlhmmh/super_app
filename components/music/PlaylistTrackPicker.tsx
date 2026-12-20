@@ -1,13 +1,11 @@
 import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
-import PressedButton from "@/components/PressedButton";
-import { TextType,ThemedText } from "@/components/ThemedText";
+import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import type { useMusicLibrary } from "@/components/music/useMusicLibrary";
 import MusicLibraryControls from "@/components/music/MusicLibraryControls";
-import { useTheme } from "@/theme/ThemeContext";
-import { Ionicons } from "@expo/vector-icons";
-import { useMemo } from "react";
+import MusicTrackCard from "@/components/music/MusicTrackCard";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList } from "react-native";
 import PlaylistEmptyMessage from "./PlaylistEmptyMessage";
@@ -30,10 +28,24 @@ export default function PlaylistTrackPicker({
   onToggleTrack: (uri: string) => void;
 }) {
   const { t } = useTranslation();
-  const { theme } = useTheme();
   const selection = useMemo(
     () => new Set(selectedTrackUris),
     [selectedTrackUris],
+  );
+  const favoriteUris = useMemo(
+    () => new Set(library.favoriteTrackUris),
+    [library.favoriteTrackUris],
+  );
+  const toggleFavoriteTrack = library.toggleFavoriteTrack;
+  const handleToggleFavorite = useCallback(
+    (uri: string) => {
+      void toggleFavoriteTrack(uri);
+    },
+    [toggleFavoriteTrack],
+  );
+  const handlePressTrack = useCallback(
+    (track: { uri: string }) => onToggleTrack(track.uri),
+    [onToggleTrack],
   );
   return (
     <CustomModal
@@ -90,52 +102,25 @@ export default function PlaylistTrackPicker({
               style={{ flex: 1 }}
               contentContainerStyle={{ gap: 8, paddingBottom: 8 }}
               keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => {
-                const selected = selection.has(item.uri);
-                return (
-                  <PressedButton
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.title}, ${item.artist || t("music.unknown-artist")}`}
-                    accessibilityState={{ selected }}
-                    onPress={() => onToggleTrack(item.uri)}
-                    style={{
-                      minHeight: 44,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: 12,
-                      borderRadius: 14,
-                      borderWidth: 1,
-                      borderColor: theme.outline,
-                      backgroundColor: theme.primaryContainer,
-                    }}
-                  >
-                    <Ionicons
-                      name={selected ? "checkbox" : "square-outline"}
-                      size={22}
-                      color={
-                        selected ? theme.primary : theme.onPrimaryContainer
-                      }
-                    />
-                    <ThemedView style={{ flex: 1 }}>
-                      <ThemedText
-                        bold
-                        numberOfLines={1}
-                        style={{ color: theme.onPrimaryContainer }}
-                      >
-                        {item.title}
-                      </ThemedText>
-                      <ThemedText
-                        type={TextType.SM}
-                        numberOfLines={1}
-                        style={{ color: theme.onPrimaryContainer }}
-                      >
-                        {item.artist || t("music.unknown-artist")}
-                      </ThemedText>
-                    </ThemedView>
-                  </PressedButton>
-                );
-              }}
+              renderItem={({ item }) => (
+                <MusicTrackCard
+                  track={item}
+                  layout="list"
+                  isCurrent={false}
+                  isPlaying={false}
+                  isLoading={false}
+                  isFavorite={favoriteUris.has(item.uri)}
+                  favoritesLoaded={library.favoritesLoaded}
+                  isVisible
+                  animateEntrance={false}
+                  entranceDelay={0}
+                  isSelected={selection.has(item.uri)}
+                  hideMoreActions
+                  onPressTrack={handlePressTrack}
+                  onToggleFavoriteTrack={handleToggleFavorite}
+                  onMoreActions={() => undefined}
+                />
+              )}
               ListEmptyComponent={
                 <PlaylistEmptyMessage
                   title={t("music.library-tracks-empty-title")}

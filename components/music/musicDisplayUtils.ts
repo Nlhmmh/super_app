@@ -1,3 +1,22 @@
+/**
+ * Title for display. User-approved Smart Tagger overrides are stored in
+ * canonical `Artist - Song Title` form and must be shown verbatim;
+ * filename-derived titles keep the existing cleanup formatting.
+ */
+export const getMusicDisplayTitle = (
+  title: string | null | undefined,
+  metadataOverridden?: boolean,
+): string => {
+  if (metadataOverridden && typeof title === "string" && title.trim()) {
+    return title
+      .trim()
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  return getMusicTrackTitle(title);
+};
+
 export const getMusicTrackTitle = (
   title: string | null | undefined,
   filenameFallback?: string,

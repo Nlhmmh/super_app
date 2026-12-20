@@ -20,6 +20,7 @@ import { WeatherAstronomyProvider } from "@/contexts/WeatherAstronomyContext";
 import { DownloadManagerProvider } from "@/contexts/DownloadManagerContext";
 import { InteractionPreferencesProvider } from "@/contexts/InteractionPreferencesContext";
 import { AIAssistantProvider } from "@/contexts/AIAssistantContext";
+import { MusicTaggingProvider } from "@/contexts/MusicTaggingContext";
 
 export default function StackLayout() {
   useEffect(() => {
@@ -63,6 +64,7 @@ function AppContent() {
                 <FeaturePreferencesProvider>
                   <WeatherAstronomyProvider>
                     <AIAssistantProvider>
+                      <MusicTaggingProvider>
                       <View style={{ flex: 1 }}>
                         <SafeAreaView
                           edges={["top", "bottom"]}
@@ -107,6 +109,7 @@ function AppContent() {
                         </SafeAreaView>
                         <MusicPlaybackOverlayContainer />
                       </View>
+                      </MusicTaggingProvider>
                     </AIAssistantProvider>
                   </WeatherAstronomyProvider>
                 </FeaturePreferencesProvider>

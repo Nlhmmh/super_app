@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from "react";
@@ -11,12 +12,15 @@ import type {
   AiConversation,
   AiGenerationMetrics,
   AiInferenceStatus,
+  AiMessage,
   AiModelRecord,
   AiReasoningRecord,
   AiRuntimeInfo,
   AiStoredMessage,
   AiStreamingState,
 } from "@/utils/ai-assistant/types";
+import { GenerationController } from "@/services/ai-assistant/inference/GenerationController";
+import { stopAndWaitForReply } from "@/services/ai-assistant/inference/stopAndWaitForReply";
 import {
   getConversations,
   removeConversation,
@@ -67,6 +71,15 @@ type AIAssistantContextValue = {
   refreshModels: () => Promise<void>;
   resetModelDownloadProgress: () => void;
   modelManager: ModelManager;
+  /**
+   * One bounded, thinking-disabled generation on the already-loaded model,
+   * serialized through the same AssistantActivity lock as chat. Used by the
+   * Music AI Smart Tagger; throws while a chat response is in progress.
+   */
+  generateTaggingText: (
+    messages: readonly AiMessage[],
+  ) => Promise<{ text: string; status: "complete" | "incomplete" | "cancelled" }>;
+  stopTaggingGeneration: () => Promise<void>;
 };
 
 const AIAssistantContext = createContext<AIAssistantContextValue | null>(null);
@@ -128,6 +141,61 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
     await removeMessage(id);
   }, []);
 
+  const taggingController = useMemo(
+    () => new GenerationController(engine),
+    [engine],
+  );
+  const taggingRunRef = useRef<Promise<void> | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const generateTaggingText = useCallback(
+    async (
+      messages: readonly AiMessage[],
+    ): Promise<{ text: string; status: "complete" | "incomplete" | "cancelled" }> => {
+      const release = activity.acquire("generation");
+      let finalText = "";
+      let finalStatus: "complete" | "incomplete" | "cancelled" = "incomplete";
+      const run = taggingController
+        .generate(
+          messages,
+          {
+            temperature: 0.1,
+            topP: 0.9,
+            topK: 40,
+            maxTokens: 384,
+            repetitionPenalty: 1.05,
+            threads: settingsRef.current.threads,
+            thinkingMode: "disabled",
+            includeDiagnostics: false,
+          },
+          (update) => {
+            finalText = update.text;
+            if (update.status === "complete") finalStatus = "complete";
+            else if (update.status === "cancelled") finalStatus = "cancelled";
+            else if (update.status !== "generating") finalStatus = "incomplete";
+          },
+        )
+        .finally(() => {
+          taggingRunRef.current = null;
+          release();
+        });
+      taggingRunRef.current = run.then(() => undefined);
+      await run;
+      return { text: finalText, status: finalStatus };
+    },
+    [activity, taggingController],
+  );
+
+  const stopTaggingGeneration = useCallback(
+    () =>
+      stopAndWaitForReply(
+        () => taggingController.stop(),
+        taggingRunRef.current,
+      ),
+    [taggingController],
+  );
+
   const value = useMemo(
     () => ({
       ready,
@@ -158,8 +226,12 @@ export function AIAssistantProvider({ children }: PropsWithChildren) {
       refreshModels,
       resetModelDownloadProgress,
       modelManager,
+      generateTaggingText,
+      stopTaggingGeneration,
     }),
     [
+      generateTaggingText,
+      stopTaggingGeneration,
       ready,
       status,
       settings,

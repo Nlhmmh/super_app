@@ -12,6 +12,7 @@ import {
   Platform,
   type FlatListProps,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import MusicTrackCard from "./MusicTrackCard";
 import MusicTrackActionsSheet from "./MusicTrackActionsSheet";
@@ -53,6 +54,7 @@ type MusicLibraryListProps = {
   onRetryEmpty: () => void;
   onRetryWithTracks: () => void;
   onLoadMore: () => void;
+  hasMoreTracks?: boolean;
   onPressTrack: (track: AudioTrack) => void;
   onPlayNext: (track: AudioTrack) => void;
   onAddToQueue: (track: AudioTrack) => void;
@@ -82,6 +84,7 @@ const MusicLibraryList = ({
   onRetryEmpty,
   onRetryWithTracks,
   onLoadMore,
+  hasMoreTracks,
   onPressTrack,
   onPlayNext,
   onAddToQueue,
@@ -279,11 +282,55 @@ const MusicLibraryList = ({
             )
           }
           ListFooterComponent={
-            scanning && tracks.length > 0 ? (
-              <ThemedView style={{ padding: 16 }}>
+            tracks.length === 0 ? undefined : scanning ? (
+              <ThemedView
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                  padding: 16,
+                }}
+              >
                 <ActivityIndicator color={theme.primary} />
+                <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+                  {t("music.list-loading-more")}
+                </ThemedText>
               </ThemedView>
-            ) : undefined
+            ) : hasMoreTracks ? (
+              <ThemedView
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                  padding: 16,
+                }}
+              >
+                <ActivityIndicator size="small" color={theme.primary} />
+                <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+                  {t("music.list-loading-more")}
+                </ThemedText>
+              </ThemedView>
+            ) : (
+              <ThemedView
+                style={{
+                  alignItems: "center",
+                  gap: 4,
+                  paddingVertical: 20,
+                  paddingHorizontal: 16,
+                }}
+              >
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={20}
+                  color={theme.textTint}
+                />
+                <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+                  {t("music.list-end-count", { count: tracks.length })}
+                </ThemedText>
+              </ThemedView>
+            )
           }
           ListHeaderComponent={
             error && totalTrackCount > 0 ? (

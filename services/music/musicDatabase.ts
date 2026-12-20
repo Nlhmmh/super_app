@@ -54,6 +54,38 @@ const SCHEMA = `
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS music_metadata_overrides (
+    track_uri TEXT PRIMARY KEY NOT NULL,
+    original_title TEXT,
+    original_artist TEXT,
+    original_album TEXT,
+    override_title TEXT,
+    override_artist TEXT,
+    override_album TEXT,
+    metadata_source TEXT NOT NULL,
+    model_id TEXT,
+    input_fingerprint TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS music_tagging_records (
+    id TEXT PRIMARY KEY NOT NULL,
+    track_uri TEXT NOT NULL,
+    model_id TEXT,
+    status TEXT NOT NULL,
+    input_fingerprint TEXT NOT NULL,
+    suggested_title TEXT,
+    suggested_artist TEXT,
+    suggested_album TEXT,
+    confidence_json TEXT,
+    error_code TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS music_tagging_records_track
+    ON music_tagging_records(track_uri, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS music_tagging_records_status
+    ON music_tagging_records(status, updated_at DESC);
 `;
 
 export const getMusicDatabase = retryableInitialization(async () => {

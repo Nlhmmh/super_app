@@ -99,6 +99,19 @@ type AudioPlayerContextValue = {
   moveQueueTrack: (fromUri: string, toIndex: number) => Promise<void>;
   setVisualizerVisible: (visible: boolean) => void;
   updateTrackArtist: (uri: string, artist: string, artwork?: string) => void;
+  /**
+   * Apply display metadata (title/artist/album) to queued/current tracks
+   * without reloading or seeking playback. Used by AI Smart Tagger overrides.
+   */
+  updateTrackMetadata: (
+    uri: string,
+    fields: {
+      title?: string | null;
+      artist?: string | null;
+      album?: string | null;
+      metadataOverridden?: boolean;
+    },
+  ) => void;
   clearCurrentStation: () => Promise<void>;
 };
 
@@ -484,6 +497,71 @@ export function AudioPlayerProvider({
       saveCurrentStation,
       setLockScreenControls,
     ],
+  );
+
+  const updateTrackMetadata = useCallback(
+    (
+      uri: string,
+      fields: {
+        title?: string | null;
+        artist?: string | null;
+        album?: string | null;
+        metadataOverridden?: boolean;
+      },
+    ) => {
+      if (!uri) return;
+      // A defined value patches the field (null/blank clears it, restoring
+      // the underlying filename/unknown fallback); undefined leaves it.
+      const patchField = (value: string | null | undefined) =>
+        value === undefined
+          ? undefined
+          : typeof value === "string" && value.trim()
+            ? value.trim()
+            : null;
+      const patch: Partial<AudioTrack> = {};
+      const title = patchField(fields.title);
+      if (title !== undefined) {
+        patch.title = title ?? undefined;
+        // Approved titles are shown verbatim (`Artist - Song Title`).
+        patch.metadataOverridden =
+          fields.metadataOverridden !== undefined
+            ? fields.metadataOverridden
+            : title !== null;
+      }
+      const artist = patchField(fields.artist);
+      if (artist !== undefined) patch.artist = artist ?? undefined;
+      const album = patchField(fields.album);
+      if (album !== undefined) patch.album = album ?? undefined;
+      if (Object.keys(patch).length === 0) return;
+      const applyPatch = (tracks: AudioTrack[]) =>
+        tracks.map((track) =>
+          track.uri === uri ? { ...track, ...patch } : track,
+        );
+      const updatedQueue = applyPatch(queueRef.current);
+      if (
+        updatedQueue.some((track, index) => track !== queueRef.current[index])
+      ) {
+        queueRef.current = updatedQueue;
+        setQueue(updatedQueue);
+      }
+      const updatedOriginalQueue = applyPatch(originalQueueRef.current);
+      if (
+        updatedOriginalQueue.some(
+          (track, index) => track !== originalQueueRef.current[index],
+        )
+      ) {
+        originalQueueRef.current = updatedOriginalQueue;
+      }
+      const current = currentTrackRef.current;
+      if (current?.uri !== uri) return;
+      const updatedTrack = { ...current, ...patch };
+      setCurrentTrack(updatedTrack);
+      if (getActiveMetadataTrack()?.uri === uri) {
+        setLockScreenControls(updatedTrack);
+      }
+      void saveCurrentStation(updatedTrack);
+    },
+    [getActiveMetadataTrack, saveCurrentStation, setLockScreenControls],
   );
 
   const loadTrack = useCallback(
@@ -1567,6 +1645,7 @@ export function AudioPlayerProvider({
       moveQueueTrack,
       setVisualizerVisible,
       updateTrackArtist,
+      updateTrackMetadata,
       clearCurrentStation: clearCurrentStationAndPlayer,
     }),
     [
@@ -1601,6 +1680,7 @@ export function AudioPlayerProvider({
       moveQueueTrack,
       setVisualizerVisible,
       updateTrackArtist,
+      updateTrackMetadata,
       clearCurrentStationAndPlayer,
     ],
   );

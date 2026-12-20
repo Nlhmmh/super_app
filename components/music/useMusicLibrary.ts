@@ -17,7 +17,6 @@ import {
   indexTrack,
   INDEX_PUBLISH_BATCH_SIZE,
   INITIAL_TRACK_PAGE_SIZE,
-  isInRecordingFolder,
   LIBRARY_CACHE_MAX_AGE,
   mapMediaAsset,
   mergeTracks,
@@ -25,14 +24,16 @@ import {
   MUSIC_LIBRARY_CACHE_KEY,
   parseMusicLibraryCache,
   SCAN_TRACK_PAGE_SIZE,
-  SHORT_TRACK_FILTER_SECONDS,
-  THIRTY_SECOND_TRACK_FILTER_SECONDS,
+  filterMusicTracks,
+  sortMusicTracks,
   type IndexedMusicTrack,
   type MusicSort,
   type MusicLibraryCache,
 } from "./musicLibraryUtils";
 import { lookupMusicArtist } from "@/services/music/artist/artistLookup";
 import { isUnknownArtist } from "@/utils/musicMetadata";
+import { useMetadataOverrides } from "@/hooks/music/useMetadataOverrides";
+import { applyMetadataOverride } from "@/services/music/ai-tagging/metadataOverrideStore";
 
 export const useMusicLibrary = () => {
   const { t } = useTranslation();
@@ -60,6 +61,9 @@ export const useMusicLibrary = () => {
   const [appIsActive, setAppIsActive] = useState(
     AppState.currentState === null || AppState.currentState === "active",
   );
+  const { overrides } = useMetadataOverrides();
+  const overridesRef = useRef(overrides);
+  overridesRef.current = overrides;
   const deferredSearchText = useDeferredValue(searchText);
   const deferredSortMode = useDeferredValue(sortMode);
   const libraryTracksRef = useRef<IndexedMusicTrack[]>([]);
@@ -449,32 +453,22 @@ export const useMusicLibrary = () => {
     }
   };
 
-  const tracks = useMemo(() => mergeTracks(libraryTracks), [libraryTracks]);
+  // Central metadata resolution: user-approved overrides (priority 1) are
+  // applied here so search, sorting, grouping and cards all show the same
+  // corrected metadata, while cached/scanned tracks keep original values.
+  const tracks = useMemo(
+    () =>
+      mergeTracks(libraryTracks).map((track) =>
+        indexTrack(applyMetadataOverride(track, overrides.get(track.uri))),
+      ),
+    [libraryTracks, overrides],
+  );
   const favoriteUriSet = useMemo(
     () => new Set(favoriteTrackUris),
     [favoriteTrackUris],
   );
   const sortedTracks = useMemo(
-    () =>
-      [...tracks].sort((a, b) => {
-        if (
-          deferredSortMode === "name-asc" ||
-          deferredSortMode === "name-desc"
-        ) {
-          const nameOrder = (a.title || "").localeCompare(
-            b.title || "",
-            undefined,
-            {
-              numeric: true,
-              sensitivity: "base",
-            },
-          );
-          return deferredSortMode === "name-asc" ? nameOrder : -nameOrder;
-        }
-        const dateDifference =
-          Number(a.creationTime || 0) - Number(b.creationTime || 0);
-        return deferredSortMode === "newest" ? -dateDifference : dateDifference;
-      }),
+    () => sortMusicTracks(tracks, deferredSortMode),
     [deferredSortMode, tracks],
   );
   const favoriteTracks = useMemo(
@@ -482,32 +476,17 @@ export const useMusicLibrary = () => {
     [favoriteUriSet, sortedTracks],
   );
 
-  const visibleTracks = useMemo(() => {
-    const query = deferredSearchText.trim().toLocaleLowerCase();
-    return sortedTracks.filter((track) => {
-      if (showFavoritesOnly && !favoriteUriSet.has(track.uri)) return false;
-      if (
-        hideShortTracks &&
-        typeof track.duration === "number" &&
-        track.duration > 0 &&
-        track.duration < SHORT_TRACK_FILTER_SECONDS
-      ) {
-        return false;
-      }
-      if (
-        hideTracksUnder30Seconds &&
-        typeof track.duration === "number" &&
-        track.duration > 0 &&
-        track.duration < THIRTY_SECOND_TRACK_FILTER_SECONDS
-      ) {
-        return false;
-      }
-      if (hideCallRecordings && isInRecordingFolder(track.uri)) {
-        return false;
-      }
-      return track.searchIndex.includes(query);
-    });
-  }, [
+  const visibleTracks = useMemo(
+    () =>
+      filterMusicTracks(sortedTracks, {
+        query: deferredSearchText,
+        showFavoritesOnly,
+        favoriteUris: favoriteUriSet,
+        hideShortTracks,
+        hideTracksUnder30Seconds,
+        hideCallRecordings,
+      }),
+    [
     deferredSearchText,
     favoriteUriSet,
     hideCallRecordings,
@@ -524,6 +503,8 @@ export const useMusicLibrary = () => {
 
   const lookupArtistForTrack = useCallback(
     (track: AudioTrack) => {
+      // A user-approved override outranks artist lookup; never overwrite it.
+      if (overridesRef.current.get(track.uri)?.overrideArtist) return;
       if (!isUnknownArtist(track.artist) && track.artwork) return;
       if (!appIsActive) {
         console.info("Skipping artist lookup: app is not active.");
@@ -618,6 +599,7 @@ export const useMusicLibrary = () => {
   return {
     libraryTracks,
     tracks,
+    hasMetadataOverride: (uri: string) => overrides.has(uri),
     lookupArtistForTrack,
     favoriteTracks,
     favoriteTrackUris,
