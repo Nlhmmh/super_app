@@ -36,7 +36,9 @@ import { isUnknownArtist } from "@/utils/musicMetadata";
 import { useMetadataOverrides } from "@/hooks/music/useMetadataOverrides";
 import { applyMetadataOverride } from "@/services/music/ai-tagging/metadataOverrideStore";
 
-export const useMusicLibrary = () => {
+// passive: reuse the cached index and never re-verify or rescan the media
+// library (used by screens that only need track data, e.g. Playlists).
+export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {}) => {
   const { t } = useTranslation();
   const { updateTrackArtist } = useAudioPlayer();
   const [libraryTracks, setLibraryTracks] = useState<IndexedMusicTrack[]>([]);
@@ -308,10 +310,11 @@ export const useMusicLibrary = () => {
         setPermissionGranted(permission.granted);
         setCanAskPermission(permission.canAskAgain);
         if (permission.granted) {
-          let needsRefresh =
-            Date.now() - cacheUpdatedAtRef.current >= LIBRARY_CACHE_MAX_AGE ||
-            libraryTracksRef.current.length === 0;
-          if (!needsRefresh) {
+          let needsRefresh = passive
+            ? libraryTracksRef.current.length === 0
+            : Date.now() - cacheUpdatedAtRef.current >= LIBRARY_CACHE_MAX_AGE ||
+              libraryTracksRef.current.length === 0;
+          if (!needsRefresh && !passive) {
             try {
               needsRefresh = await cachedIndexHasChanged();
             } catch (refreshError) {
@@ -361,10 +364,10 @@ export const useMusicLibrary = () => {
         clearTimeout(libraryCacheSaveTimeoutRef.current);
       }
     };
-  }, [cachedIndexHasChanged, scanMusicLibrary]);
+  }, [cachedIndexHasChanged, passive, scanMusicLibrary]);
 
   useEffect(() => {
-    if (Platform.OS !== "android") return;
+    if (Platform.OS !== "android" || passive) return;
     let active = true;
     const appStateSubscription = AppState.addEventListener(
       "change",
@@ -423,10 +426,10 @@ export const useMusicLibrary = () => {
       active = false;
       appStateSubscription.remove();
     };
-  }, [cachedIndexHasChanged, scanMusicLibrary]);
+  }, [cachedIndexHasChanged, passive, scanMusicLibrary]);
 
   useEffect(() => {
-    if (Platform.OS !== "android" || !permissionGranted) return;
+    if (Platform.OS !== "android" || !permissionGranted || passive) return;
     const subscription = MediaLibrary.addListener(() => {
       if (mediaChangeTimeoutRef.current) {
         clearTimeout(mediaChangeTimeoutRef.current);
@@ -437,7 +440,7 @@ export const useMusicLibrary = () => {
       }, 500);
     });
     return () => subscription.remove();
-  }, [permissionGranted, scanMusicLibrary]);
+  }, [passive, permissionGranted, scanMusicLibrary]);
 
   const requestMusicPermission = async () => {
     try {

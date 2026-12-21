@@ -1,6 +1,7 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomButton from "@/components/CustomButton";
 import IconButton from "@/components/IconButton";
+import MusicChartColumn from "@/components/music/MusicChartColumn";
 import MusicPageNav from "@/components/music/MusicPageNav";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
@@ -21,7 +22,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList } from "react-native";
 import Animated, {
   FadeInDown,
-  FadeInUp,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -350,44 +350,14 @@ export default function MusicWrappedScreen() {
                   }}
                 >
                   {months.map((seconds, index) => (
-                    <Animated.View
+                    <MusicChartColumn
                       key={`${year}-${index}`}
-                      entering={
-                        motionSettings.entranceAnimations
-                          ? FadeInUp.duration(
-                              motion.music.statisticRevealDuration,
-                            )
-                          : undefined
-                      }
-                      style={{
-                        flex: 1,
-                        alignItems: "center",
-                        justifyContent: "flex-end",
-                        height: "100%",
-                        gap: 4,
-                      }}
-                    >
-                      <Animated.View
-                        entering={
-                          motionSettings.entranceAnimations
-                            ? FadeInUp.duration(
-                                motion.music.statisticRevealDuration,
-                              )
-                            : undefined
-                        }
-                        style={{
-                          width: "74%",
-                          minHeight: seconds > 0 ? 5 : 2,
-                          height: `${Math.max(2, (seconds / maxMonthSeconds) * 100)}%`,
-                          borderTopLeftRadius: 5,
-                          borderTopRightRadius: 5,
-                          backgroundColor: theme.primary,
-                        }}
-                      />
-                      <ThemedText type={TextType.XSM}>
-                        {monthLabels[index]}
-                      </ThemedText>
-                    </Animated.View>
+                      index={index}
+                      listenedSeconds={seconds}
+                      ratio={seconds / maxMonthSeconds}
+                      label={monthLabels[index]}
+                      barWidth="74%"
+                    />
                   ))}
                 </ThemedView>
                 <ThemedText bold style={{ marginTop: 16 }}>

@@ -3,7 +3,6 @@ import MusicQueuePanel from "./MusicQueuePanel";
 import MusicPlaybackControls from "./MusicPlaybackControls";
 import MusicPlayerDisplay from "./MusicPlayerDisplay";
 import CustomModal from "@/components/CustomModal";
-import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import IconButton from "@/components/IconButton";
 import MarqueeText from "@/components/MarqueeText";
@@ -36,6 +35,7 @@ import { motion,resolveMusicMotionPreferences } from "@/theme/motion";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import type { AudioPlayer,AudioPlaylistLoopMode } from "expo-audio";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -53,6 +53,7 @@ FlatList,
 Pressable,
 ScrollView,
 Switch,
+useWindowDimensions,
 View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -138,6 +139,7 @@ const MusicPlayerOverlay = ({
 }: MusicPlayerOverlayProps) => {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const commonStyles = useCommonStyles();
   const { t } = useTranslation();
   const { hapticsEnabled, hapticsReady, motionPreferences, reducedMotion } =
@@ -537,9 +539,12 @@ const MusicPlayerOverlay = ({
   );
   const artist = track.artist || track.album || t("music.unknown-artist");
   const visualizerDisplaySize = Math.min(
-    Math.max(containerHeight - 420, 144),
-    220,
+    Math.max(containerHeight - 400, 160),
+    Math.max(160, windowWidth - 96),
+    260,
   );
+  const showBackdropArtwork =
+    expandedSettled && !!track.artwork && motionSettings.artworkAnimations;
 
   useEffect(() => {
     if (!playlistPickerOpen) return;
@@ -645,15 +650,33 @@ const MusicPlayerOverlay = ({
               paddingHorizontal: 12,
               paddingTop: 10,
               paddingBottom: 10,
-              backgroundColor: theme.secondary,
+              backgroundColor: theme.secondaryContainer,
               borderTopLeftRadius: 24,
               borderTopRightRadius: 24,
               overflow: "hidden",
-              ...(expanded ? commonStyles.lightShadow : commonStyles.shadow),
+              ...commonStyles.lightShadow,
             },
             sheetStyle,
           ]}
         >
+        {showBackdropArtwork && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+              expandedStyle,
+            ]}
+          >
+            <Image
+              source={{ uri: track.artwork }}
+              blurRadius={40}
+              contentFit="cover"
+              transition={motion.music.artworkCrossfadeDuration}
+              style={{ flex: 1, opacity: 0.22 }}
+              accessibilityElementsHidden
+            />
+          </Animated.View>
+        )}
         <Animated.View
           pointerEvents={expanded ? "none" : "auto"}
           style={[
@@ -674,8 +697,7 @@ const MusicPlayerOverlay = ({
               alignItems: "center",
               gap: 10,
               padding: 8,
-              borderRadius: 18,
-              backgroundColor: theme.secondaryContainer,
+              backgroundColor: "transparent",
               overflow: "hidden",
             }}
           >
@@ -774,10 +796,9 @@ const MusicPlayerOverlay = ({
           <ThemedView
             style={{
               flex: 1,
-              backgroundColor: theme.secondaryContainer,
-              borderRadius: 24,
-              paddingHorizontal: 20,
-              paddingBottom: 16,
+              backgroundColor: "transparent",
+              paddingHorizontal: 12,
+              paddingBottom: 12,
               overflow: "hidden",
             }}
           >
@@ -836,7 +857,7 @@ const MusicPlayerOverlay = ({
                   style={{
                     width: "100%",
                     textAlign: "center",
-                    color: theme.onSecondaryContainer,
+                    color: theme.textTint,
                   }}
                 >
                   {artist}
@@ -974,8 +995,7 @@ const MusicPlayerOverlay = ({
                   width: "100%",
                   flexDirection: "row",
                   alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
+                  justifyContent: "space-around",
                 }}
               >
                 <IconButton
@@ -983,20 +1003,18 @@ const MusicPlayerOverlay = ({
                   onIcon="information-circle-outline"
                   offIcon="information-circle-outline"
                   size={22}
-                  color={theme.onSurface}
+                  color={theme.onSecondaryContainer}
                   accessibilityLabel={t("music.track-details")}
                   onPress={() => setTrackDetailsOpen(true)}
                   animatePress
                   hapticFeedback="light"
-                  style={{ width: 44 }}
                 />
-
-                <CommonButton
-                  iconName="add-circle-outline"
-                  iconSize={20}
-                  text={t("music.add-to-playlist")}
-                  textType={TextType.SM}
-                  variant="primary"
+                <IconButton
+                  touchTargetSize={44}
+                  onIcon="add-circle-outline"
+                  offIcon="add-circle-outline"
+                  size={22}
+                  color={theme.onSecondaryContainer}
                   accessibilityLabel={t("music.add-to-playlist")}
                   onPress={() => {
                     setPlaylistActionFailed(false);
@@ -1004,55 +1022,32 @@ const MusicPlayerOverlay = ({
                   }}
                   animatePress
                   hapticFeedback="light"
-                  style={{
-                    minHeight: 44,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 8,
-                    paddingHorizontal: 16,
-                  }}
-                  iconColor={theme.onPrimaryContainer}
-                  bold
                 />
-
+                {queue.length > 1 && (
+                  <IconButton
+                    touchTargetSize={44}
+                    onIcon="list"
+                    offIcon="list-outline"
+                    size={22}
+                    color={theme.onSecondaryContainer}
+                    accessibilityLabel={t("music.playback-queue")}
+                    onPress={() => setQueueOpen(true)}
+                    animatePress
+                    hapticFeedback="light"
+                  />
+                )}
                 <IconButton
                   touchTargetSize={44}
                   onIcon="options-outline"
                   offIcon="options-outline"
                   size={22}
-                  color={theme.onSurface}
+                  color={theme.onSecondaryContainer}
                   accessibilityLabel={t("music.player-settings")}
                   onPress={() => setPlayerSettingsOpen(true)}
                   animatePress
                   hapticFeedback="light"
-                  style={{ width: 44 }}
                 />
               </ThemedView>
-
-              {queue.length > 1 && (
-                <CommonButton
-                  iconName="list-outline"
-                  iconSize={20}
-                  text={t("music.playback-queue")}
-                  textType={TextType.SM}
-                  variant="primary"
-                  accessibilityLabel={t("music.playback-queue")}
-                  onPress={() => setQueueOpen(true)}
-                  animatePress
-                  hapticFeedback="light"
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                    paddingHorizontal: 16,
-                    minHeight: 44,
-                  }}
-                  iconColor={theme.onPrimaryContainer}
-                  textColor={theme.onPrimaryContainer}
-                  bold
-                />
-              )}
               </Animated.ScrollView>
             </GestureDetector>
           </ThemedView>

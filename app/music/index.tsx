@@ -9,6 +9,7 @@ import { askNotificationPermission } from "@/utils/permission";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform } from "react-native";
+import { getMusicDatabase } from "@/services/music/musicDatabase";
 import { useFeatureUsage } from "@/features/useFeatureUsage";
 import { useMusicTaggingContextOptional } from "@/contexts/MusicTaggingContext";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
@@ -24,6 +25,12 @@ const MusicPlayerPage = () => {
     reducedMotion,
   );
   const library = useMusicLibrary();
+
+  // Warm the SQLite connection so Playlists and Insights open without the
+  // first-use database setup delay.
+  useEffect(() => {
+    void getMusicDatabase().catch(() => undefined);
+  }, []);
   const tagging = useMusicTaggingContextOptional();
 
   useEffect(() => {
@@ -189,11 +196,7 @@ const MusicPlayerPage = () => {
           <MusicLibraryControls
             searchText={library.searchText}
             setSearchText={library.handleSearchChange}
-            trackCount={
-              library.showFavoritesOnly
-                ? library.favoriteTracks.length
-                : library.tracks.length
-            }
+            trackCount={library.visibleTracks.length}
             sortMode={library.sortMode}
             sortOptions={library.sortOptions}
             onSortChange={library.handleSortChange}

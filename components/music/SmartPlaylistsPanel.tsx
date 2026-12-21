@@ -7,20 +7,23 @@ import {
   type SmartForm,
 } from "@/services/music/smartPlaylistRules";
 import CommonButton from "@/components/CommonButton";
+import MusicActionSheet from "@/components/music/MusicActionSheet";
+import PressedButton from "@/components/PressedButton";
 import CustomButton from "@/components/CustomButton";
-import CustomModal from "@/components/CustomModal";
 import IconButton from "@/components/IconButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import type { AudioTrack } from "@/contexts";
 import { useAudioPlayer } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
+import { motion, resolveMusicMotionPreferences, getStaggerDelay } from "@/theme/motion";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, ScrollView } from "react-native";
+import { ActivityIndicator, Alert, FlatList, ScrollView, useWindowDimensions } from "react-native";
+import Animated, { FadeInRight, LinearTransition } from "react-native-reanimated";
 import { useTranslation } from "react-i18next";
 import { askNotificationPermission } from "@/utils/permission";
 import {
@@ -56,7 +59,13 @@ export default function SmartPlaylistsPanel({
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const { hapticsEnabled, hapticsReady } = useInteractionPreferences();
+  const { hapticsEnabled, hapticsReady, motionPreferences, reducedMotion } =
+    useInteractionPreferences();
+  const motionSettings = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
+  const { height: windowHeight } = useWindowDimensions();
   const player = useAudioPlayer();
   const [savedPlaylists, setSavedPlaylists] = useState<SavedSmartPlaylist[]>(
     [],
@@ -283,77 +292,52 @@ export default function SmartPlaylistsPanel({
             }}
           />
         </ThemedView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <ThemedView style={{ flexDirection: "row", gap: 8 }}>
-            {PRESETS.map((preset) => (
-              <SmartPlaylistChip
-                key={preset.id}
-                icon={preset.icon}
-                name={t(`music.smart-${preset.id}`)}
-                description={t(`music.smart-${preset.id}-description`)}
-                onPress={() =>
-                  void openSmartPlaylist({
-                    kind: "preset",
-                    id: preset.id,
-                    name: t(`music.smart-${preset.id}`),
-                  })
-                }
-              />
-            ))}
-            {savedPlaylists.map((saved) => (
-              <ThemedView
-                key={saved.id}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  borderRadius: 18,
-                  backgroundColor: theme.secondaryContainer,
-                }}
-              >
-                <CommonButton
-                  iconName="options-outline"
-                  iconSize={17}
-                  text={saved.name}
-                  textType={TextType.SM}
-                  variant="secondary"
-                  accessibilityLabel={saved.name}
-                  onPress={() =>
-                    void openSmartPlaylist({
-                      kind: "saved",
-                      id: saved.id,
-                      name: saved.name,
-                    })
-                  }
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    paddingHorizontal: 10,
-                    minHeight: 44,
-                  }}
-                  iconColor={theme.onSecondaryContainer}
-                />
-                <IconButton
-                  onIcon="create-outline"
-                  offIcon="create-outline"
-                  size={16}
-                  accessibilityLabel={t("music.edit-smart-playlist")}
-                  onPress={() => editSaved(saved)}
-                  touchTargetSize={44}
-                  color={theme.onSecondaryContainer}
-                />
-                <IconButton
-                  onIcon="close"
-                  offIcon="close"
-                  size={16}
-                  accessibilityLabel={t("music.delete-smart-playlist")}
-                  onPress={() => void removeRule(saved.id)}
-                  touchTargetSize={44}
-                  color={theme.onSecondaryContainer}
-                />
-              </ThemedView>
-            ))}
-          </ThemedView>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 10, paddingRight: 4 }}
+        >
+          {PRESETS.map((preset, index) => (
+            <SmartPlaylistCard
+              key={preset.id}
+              index={index}
+              icon={preset.icon}
+              name={t(`music.smart-${preset.id}`)}
+              description={t(`music.smart-${preset.id}-description`)}
+              selected={selection?.kind === "preset" && selection.id === preset.id}
+              entrance={motionSettings.entranceAnimations}
+              onPress={() =>
+                void openSmartPlaylist({
+                  kind: "preset",
+                  id: preset.id,
+                  name: t(`music.smart-${preset.id}`),
+                })
+              }
+            />
+          ))}
+          {savedPlaylists.map((saved, index) => (
+            <SmartPlaylistCard
+              key={saved.id}
+              index={PRESETS.length + index}
+              icon="options-outline"
+              name={saved.name}
+              description={t("music.smart-custom-rule")}
+              selected={selection?.kind === "saved" && selection.id === saved.id}
+              entrance={motionSettings.entranceAnimations}
+              layoutAnimated={motionSettings.enabled}
+              onPress={() =>
+                void openSmartPlaylist({
+                  kind: "saved",
+                  id: saved.id,
+                  name: saved.name,
+                })
+              }
+              onEdit={() => editSaved(saved)}
+              onDelete={() => void removeRule(saved.id)}
+              editLabel={t("music.edit-smart-playlist")}
+              deleteLabel={t("music.delete-smart-playlist")}
+            />
+          ))}
         </ScrollView>
       </ThemedView>
 
@@ -367,122 +351,226 @@ export default function SmartPlaylistsPanel({
         onSave={() => void saveRule()}
       />
 
-      <CustomModal
+      <MusicActionSheet
         open={Boolean(selection)}
         onClose={() => {
           requestId.current++;
           setSelection(null);
         }}
-        centered
-        flexStart
-        title={selection?.name}
-        body={
-          <ThemedView style={{ height: 480, gap: 10 }}>
-            {loading ? (
-              <ActivityIndicator color={theme.primary} />
-            ) : (
-              <>
-                <ThemedView style={{ flexDirection: "row", gap: 8 }}>
-                  <CustomButton
-                    title={t("music.play-all")}
-                    onPress={() => void playSelected()}
-                    disabled={smartTracks.length === 0}
-                  />
-                  <CustomButton
-                    title={t("music.add-to-queue")}
-                    variant="secondary"
-                    onPress={() => void addSelected(false)}
-                    disabled={smartTracks.length === 0}
-                  />
-                  <CustomButton
-                    title={t("music.play-next")}
-                    variant="secondary"
-                    onPress={() => void addSelected(true)}
-                    disabled={smartTracks.length === 0}
-                  />
-                </ThemedView>
-                <FlatList
-                  data={smartTracks}
-                  keyExtractor={(track) => track.uri}
-                  renderItem={({ item, index }) => (
-                    <ThemedView
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 10,
-                        paddingVertical: 9,
-                        borderBottomWidth: 0.5,
-                        borderBottomColor: theme.outline,
-                      }}
-                    >
-                      {item.artwork ? (
-                        <Image
-                          source={{ uri: item.artwork }}
-                          style={{ width: 42, height: 42, borderRadius: 8 }}
-                        />
-                      ) : (
-                        <Ionicons
-                          name="musical-note"
-                          size={24}
-                          color={theme.onSecondaryContainer}
-                        />
-                      )}
-                      <ThemedView style={{ flex: 1 }}>
-                        <ThemedText bold numberOfLines={1}>
-                          {index + 1}. {item.title}
-                        </ThemedText>
-                        <ThemedText type={TextType.SM} numberOfLines={1}>
-                          {item.artist || t("music.unknown-artist")}
-                        </ThemedText>
-                      </ThemedView>
-                    </ThemedView>
-                  )}
-                  ListEmptyComponent={
-                    <ThemedText style={{ textAlign: "center", padding: 24 }}>
-                      {t("music.smart-no-matches")}
-                    </ThemedText>
-                  }
-                />
-              </>
+        header={
+          <ThemedView style={{ gap: 2 }}>
+            <ThemedText type={TextType.L} bold numberOfLines={2}>
+              {selection?.name}
+            </ThemedText>
+            {!loading && (
+              <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+                {t("music.playlist-summary", {
+                  count: smartTracks.length,
+                  duration: formatSmartDuration(smartTracks),
+                })}
+              </ThemedText>
             )}
           </ThemedView>
         }
-      />
+      >
+        <ThemedView style={{ gap: 10 }}>
+          {loading ? (
+            <ActivityIndicator color={theme.primary} style={{ padding: 32 }} />
+          ) : (
+            <>
+              <ThemedView style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                <CustomButton
+                  title={t("music.play-all")}
+                  onPress={() => void playSelected()}
+                  disabled={smartTracks.length === 0}
+                />
+                <CustomButton
+                  title={t("music.add-to-queue")}
+                  variant="secondary"
+                  onPress={() => void addSelected(false)}
+                  disabled={smartTracks.length === 0}
+                />
+                <CustomButton
+                  title={t("music.play-next")}
+                  variant="secondary"
+                  onPress={() => void addSelected(true)}
+                  disabled={smartTracks.length === 0}
+                />
+              </ThemedView>
+              <FlatList
+                data={smartTracks}
+                keyExtractor={(track) => track.uri}
+                style={{ maxHeight: windowHeight * 0.5 }}
+                initialNumToRender={12}
+                renderItem={({ item, index }) => (
+                  <ThemedView
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      paddingVertical: 6,
+                    }}
+                  >
+                    <ThemedText
+                      type={TextType.XSM}
+                      style={{ width: 22, textAlign: "center", color: theme.textTint }}
+                    >
+                      {index + 1}
+                    </ThemedText>
+                    {item.artwork ? (
+                      <Image
+                        source={{ uri: item.artwork }}
+                        style={{ width: 44, height: 44, borderRadius: 8 }}
+                        transition={motionSettings.enabled ? motion.music.artworkCrossfadeDuration : 0}
+                      />
+                    ) : (
+                      <ThemedView
+                        style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 8,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: theme.primaryContainer,
+                        }}
+                      >
+                        <Ionicons name="musical-note" size={20} color={theme.onPrimaryContainer} />
+                      </ThemedView>
+                    )}
+                    <ThemedView style={{ flex: 1, minWidth: 0 }}>
+                      <ThemedText bold numberOfLines={1}>
+                        {item.title}
+                      </ThemedText>
+                      <ThemedText type={TextType.SM} numberOfLines={1} style={{ color: theme.textTint }}>
+                        {item.artist || t("music.unknown-artist")}
+                      </ThemedText>
+                    </ThemedView>
+                  </ThemedView>
+                )}
+                ListEmptyComponent={
+                  <ThemedView style={{ alignItems: "center", gap: 8, padding: 28 }}>
+                    <Ionicons name="sparkles-outline" size={36} color={theme.textTint} />
+                    <ThemedText type={TextType.SM} style={{ textAlign: "center", color: theme.textTint }}>
+                      {t("music.smart-no-matches")}
+                    </ThemedText>
+                  </ThemedView>
+                }
+              />
+            </>
+          )}
+        </ThemedView>
+      </MusicActionSheet>
     </>
   );
 }
 
-function SmartPlaylistChip({
+const formatSmartDuration = (tracks: AudioTrack[]): string => {
+  const totalSeconds = tracks.reduce(
+    (sum, track) =>
+      sum + (typeof track.duration === "number" && track.duration > 0 ? track.duration : 0),
+    0,
+  );
+  const minutes = Math.round(totalSeconds / 60);
+  return minutes >= 60
+    ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+    : `${minutes}m`;
+};
+
+function SmartPlaylistCard({
+  index,
   icon,
   name,
   description,
+  selected,
+  entrance,
+  layoutAnimated = false,
   onPress,
+  onEdit,
+  onDelete,
+  editLabel,
+  deleteLabel,
 }: {
+  index: number;
   icon: keyof typeof Ionicons.glyphMap;
   name: string;
   description: string;
+  selected: boolean;
+  entrance: boolean;
+  layoutAnimated?: boolean;
   onPress: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  editLabel?: string;
+  deleteLabel?: string;
 }) {
   const { theme } = useTheme();
   return (
-    <CommonButton
-      iconName={icon}
-      iconSize={17}
-      text={name}
-      textType={TextType.SM}
-      variant="secondary"
-      accessibilityLabel={`${name}. ${description}`}
-      animatePress
-      hapticFeedback="selection"
-      onPress={onPress}
+    <Animated.View
+      entering={entrance && index < 8 ? FadeInRight.duration(motion.music.playlistTransitionDuration).delay(getStaggerDelay(index)) : undefined}
+      layout={layoutAnimated ? LinearTransition.springify().damping(20).stiffness(220) : undefined}
       style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        paddingHorizontal: 11,
-        minHeight: 44,
+        width: 168,
+        borderRadius: 16,
+        backgroundColor: selected ? theme.primaryContainer : theme.secondaryContainer,
       }}
-      iconColor={theme.onSecondaryContainer}
-    />
+    >
+      <PressedButton
+        accessibilityRole="button"
+        accessibilityLabel={`${name}. ${description}`}
+        accessibilityState={{ selected }}
+        animatePress
+        showShadow={false}
+        hapticFeedback="selection"
+        onPress={onPress}
+        style={{ padding: 12, gap: 4, minHeight: 96, backgroundColor: "transparent" }}
+      >
+        <ThemedView
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: selected ? theme.primary : theme.primaryContainer,
+          }}
+        >
+          <Ionicons
+            name={icon}
+            size={19}
+            color={selected ? theme.onPrimary : theme.onPrimaryContainer}
+          />
+        </ThemedView>
+        <ThemedText bold numberOfLines={1}>
+          {name}
+        </ThemedText>
+        <ThemedText type={TextType.XSM} numberOfLines={2} style={{ color: theme.textTint }}>
+          {description}
+        </ThemedText>
+      </PressedButton>
+      {onEdit && onDelete && (
+        <ThemedView
+          style={{ position: "absolute", top: 0, right: 0, flexDirection: "row", backgroundColor: "transparent" }}
+        >
+          <IconButton
+            onIcon="create-outline"
+            offIcon="create-outline"
+            size={16}
+            accessibilityLabel={editLabel}
+            onPress={onEdit}
+            touchTargetSize={44}
+            color={theme.onSecondaryContainer}
+          />
+          <IconButton
+            onIcon="close"
+            offIcon="close"
+            size={16}
+            accessibilityLabel={deleteLabel}
+            onPress={onDelete}
+            touchTargetSize={44}
+            color={theme.onSecondaryContainer}
+          />
+        </ThemedView>
+      )}
+    </Animated.View>
   );
 }

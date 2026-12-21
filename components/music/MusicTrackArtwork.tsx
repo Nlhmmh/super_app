@@ -8,7 +8,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -17,6 +17,10 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
+
+const VINYL_COAST_DEGREES = 28;
+const VINYL_COAST_MS = 700;
+const VINYL_GROOVE_RATIOS = [0.52, 0.6, 0.68, 0.76, 0.84, 0.92] as const;
 
 type ArtworkPresentationStyle = "static" | "vinyl";
 
@@ -76,7 +80,21 @@ export default function MusicTrackArtwork({
 
   useEffect(() => {
     cancelAnimation(rotation);
-    if (!canAnimateStyle) return;
+    if (presentationStyle !== "vinyl") {
+      rotation.value = 0; // never leave flat artwork tilted
+      return;
+    }
+    if (!canAnimateStyle) {
+      // Coast to a stop from the current angle instead of freezing abruptly;
+      // resuming continues from wherever the record settled.
+      if (rotation.value !== 0 && motionSettings.enabled) {
+        rotation.value = withTiming(rotation.value + VINYL_COAST_DEGREES, {
+          duration: VINYL_COAST_MS,
+          easing: Easing.out(Easing.cubic),
+        });
+      }
+      return () => cancelAnimation(rotation);
+    }
 
     rotation.value = withRepeat(
       withTiming(rotation.value + 360, {
@@ -89,7 +107,7 @@ export default function MusicTrackArtwork({
     return () => {
       cancelAnimation(rotation);
     };
-  }, [canAnimateStyle, rotation]);
+  }, [canAnimateStyle, motionSettings.enabled, presentationStyle, rotation]);
 
   const artworkContent = (
     <ArtworkContent
@@ -123,13 +141,18 @@ export default function MusicTrackArtwork({
             alignItems: "center",
             justifyContent: "center",
             backgroundColor: theme.onSurface,
-            borderWidth: 1,
+            borderWidth: StyleSheet.hairlineWidth,
             borderColor: theme.outline,
+            shadowColor: "#000",
+            shadowOpacity: 0.25,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 6,
           },
           artworkStyle,
         ]}
       >
-        {[0.25, 0.4, 0.55, 0.7, 0.85].map((ratio) => (
+        {VINYL_GROOVE_RATIOS.map((ratio, index) => (
           <View
             key={ratio}
             style={{
@@ -137,11 +160,22 @@ export default function MusicTrackArtwork({
               width: size * ratio,
               height: size * ratio,
               borderRadius: size * ratio,
-              borderWidth: 1,
+              borderWidth: StyleSheet.hairlineWidth,
               borderColor: theme.outline,
+              opacity: index % 2 === 0 ? 0.55 : 0.25,
             }}
           />
         ))}
+        <View
+          style={{
+            position: "absolute",
+            width: labelSize + 6,
+            height: labelSize + 6,
+            borderRadius: (labelSize + 6) / 2,
+            backgroundColor: theme.primary,
+            opacity: 0.85,
+          }}
+        />
         <ArtworkContent
           uri={uri}
           artwork={artwork}

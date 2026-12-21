@@ -2,6 +2,7 @@ import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CustomButton from "@/components/CustomButton";
 import CustomModal from "@/components/CustomModal";
 import MusicPageNav from "@/components/music/MusicPageNav";
+import MusicChartColumn from "@/components/music/MusicChartColumn";
 import PressedButton from "@/components/PressedButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
@@ -18,15 +19,17 @@ import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router, usePathname } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList } from "react-native";
+import { ActivityIndicator, FlatList, TextInput } from "react-native";
 import Animated, {
+  Easing,
   FadeInDown,
-  FadeInUp,
+  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
   withTiming,
 } from "react-native-reanimated";
+
 import { useTranslation } from "react-i18next";
 import {
   clearPlaybackHistory,
@@ -41,6 +44,8 @@ import {
   type PlaybackEvent,
   type PlaybackSummary,
 } from "@/services/music/playbackHistoryStore";
+
+const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 
 type Period = "week" | "month" | "year" | "all";
 type ViewMode = "overview" | "history";
@@ -296,16 +301,19 @@ export default function MusicInsightsScreen() {
                     icon="play-outline"
                     label={t("music.play-count")}
                     value={String(summary?.playCount ?? 0)}
+                    numericValue={summary?.playCount ?? 0}
                   />
                   <MetricCard
                     icon="musical-notes-outline"
                     label={t("music.unique-tracks")}
                     value={String(summary?.trackCount ?? 0)}
+                    numericValue={summary?.trackCount ?? 0}
                   />
                   <MetricCard
                     icon="checkmark-circle-outline"
                     label={t("music.completed-plays")}
                     value={String(summary?.completedCount ?? 0)}
+                    numericValue={summary?.completedCount ?? 0}
                   />
                 </ThemedView>
                 {topArtist && (
@@ -341,50 +349,20 @@ export default function MusicInsightsScreen() {
                     gap: 3,
                   }}
                 >
-                  {chartData.map((item) => (
-                    <Animated.View
-                      entering={
-                        motionSettings.entranceAnimations
-                          ? FadeInUp.duration(
-                              motion.music.statisticRevealDuration,
-                            )
-                          : undefined
-                      }
+                  {chartData.map((item, index) => (
+                    <MusicChartColumn
                       key={item.date}
-                      style={{
-                        flex: 1,
-                        alignItems: "center",
-                        justifyContent: "flex-end",
-                        height: "100%",
-                        gap: 4,
-                      }}
-                    >
-                      <Animated.View
-                        entering={
-                          motionSettings.entranceAnimations
-                            ? FadeInUp.duration(
-                                motion.music.statisticRevealDuration,
-                              )
-                            : undefined
-                        }
-                        style={{
-                          width: "70%",
-                          minHeight: item.listenedSeconds > 0 ? 5 : 2,
-                          height: `${Math.max(2, (item.listenedSeconds / maxChartSeconds) * 100)}%`,
-                          borderRadius: 6,
-                          backgroundColor: theme.primary,
-                        }}
-                      />
-                      {(period === "week" ||
+                      index={index}
+                      listenedSeconds={item.listenedSeconds}
+                      ratio={item.listenedSeconds / maxChartSeconds}
+                      label={
+                        period === "week" ||
                         (period === "month" &&
-                          ["01", "08", "15", "22"].includes(
-                            item.date.slice(-2),
-                          ))) && (
-                        <ThemedText type={TextType.XSM}>
-                          {item.date.slice(-2)}
-                        </ThemedText>
-                      )}
-                    </Animated.View>
+                          ["01", "08", "15", "22"].includes(item.date.slice(-2)))
+                          ? item.date.slice(-2)
+                          : null
+                      }
+                    />
                   ))}
                 </ThemedView>
                 <ThemedText bold style={{ marginBottom: 8 }}>
@@ -403,7 +381,7 @@ export default function MusicInsightsScreen() {
                   index < 8 && motionSettings.entranceAnimations
                     ? FadeInDown.duration(
                         motion.music.playlistTransitionDuration,
-                      ).delay(getStaggerDelay(index))
+                      ).delay(Math.min(getStaggerDelay(index), 120))
                     : undefined
                 }
                 style={{
@@ -491,10 +469,13 @@ function MetricCard({
   icon,
   label,
   value,
+  numericValue,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   value: string;
+  /** Real count to animate from zero; omitted for formatted values. */
+  numericValue?: number;
 }) {
   const { theme } = useTheme();
   const { motionPreferences, reducedMotion } = useInteractionPreferences();
@@ -530,11 +511,56 @@ function MetricCard({
       <Ionicons name={icon} size={20} color={theme.primary} />
       <ThemedText type={TextType.SM}>{label}</ThemedText>
       <Animated.View style={valueStyle}>
-        <ThemedText bold type={TextType.L}>
-          {value}
-        </ThemedText>
+        {numericValue !== undefined && motionSettings.enabled ? (
+          <CountUpText
+            value={numericValue}
+            color={theme.onSecondaryContainer}
+            accessibilityLabel={`${label}: ${value}`}
+          />
+        ) : (
+          <ThemedText bold type={TextType.L}>
+            {value}
+          </ThemedText>
+        )}
       </Animated.View>
     </Animated.View>
+  );
+}
+
+// Counts up on the UI thread by writing the text prop directly, so no React
+// state updates happen per frame. Always ends on the exact stored value.
+function CountUpText({
+  value,
+  color,
+  accessibilityLabel,
+}: {
+  value: number;
+  color: string;
+  accessibilityLabel: string;
+}) {
+  const progress = useSharedValue(0);
+  const target = useSharedValue(value);
+  useEffect(() => {
+    target.value = value;
+    progress.value = 0;
+    progress.value = withTiming(1, {
+      duration: 400,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [progress, target, value]);
+  const animatedProps = useAnimatedProps(() => {
+    const text = String(Math.round(target.value * progress.value));
+    return { text, defaultValue: text } as { text: string; defaultValue: string };
+  });
+  return (
+    <AnimatedTextInput
+      editable={false}
+      pointerEvents="none"
+      accessibilityLabel={accessibilityLabel}
+      defaultValue={String(value)}
+      animatedProps={animatedProps}
+      style={{ color, fontSize: 20, fontWeight: "700", padding: 0 }}
+    />
   );
 }
 

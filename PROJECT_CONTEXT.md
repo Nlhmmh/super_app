@@ -264,6 +264,8 @@ The mini-player opens on a tap or an upward pull. Gesture Handler processes pan 
 
 `MusicPlayerProgress` reads playback position independently of the rest of the overlay. It interpolates normal forward updates and snaps on track changes, backward seeks and large jumps. Motion preferences control the spring and interpolation. Artwork can occupy the visualizer area while sampling is inactive.
 
+The player sheet is a single flat surface (no nested framed containers). With Balanced/Expressive motion and a track that has artwork, a low-opacity blurred copy of the artwork sits behind the expanded content; Performance/None/reduced motion use the plain theme surface. Track actions and the playback queue share `components/music/MusicActionSheet.tsx` (fading backdrop, spring-settled sheet, grouped rows). Vinyl artwork coasts to a stop when playback pauses and resumes from its current angle. The visualizer uses fast attack/slow decay smoothing and eases bars to idle on pause. Insights/Wrapped use `MusicChartColumn` (staggered reveal of real data) and UI-thread count-up text for plain counts. `SearchBar variant="filled"` is the theme-aware, focus-animated music search field; Radio keeps the default variant.
+
 ### Startup and navigation flow
 
 ```mermaid

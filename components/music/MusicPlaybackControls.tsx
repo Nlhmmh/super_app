@@ -6,6 +6,9 @@ import Slider from "@react-native-community/slider";
 import { Ionicons } from "@expo/vector-icons";
 import type { AudioPlaylistLoopMode } from "expo-audio";
 import { useTranslation } from "react-i18next";
+import Animated, { ZoomIn } from "react-native-reanimated";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
+import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
 
 export default function MusicPlaybackControls({
   isPlaying,
@@ -34,6 +37,11 @@ export default function MusicPlaybackControls({
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
+  const { enabled } = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const nextRepeatMode: AudioPlaylistLoopMode =
     repeatMode === "none" ? "all" : repeatMode === "all" ? "single" : "none";
   const repeatLabel =
@@ -51,6 +59,7 @@ export default function MusicPlaybackControls({
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          paddingHorizontal: 4,
         }}
       >
         <IconButton
@@ -78,19 +87,40 @@ export default function MusicPlaybackControls({
           accessibilityRole="button"
           accessibilityLabel={t("music.previous")}
         />
-        <IconButton
-          isOn={isPlaying}
-          onIcon="pause-circle"
-          offIcon="play-circle"
-          size={56}
-          color={theme.primary}
-          loading={isLoading}
-          onPress={onPlayPause}
-          animatePress
-          hapticFeedback="light"
-          accessibilityRole="button"
-          accessibilityLabel={isPlaying ? t("music.pause") : t("music.play")}
-        />
+        <ThemedView
+          style={{
+            width: 64,
+            height: 64,
+            borderRadius: 32,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.primary,
+          }}
+        >
+          <Animated.View
+            key={isPlaying ? "pause" : "play"}
+            entering={
+              enabled ? ZoomIn.duration(motion.duration.fast) : undefined
+            }
+          >
+            <IconButton
+              isOn={isPlaying}
+              onIcon="pause"
+              offIcon="play"
+              size={30}
+              touchTargetSize={64}
+              color={theme.onPrimary}
+              loading={isLoading}
+              onPress={onPlayPause}
+              animatePress
+              showShadow={false}
+              hapticFeedback="light"
+              accessibilityRole="button"
+              accessibilityLabel={isPlaying ? t("music.pause") : t("music.play")}
+              style={{ width: 64, height: 64, borderRadius: 32 }}
+            />
+          </Animated.View>
+        </ThemedView>
         <IconButton
           onIcon="play-skip-forward"
           offIcon="play-skip-forward"

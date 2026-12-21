@@ -37,6 +37,17 @@ type MusicVisualizerPanelProps = {
   onRetry?: () => void;
 };
 
+// Fast attack keeps beats punchy; slower decay stops bars from flickering.
+const VISUALIZER_ATTACK = 0.7;
+const VISUALIZER_DECAY = 0.22;
+const VISUALIZER_IDLE_LEVEL = 0.04;
+const VISUALIZER_IDLE_SETTLE_MS = 420;
+
+function applyAttackDecay(previous: number, next: number): number {
+  const weight = next > previous ? VISUALIZER_ATTACK : VISUALIZER_DECAY;
+  return previous + (next - previous) * weight;
+}
+
 const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
   active,
   isPlaying,
@@ -79,8 +90,31 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
     if (!isVisible || !visualizerEnabled || !isPlaying) {
       cancelAnimation(barLevels);
       cancelAnimation(waveformLevels);
+      if (isVisible && visualizerEnabled) {
+        // Playback paused while the visualizer is on screen: ease the bars
+        // down to their idle level instead of freezing mid-beat.
+        const settle = {
+          duration: VISUALIZER_IDLE_SETTLE_MS,
+          easing: Easing.out(Easing.cubic),
+        };
+        barLevels.value = withTiming(
+          Array.from({ length: activeProfile.bands }, () => VISUALIZER_IDLE_LEVEL),
+          settle,
+        );
+        waveformLevels.value = withTiming(
+          Array.from({ length: WAVEFORM_POINT_COUNT }, () => VISUALIZER_IDLE_LEVEL),
+          settle,
+        );
+      }
     }
-  }, [barLevels, isPlaying, isVisible, visualizerEnabled, waveformLevels]);
+  }, [
+    activeProfile.bands,
+    barLevels,
+    isPlaying,
+    isVisible,
+    visualizerEnabled,
+    waveformLevels,
+  ]);
 
   useEffect(() => {
     if (!isVisible || !visualizerEnabled || !isPlaying) {
@@ -132,9 +166,8 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
         const samples = calculateWaveform(frames, currentBuffers.waveform);
         const nextWaveform = new Array<number>(WAVEFORM_POINT_COUNT);
         for (let index = 0; index < WAVEFORM_POINT_COUNT; index += 1) {
-          const smoothed =
-            currentBuffers.waveformSmoothed[index] * 0.35 +
-            samples[index] * 0.65;
+          const previousLevel = currentBuffers.waveformSmoothed[index];
+          const smoothed = applyAttackDecay(previousLevel, samples[index]);
           currentBuffers.waveformSmoothed[index] = smoothed;
           nextWaveform[index] = smoothed;
         }
@@ -152,8 +185,10 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
       );
       const nextLevels = new Array<number>(activeProfile.bands);
       for (let index = 0; index < activeProfile.bands; index++) {
-        const smoothed =
-          currentBuffers.smoothed[index] * 0.35 + magnitudes[index] * 0.65;
+        const smoothed = applyAttackDecay(
+          currentBuffers.smoothed[index],
+          magnitudes[index],
+        );
         currentBuffers.smoothed[index] = smoothed;
         nextLevels[index] = smoothed;
       }
@@ -250,7 +285,7 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
           paddingVertical: styleMode === "circular" ? 4 : 18,
           borderRadius: 20,
           overflow: "hidden",
-          backgroundColor: theme.surface,
+          backgroundColor: "transparent",
         }}
       >
         {styleMode === "spectrum" &&
@@ -361,8 +396,9 @@ function SpectrumBar({
         {
           flex: 1,
           height: "100%",
-          borderRadius: 4,
+          borderRadius: 999,
           backgroundColor: color,
+          opacity: 0.92,
           transformOrigin: "bottom",
         },
         animatedStyle,
@@ -400,7 +436,7 @@ function SymmetricSpectrumBar({
           {
             width: "100%",
             height: "43%",
-            borderRadius: 4,
+            borderRadius: 999,
             backgroundColor: color,
             transformOrigin: "bottom",
           },
@@ -412,7 +448,7 @@ function SymmetricSpectrumBar({
           {
             width: "100%",
             height: "43%",
-            borderRadius: 4,
+            borderRadius: 999,
             backgroundColor: color,
             transformOrigin: "top",
           },

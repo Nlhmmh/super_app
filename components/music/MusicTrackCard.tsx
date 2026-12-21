@@ -105,6 +105,12 @@ function MusicTrackCard(props: MusicTrackCardProps) {
     track.title,
     track.metadataOverridden === true,
   );
+  const durationLabel =
+    typeof track.duration === "number" && track.duration > 0
+      ? formatMillisecondsToTime(track.duration * 1000, (unit, value) =>
+          t(`music.duration-${unit}`, { value }),
+        )
+      : "";
   const artistName = !track.artist ? t("music.unknown-artist") : track.artist;
 
   useEffect(() => {
@@ -154,17 +160,13 @@ function MusicTrackCard(props: MusicTrackCardProps) {
         {
           width: layout === "grid" ? "48%" : "100%",
           minWidth: 0,
-          borderWidth: isSelected
-            ? 1.5
-            : isCurrent && !isHighlighted
-              ? 1
-              : 0,
-          borderRadius: 14,
-          borderColor: isSelected ? theme.primary : theme.outlineVariant,
-          paddingHorizontal: layout === "grid" ? 6 : 4,
-          paddingVertical: layout === "grid" ? 6 : 8,
+          borderWidth: isSelected ? 1.5 : 0,
+          borderRadius: 12,
+          borderColor: theme.primary,
+          paddingHorizontal: layout === "grid" ? 6 : 6,
+          paddingVertical: layout === "grid" ? 6 : 4,
           flexDirection: layout === "grid" ? "column" : "row",
-          gap: 8,
+          gap: layout === "grid" ? 6 : 4,
           alignItems: layout === "grid" ? "stretch" : "center",
         },
       ]}
@@ -209,7 +211,7 @@ function MusicTrackCard(props: MusicTrackCardProps) {
               uri={track.uri}
               artwork={track.artwork}
               size="100%"
-              borderRadius={12}
+              borderRadius={10}
               recyclingKey={track.uri}
               active={isCurrent && isPlaying}
             />
@@ -218,8 +220,8 @@ function MusicTrackCard(props: MusicTrackCardProps) {
           <MusicTrackArtwork
             uri={track.uri}
             artwork={track.artwork}
-            size={64}
-            borderRadius={10}
+            size={52}
+            borderRadius={8}
             recyclingKey={track.uri}
             active={isCurrent && isPlaying}
           />
@@ -250,9 +252,7 @@ function MusicTrackCard(props: MusicTrackCardProps) {
                     fontSize: 14,
                     fontWeight: "700",
                     lineHeight: 24,
-                    color: isHighlighted
-                      ? theme.onPrimaryContainer
-                      : theme.onBackground,
+                    color: theme.onPrimaryContainer,
                   }}
                 />
               ) : (
@@ -263,7 +263,9 @@ function MusicTrackCard(props: MusicTrackCardProps) {
                   style={{
                     color: isHighlighted
                       ? theme.onPrimaryContainer
-                      : theme.onBackground,
+                      : isCurrent
+                        ? theme.primary
+                        : theme.onBackground,
                   }}
                 >
                   {displayTitle}
@@ -280,20 +282,29 @@ function MusicTrackCard(props: MusicTrackCardProps) {
             )}
           </ThemedView>
           <ThemedText
-            type={TextType.SM}
+            type={TextType.XSM}
             oneLineMode
-            style={{ color: isHighlighted ? theme.onPrimaryContainer : theme.textTint }}
+            style={{
+              color: isHighlighted ? theme.onPrimaryContainer : theme.textTint,
+              opacity: isHighlighted ? 0.85 : 1,
+            }}
           >
             {artistName}
-            {typeof track.duration === "number" && track.duration > 0
-              ? ` · ${formatMillisecondsToTime(
-                  track.duration * 1000,
-                  (unit, value) => t(`music.duration-${unit}`, { value }),
-                )}`
-              : ""}
+            {layout === "grid" && durationLabel ? ` · ${durationLabel}` : ""}
           </ThemedText>
         </ThemedView>
       </TouchableOpacity>
+      {layout === "list" && durationLabel ? (
+        <ThemedText
+          type={TextType.XSM}
+          style={{
+            color: isHighlighted ? theme.onPrimaryContainer : theme.textTint,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {durationLabel}
+        </ThemedText>
+      ) : null}
       <ThemedView
         style={{
           flexDirection: "row",
@@ -329,11 +340,11 @@ function MusicTrackCard(props: MusicTrackCardProps) {
           hapticFeedback="light"
           showShadow={false}
           pressedBackgroundColor={theme.primaryContainer}
-          hitSlop={8}
           style={{
             width: 44,
             height: 44,
             borderRadius: 22,
+            marginHorizontal: -5,
             alignItems: "center",
             justifyContent: "center",
           }}
@@ -357,6 +368,7 @@ function MusicTrackCard(props: MusicTrackCardProps) {
             pressedBackgroundColor={theme.primaryContainer}
             color={theme.onBackground}
             touchTargetSize={44}
+            style={{ marginHorizontal: -5 }}
           />
         )}
       </ThemedView>

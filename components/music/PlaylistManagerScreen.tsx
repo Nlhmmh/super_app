@@ -40,7 +40,7 @@ import * as Sharing from "expo-sharing";
 import { useCallback,useEffect,useMemo,useState } from "react";
 import { ActivityIndicator,Alert,FlatList,TextInput } from "react-native";
 import { useTranslation } from "react-i18next";
-import Animated,{ FadeInDown } from "react-native-reanimated";
+import Animated,{ FadeInDown, FadeOut, LinearTransition } from "react-native-reanimated";
 import { askNotificationPermission } from "@/utils/permission";
 import {
 addTracksToPlaylist,
@@ -96,7 +96,7 @@ export default function PlaylistManagerScreen() {
     motionPreferences,
     reducedMotion,
   );
-  const library = useMusicLibrary();
+  const library = useMusicLibrary({ passive: true });
   const player = useAudioPlayer();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
@@ -469,19 +469,29 @@ export default function PlaylistManagerScreen() {
   }) => (
     <Animated.View
       entering={
-        index < 8 && motionSettings.entranceAnimations
+        motionSettings.entranceAnimations
           ? FadeInDown.duration(motion.music.playlistTransitionDuration).delay(
-              getStaggerDelay(index),
+              index < 8 ? Math.min(getStaggerDelay(index), 120) : 0,
             )
+          : undefined
+      }
+      exiting={
+        motionSettings.enabled
+          ? FadeOut.duration(motion.duration.fast)
+          : undefined
+      }
+      layout={
+        motionSettings.enabled
+          ? LinearTransition.springify().damping(20).stiffness(220)
           : undefined
       }
       style={{
         width: layout === "grid" ? "48%" : "100%",
-        padding: 10,
-        gap: 8,
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: theme.outline,
+        flexDirection: layout === "grid" ? "column" : "row",
+        alignItems: layout === "grid" ? "stretch" : "center",
+        padding: 8,
+        gap: layout === "grid" ? 6 : 4,
+        borderRadius: 14,
         backgroundColor: theme.secondaryContainer,
       }}
     >
@@ -493,51 +503,62 @@ export default function PlaylistManagerScreen() {
         })}`}
         accessibilityState={{ selected: item.id === selectedPlaylistId }}
         animatePress
+        showShadow={false}
         hapticFeedback="light"
         onPress={() => setSelectedPlaylistId(item.id)}
-        style={{ gap: 8 }}
+        style={{
+          flex: layout === "list" ? 1 : undefined,
+          minWidth: 0,
+          minHeight: 44,
+          flexDirection: layout === "grid" ? "column" : "row",
+          alignItems: layout === "grid" ? "stretch" : "center",
+          gap: layout === "grid" ? 8 : 12,
+          backgroundColor: "transparent",
+        }}
       >
-        {item.coverUri ? (
-          <ThemedView
-            style={{
-              width: "100%",
-              height: layout === "grid" ? 112 : 68,
-              borderRadius: 12,
-              backgroundColor: theme.primaryContainer,
-              overflow: "hidden",
-            }}
-          >
+        <ThemedView
+          style={{
+            width: layout === "grid" ? "100%" : 60,
+            aspectRatio: 1,
+            borderRadius: 10,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.primaryContainer,
+            overflow: "hidden",
+          }}
+        >
+          {item.coverUri ? (
             <PlaylistCover uri={item.coverUri} />
-          </ThemedView>
-        ) : (
-          <ThemedView
-            style={{
-              width: "100%",
-              height: layout === "grid" ? 112 : 68,
-              borderRadius: 12,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: theme.primaryContainer,
-            }}
-          >
+          ) : (
             <Ionicons
               name="musical-notes"
-              size={32}
+              size={layout === "grid" ? 38 : 26}
               color={theme.onPrimaryContainer}
             />
-          </ThemedView>
-        )}
-        <ThemedText bold numberOfLines={1}>
-          {item.name}
-        </ThemedText>
-        <ThemedText type={TextType.SM}>
-          {t("music.playlist-summary", {
-            count: item.trackCount,
-            duration: formatDuration(item.duration),
-          })}
-        </ThemedText>
+          )}
+        </ThemedView>
+        <ThemedView
+          style={{ flex: layout === "list" ? 1 : undefined, minWidth: 0, backgroundColor: "transparent" }}
+        >
+          <ThemedText bold numberOfLines={1}>
+            {item.name}
+          </ThemedText>
+          <ThemedText type={TextType.SM} numberOfLines={1} style={{ color: theme.textTint }}>
+            {t("music.playlist-summary", {
+              count: item.trackCount,
+              duration: formatDuration(item.duration),
+            })}
+          </ThemedText>
+        </ThemedView>
       </PressedButton>
-      <ThemedView style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+      <ThemedView
+        style={{
+          flexDirection: "row",
+          justifyContent: "flex-end",
+          backgroundColor: "transparent",
+          marginTop: layout === "grid" ? -4 : 0,
+        }}
+      >
         <PlaylistIconAction
           label={t("music.playlist-actions")}
           icon="ellipsis-horizontal"
@@ -560,12 +581,12 @@ export default function PlaylistManagerScreen() {
             flexDirection: "row",
             alignItems: "center",
             gap: 8,
-            marginBottom: 8,
-            padding: 8,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: isActive ? theme.primary : theme.outline,
-            backgroundColor: theme.secondaryContainer,
+            marginBottom: 6,
+            padding: 6,
+            borderRadius: 12,
+            borderWidth: isActive ? 1.5 : 0,
+            borderColor: theme.primary,
+            backgroundColor: isActive ? theme.primaryContainer : theme.secondaryContainer,
           }}
         >
           <PressedButton
@@ -588,9 +609,9 @@ export default function PlaylistManagerScreen() {
           </PressedButton>
           <ThemedView
             style={{
-              width: 46,
-              height: 46,
-              borderRadius: 9,
+              width: 44,
+              height: 44,
+              borderRadius: 8,
               alignItems: "center",
               justifyContent: "center",
               overflow: "hidden",
@@ -618,7 +639,7 @@ export default function PlaylistManagerScreen() {
             <ThemedText bold numberOfLines={1}>
               {item.title}
             </ThemedText>
-            <ThemedText type={TextType.SM} numberOfLines={1}>
+            <ThemedText type={TextType.SM} numberOfLines={1} style={{ color: isAvailable ? theme.textTint : theme.error }}>
               {item.artist || t("music.unknown-artist")}
               {!isAvailable ? ` · ${t("music.track-unavailable")}` : ""}
             </ThemedText>
@@ -749,6 +770,55 @@ export default function PlaylistManagerScreen() {
                 }
               />
             </ThemedView>
+            {selectedPlaylist && (
+              <Animated.View
+                entering={
+                  motionSettings.entranceAnimations
+                    ? FadeInDown.duration(motion.music.playlistTransitionDuration)
+                    : undefined
+                }
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 14,
+                  marginBottom: 12,
+                }}
+              >
+                <ThemedView
+                  style={{
+                    width: 88,
+                    height: 88,
+                    borderRadius: 14,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                    backgroundColor: theme.primaryContainer,
+                  }}
+                >
+                  {selectedPlaylist.coverUri ? (
+                    <PlaylistCover uri={selectedPlaylist.coverUri} />
+                  ) : (
+                    <Ionicons name="musical-notes" size={36} color={theme.onPrimaryContainer} />
+                  )}
+                </ThemedView>
+                <ThemedView style={{ flex: 1, minWidth: 0 }}>
+                  <ThemedText type={TextType.L} bold numberOfLines={2}>
+                    {selectedPlaylist.name}
+                  </ThemedText>
+                  <ThemedText type={TextType.SM} style={{ color: theme.textTint }}>
+                    {t("music.playlist-summary", {
+                      count: playlistTracks.length,
+                      duration: formatDuration(
+                        playlistTracks.reduce(
+                          (sum, track) => sum + (track.duration ?? 0),
+                          0,
+                        ),
+                      ),
+                    })}
+                  </ThemedText>
+                </ThemedView>
+              </Animated.View>
+            )}
             <ThemedView
               style={{
                 flexDirection: "row",
@@ -825,7 +895,7 @@ export default function PlaylistManagerScreen() {
                     ? { justifyContent: "space-between" }
                     : undefined
                 }
-                contentContainerStyle={{ gap: 12, paddingBottom: 160 }}
+                contentContainerStyle={{ gap: layout === "grid" ? 10 : 8, paddingBottom: 160 }}
                 ListHeaderComponent={
                   <ThemedView>
                     <SmartPlaylistsPanel

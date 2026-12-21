@@ -246,7 +246,7 @@ const MusicLibraryList = ({
           }}
           contentContainerStyle={{
             flexGrow: 1,
-            gap: 12,
+            gap: viewMode === "grid" ? 10 : 2,
             paddingBottom: 200,
           }}
           refreshing={refreshing}

@@ -1,12 +1,10 @@
 import CustomModal from "@/components/CustomModal";
-import CommonButton from "@/components/CommonButton";
 import CustomButton from "@/components/CustomButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
-import { ThemedView } from "@/components/ThemedView";
 import type { AudioTrack } from "@/contexts";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, FlatList } from "react-native";
+import { ActivityIndicator, Alert, FlatList, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import TouchableOpacity from "@/components/PressedButton";
 import { useTheme } from "@/theme/ThemeContext";
@@ -16,6 +14,11 @@ import {
   listPlaylists,
   type Playlist,
 } from "@/services/music/playlistStore";
+import MusicActionSheet, {
+  type MusicActionSheetItem,
+} from "./MusicActionSheet";
+import MusicTrackArtwork from "./MusicTrackArtwork";
+import { getMusicDisplayTitle } from "./musicLibraryUtils";
 import CreatePlaylistEmptyState from "./CreatePlaylistEmptyState";
 import { useMusicTaggingContextOptional } from "@/contexts/MusicTaggingContext";
 
@@ -90,22 +93,30 @@ export default function MusicTrackActionsSheet({
     }
   };
 
-  const actions = [
+  const playbackActions: MusicActionSheetItem[] = [
     {
       key: "play-next",
-      icon: "play-skip-forward-outline" as const,
+      icon: "play-skip-forward-outline",
       label: t("music.play-next"),
-      onPress: onPlayNext,
+      onPress: () => {
+        onClose();
+        onPlayNext();
+      },
     },
     {
       key: "add-to-queue",
-      icon: "list-outline" as const,
+      icon: "list-outline",
       label: t("music.add-to-queue"),
-      onPress: onAddToQueue,
+      onPress: () => {
+        onClose();
+        onAddToQueue();
+      },
     },
+  ];
+  const libraryActions: MusicActionSheetItem[] = [
     {
       key: "add-to-playlist",
-      icon: "albums-outline" as const,
+      icon: "albums-outline",
       label: t("music.add-to-playlist"),
       onPress: () => {
         setActionError(false);
@@ -114,23 +125,34 @@ export default function MusicTrackActionsSheet({
     },
     {
       key: "details",
-      icon: "information-circle-outline" as const,
+      icon: "information-circle-outline",
       label: t("music.track-details"),
-      onPress: onTrackDetails,
+      onPress: () => {
+        onClose();
+        onTrackDetails();
+      },
     },
-    ...(tagging && track
+  ];
+  const metadataActions: MusicActionSheetItem[] =
+    tagging && track
       ? [
           {
             key: "fix-with-ai",
-            icon: "sparkles-outline" as const,
+            icon: "sparkles-outline",
             label: t("music.ai-tagger-fix-action"),
-            onPress: () => tagging.fixTrackWithAi(track),
+            onPress: () => {
+              onClose();
+              tagging.fixTrackWithAi(track);
+            },
           },
           {
             key: "edit-metadata",
-            icon: "create-outline" as const,
+            icon: "create-outline",
             label: t("music.ai-tagger-edit-action"),
-            onPress: () => tagging.editTrackMetadata(track),
+            onPress: () => {
+              onClose();
+              tagging.editTrackMetadata(track);
+            },
           },
           ...(tagging.hasMetadataOverride(track.uri)
             ? [
@@ -138,53 +160,58 @@ export default function MusicTrackActionsSheet({
                   key: "restore-original",
                   icon: "arrow-undo-outline" as const,
                   label: t("music.ai-tagger-restore-action"),
-                  onPress: () => tagging.restoreTrackMetadata(track),
+                  onPress: () => {
+                    onClose();
+                    tagging.restoreTrackMetadata(track);
+                  },
                 },
               ]
             : []),
         ]
-      : []),
-  ];
+      : [];
+  const groups = [playbackActions, libraryActions, metadataActions].filter(
+    (group) => group.length > 0,
+  );
 
   return (
     <>
-      <CustomModal
+      <MusicActionSheet
         open={open && !playlistOpen}
         onClose={onClose}
-        title={track?.title ?? t("music.track-actions")}
-        centered
-        flexStart
-        body={
-          <ThemedView style={{ gap: 2 }}>
-            {actions.map((action) => (
-              <CommonButton
-                key={action.key}
-                iconName={action.icon}
-                iconSize={21}
-                text={action.label}
-                textType={TextType.M}
-                variant="subtle"
-                accessibilityLabel={action.label}
-                pressedBackgroundColor={theme.surfaceVariant}
-                showShadow={false}
-                onPress={() => {
-                  if (action.key !== "add-to-playlist") onClose();
-                  action.onPress();
-                }}
-                style={{
-                  minHeight: 56,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "flex-start",
-                  gap: 12,
-                  paddingHorizontal: 16,
-                  borderRadius: 14,
-                }}
-                iconColor={theme.primary}
-                textColor={theme.onBackground}
+        groups={groups}
+        header={
+          track ? (
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+            >
+              <MusicTrackArtwork
+                uri={track.uri}
+                artwork={track.artwork}
+                size={52}
+                borderRadius={10}
+                recyclingKey={track.uri}
               />
-            ))}
-          </ThemedView>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <ThemedText type={TextType.M} bold numberOfLines={2}>
+                  {getMusicDisplayTitle(
+                    track.title,
+                    track.metadataOverridden === true,
+                  )}
+                </ThemedText>
+                <ThemedText
+                  type={TextType.SM}
+                  oneLineMode
+                  style={{ color: theme.textTint }}
+                >
+                  {track.artist || t("music.unknown-artist")}
+                </ThemedText>
+              </View>
+            </View>
+          ) : (
+            <ThemedText type={TextType.M} bold>
+              {t("music.track-actions")}
+            </ThemedText>
+          )
         }
       />
       <CustomModal
