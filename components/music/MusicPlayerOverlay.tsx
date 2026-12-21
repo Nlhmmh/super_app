@@ -14,6 +14,7 @@ import MusicTrackDetailsSheet from "@/components/music/MusicTrackDetailsSheet";
 import SmartTaggerSettings from "@/components/music/ai-tagging/SmartTaggerSettings";
 import {
 getMusicPlayerHeightAfterGesture,
+getMusicPlayerSheetOffset,
 shouldExpandMusicPlayerAfterGesture,
 } from "@/components/music/musicMotionUtils";
 import {
@@ -36,26 +37,33 @@ import { useCommonStyles } from "@/utils/useCommonStyles";
 import { triggerHapticFeedback } from "@/utils/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import type { AudioPlayer,AudioPlaylistLoopMode } from "expo-audio";
-import { useCallback,useEffect,useMemo,useRef,useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+GestureDetector,
+useNativeGesture,
+usePanGesture,
+} from "react-native-gesture-handler";
 import {
 ActivityIndicator,
 AppState,
 Alert,
 BackHandler,
 FlatList,
-PanResponder,
 Pressable,
 ScrollView,
+Switch,
 View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import TouchableOpacity from "@/components/PressedButton";
+import { scheduleOnRN } from "react-native-worklets";
 import Animated,{
 Easing,
 FadeInDown,
 cancelAnimation,
 useDerivedValue,
+useAnimatedScrollHandler,
 useAnimatedStyle,
 useSharedValue,
 withSpring,
@@ -88,11 +96,14 @@ type MusicPlayerOverlayProps = {
 };
 
 const MINI_PLAYER_HEIGHT = 80;
+// Room above a fully expanded sheet so the clip host does not cut its shadow.
+const SHEET_SHADOW_HEADROOM = 16;
 const VISUALIZER_SCROLL_LIMIT = 240;
 const DISPLAY_MODE_KEY = "music.player.displayMode";
 const VISUALIZER_STYLE_KEY = "music.player.visualizerStyle";
 const VISUALIZER_QUALITY_KEY = "music.visualizer.quality";
 const ARTWORK_PRESENTATION_KEY = "music.player.artworkPresentation";
+const VISUALIZER_ALLOWED_KEY = "music.player.visualizerAllowed";
 
 type ArtworkPresentationStyle = "static" | "vinyl";
 
@@ -136,6 +147,10 @@ const MusicPlayerOverlay = ({
     reducedMotion,
   );
   const [expanded, setExpanded] = useState(false);
+  // True only once the expand animation has finished; heavy expanded-only
+  // work (visualizer handoff, vinyl rotation, marquee) waits for it so it
+  // never competes with the sheet spring.
+  const [expandedSettled, setExpandedSettled] = useState(false);
   const [appActive, setAppActive] = useState(
     AppState.currentState === "active",
   );
@@ -169,12 +184,16 @@ const MusicPlayerOverlay = ({
     setVisualizerQualityPreferenceError,
   ] = useState(false);
   const visualizerQualityWasChangedRef = useRef(false);
+  // User switch to turn the visualizer on. Off by default: the player shows
+  // artwork and never starts audio sampling until the user opts in.
+  const [visualizerAllowed, setVisualizerAllowed] = useState(false);
+  const [visualizerAllowedError, setVisualizerAllowedError] = useState(false);
   const [visualizerInViewport, setVisualizerInViewport] = useState(true);
   const [containerHeight, setContainerHeight] = useState(0);
   const [expandedContentHeight, setExpandedContentHeight] = useState(0);
-  const scrollOffsetRef = useRef(0);
-  const visualizerInViewportRef = useRef(true);
-  const gestureStartHeight = useRef(MINI_PLAYER_HEIGHT);
+  const scrollOffset = useSharedValue(0);
+  const visualizerInViewportValue = useSharedValue(true);
+  const gestureStartHeight = useSharedValue(MINI_PLAYER_HEIGHT);
   const isDraggingPlayer = useRef(false);
   const sheetHeight = useSharedValue(MINI_PLAYER_HEIGHT);
   const displayModeProgress = useSharedValue(0);
@@ -186,8 +205,17 @@ const MusicPlayerOverlay = ({
   const expandedHeight = expandedContentHeight > 0
     ? Math.min(maxExpandedHeight, Math.max(MINI_PLAYER_HEIGHT, expandedContentHeight + 96))
     : maxExpandedHeight;
+  // Slide a fixed-height sheet instead of animating its height, so drag and
+  // spring frames never re-run layout for the expanded content.
   const sheetStyle = useAnimatedStyle(() => ({
-    height: sheetHeight.value,
+    transform: [
+      {
+        translateY: getMusicPlayerSheetOffset(
+          expandedHeight,
+          sheetHeight.value,
+        ),
+      },
+    ],
   }));
   const expansion = useDerivedValue(() => {
     const travel = Math.max(1, expandedHeight - MINI_PLAYER_HEIGHT);
@@ -232,13 +260,22 @@ const MusicPlayerOverlay = ({
   ]);
 
   useEffect(() => {
+    if (!expanded) setExpandedSettled(false);
     if (isDraggingPlayer.current) return;
     const targetHeight = expanded ? expandedHeight : MINI_PLAYER_HEIGHT;
     if (!motionSettings.enabled) {
       sheetHeight.value = targetHeight;
+      if (expanded) setExpandedSettled(true);
       return;
     }
-    sheetHeight.value = withSpring(targetHeight, motion.music.playerSpring);
+    sheetHeight.value = withSpring(
+      targetHeight,
+      motion.music.playerSpring,
+      (finished) => {
+        "worklet";
+        if (finished && expanded) scheduleOnRN(setExpandedSettled, true);
+      },
+    );
   }, [expanded, expandedHeight, motionSettings.enabled, sheetHeight]);
 
   useEffect(() => {
@@ -260,92 +297,109 @@ const MusicPlayerOverlay = ({
     triggerHapticFeedback("selection", hapticsReady && hapticsEnabled);
   };
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onPanResponderGrant: () => {
-          isDraggingPlayer.current = true;
-          cancelAnimation(sheetHeight);
-          gestureStartHeight.current = sheetHeight.value;
-        },
-        onMoveShouldSetPanResponderCapture: (_event, gestureState) => {
-          const vertical =
-            Math.abs(gestureState.dy) > 8 &&
-            Math.abs(gestureState.dy) > Math.abs(gestureState.dx);
-          if (!vertical) return false;
-          return expanded
-            ? gestureState.dy > 8 && scrollOffsetRef.current <= 1
-            : gestureState.dy < -8;
-        },
-        onMoveShouldSetPanResponder: (_event, gestureState) => {
-          const vertical =
-            Math.abs(gestureState.dy) > 8 &&
-            Math.abs(gestureState.dy) > Math.abs(gestureState.dx);
-          if (!vertical) return false;
-          return expanded
-            ? gestureState.dy > 8 && scrollOffsetRef.current <= 1
-            : gestureState.dy < -8;
-        },
-        onPanResponderMove: (_event, gestureState) => {
-          sheetHeight.value = getMusicPlayerHeightAfterGesture(
-            gestureStartHeight.current,
-            gestureState.dy,
-            MINI_PLAYER_HEIGHT,
-            expandedHeight,
-          );
-        },
-        onPanResponderRelease: (_event, gestureState) => {
-          isDraggingPlayer.current = false;
-          const releaseHeight = getMusicPlayerHeightAfterGesture(
-            gestureStartHeight.current,
-            gestureState.dy,
-            MINI_PLAYER_HEIGHT,
-            expandedHeight,
-          );
-          const draggedDistance = releaseHeight - MINI_PLAYER_HEIGHT;
-          const shouldExpand = shouldExpandMusicPlayerAfterGesture(
-            draggedDistance,
-            expandedHeight - MINI_PLAYER_HEIGHT,
-            gestureState.vy,
-            expanded,
-          );
-          if (expanded && scrollOffsetRef.current > 1) {
-            sheetHeight.value = motionSettings.enabled
-              ? withSpring(expandedHeight, motion.music.playerSpring)
-              : expandedHeight;
-            return;
-          }
-          if (shouldExpand !== expanded) {
-            triggerHapticFeedback("light", hapticsReady && hapticsEnabled);
-          } else {
-            sheetHeight.value = motionSettings.enabled
-              ? withSpring(
-                  expanded ? expandedHeight : MINI_PLAYER_HEIGHT,
-                  motion.music.playerSpring,
-                )
-              : expanded
-                ? expandedHeight
-                : MINI_PLAYER_HEIGHT;
-          }
-          setExpanded(shouldExpand);
-        },
-        onPanResponderTerminate: () => {
-          isDraggingPlayer.current = false;
-          const target = expanded ? expandedHeight : MINI_PLAYER_HEIGHT;
-          sheetHeight.value = motionSettings.enabled
-            ? withSpring(target, motion.music.playerSpring)
-            : target;
-        },
-      }),
-    [
-      expanded,
-      expandedHeight,
-      hapticsEnabled,
-      hapticsReady,
-      motionSettings.enabled,
-      sheetHeight,
-    ],
+  const requestVisualizerAllowed = (allowed: boolean) => {
+    setVisualizerAllowed(allowed);
+    setVisualizerAllowedError(false);
+    void AsyncStorage.setItem(VISUALIZER_ALLOWED_KEY, String(allowed)).catch(
+      (error: unknown) => {
+        console.error("Could not save visualizer on/off preference:", error);
+        setVisualizerAllowedError(true);
+      },
+    );
+    triggerHapticFeedback("selection", hapticsReady && hapticsEnabled);
+  };
+  const effectiveDisplayMode = visualizerAllowed ? displayMode : "artwork";
+
+  const updatePlayerDragging = useCallback((isDragging: boolean) => {
+    isDraggingPlayer.current = isDragging;
+  }, []);
+  const finishPlayerPan = useCallback(
+    (nextExpanded: boolean | null, shouldHaptic: boolean) => {
+      isDraggingPlayer.current = false;
+      if (shouldHaptic) {
+        triggerHapticFeedback("light", hapticsReady && hapticsEnabled);
+      }
+      if (nextExpanded !== null) setExpanded(nextExpanded);
+    },
+    [hapticsEnabled, hapticsReady],
   );
+  const scrollGesture = useNativeGesture();
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      "worklet";
+      const offset = event.contentOffset.y;
+      scrollOffset.value = offset;
+      const visible = offset < VISUALIZER_SCROLL_LIMIT;
+      if (visualizerInViewportValue.value !== visible) {
+        visualizerInViewportValue.value = visible;
+        scheduleOnRN(setVisualizerInViewport, visible);
+      }
+    },
+  });
+  const panGesture = usePanGesture({
+    activeOffsetY: expanded ? 8 : -8,
+    failOffsetX: [-8, 8],
+    simultaneousWith: scrollGesture,
+    onActivate: () => {
+      "worklet";
+      cancelAnimation(sheetHeight);
+      gestureStartHeight.value = sheetHeight.value;
+      scheduleOnRN(updatePlayerDragging, true);
+    },
+    onUpdate: (event) => {
+      "worklet";
+      if (expanded && scrollOffset.value > 1) return;
+      sheetHeight.value = getMusicPlayerHeightAfterGesture(
+        gestureStartHeight.value,
+        event.translationY,
+        MINI_PLAYER_HEIGHT,
+        expandedHeight,
+      );
+    },
+    onDeactivate: (event) => {
+      "worklet";
+      if (event.canceled) {
+        const target = expanded ? expandedHeight : MINI_PLAYER_HEIGHT;
+        sheetHeight.value = motionSettings.enabled
+          ? withSpring(target, motion.music.playerSpring)
+          : target;
+        scheduleOnRN(finishPlayerPan, null, false);
+        return;
+      }
+
+      const releaseHeight = getMusicPlayerHeightAfterGesture(
+        gestureStartHeight.value,
+        event.translationY,
+        MINI_PLAYER_HEIGHT,
+        expandedHeight,
+      );
+      if (expanded && scrollOffset.value > 1) {
+        sheetHeight.value = motionSettings.enabled
+          ? withSpring(expandedHeight, motion.music.playerSpring)
+          : expandedHeight;
+        scheduleOnRN(finishPlayerPan, null, false);
+        return;
+      }
+
+      const shouldExpand = shouldExpandMusicPlayerAfterGesture(
+        releaseHeight - MINI_PLAYER_HEIGHT,
+        expandedHeight - MINI_PLAYER_HEIGHT,
+        event.velocityY / 1000,
+        expanded,
+      );
+      if (shouldExpand === expanded) {
+        const target = expanded ? expandedHeight : MINI_PLAYER_HEIGHT;
+        sheetHeight.value = motionSettings.enabled
+          ? withSpring(target, motion.music.playerSpring)
+          : target;
+      }
+      scheduleOnRN(
+        finishPlayerPan,
+        shouldExpand,
+        shouldExpand !== expanded,
+      );
+    },
+  });
 
   useEffect(() => {
     let active = true;
@@ -354,6 +408,7 @@ const MusicPlayerOverlay = ({
       AsyncStorage.getItem(VISUALIZER_STYLE_KEY),
       AsyncStorage.getItem(VISUALIZER_QUALITY_KEY),
       AsyncStorage.getItem(ARTWORK_PRESENTATION_KEY),
+      AsyncStorage.getItem(VISUALIZER_ALLOWED_KEY),
     ])
       .then(
         ([
@@ -361,8 +416,10 @@ const MusicPlayerOverlay = ({
           savedVisualizerStyle,
           savedVisualizerQuality,
           savedArtworkPresentation,
+          savedVisualizerAllowed,
         ]) => {
           if (!active) return;
+          if (savedVisualizerAllowed === "true") setVisualizerAllowed(true);
           if (
             savedDisplayMode === "artwork" ||
             savedDisplayMode === "visualizer"
@@ -565,27 +622,38 @@ const MusicPlayerOverlay = ({
         />
       </Animated.View>
 
-      <Animated.View
-        style={[
-          {
-            position: "absolute",
-            bottom: insets.bottom,
-            left: 0,
-            right: 0,
-            height: MINI_PLAYER_HEIGHT,
-            paddingHorizontal: 12,
-            paddingTop: 10,
-            paddingBottom: 10,
-            backgroundColor: theme.secondary,
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            overflow: "hidden",
-            ...commonStyles.shadow,
-          },
-          sheetStyle,
-        ]}
-        {...panResponder.panHandlers}
+      <View
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          bottom: insets.bottom,
+          left: 0,
+          right: 0,
+          height: expandedHeight + SHEET_SHADOW_HEADROOM,
+          overflow: "hidden",
+        }}
       >
+      <GestureDetector gesture={panGesture}>
+        <Animated.View
+          style={[
+            {
+              position: "absolute",
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: expandedHeight,
+              paddingHorizontal: 12,
+              paddingTop: 10,
+              paddingBottom: 10,
+              backgroundColor: theme.secondary,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              overflow: "hidden",
+              ...(expanded ? commonStyles.lightShadow : commonStyles.shadow),
+            },
+            sheetStyle,
+          ]}
+        >
         <Animated.View
           pointerEvents={expanded ? "none" : "auto"}
           style={[
@@ -730,30 +798,23 @@ const MusicPlayerOverlay = ({
                 }}
               />
             </View>
-            <ScrollView
-              style={{ flex: 1 }}
-              showsVerticalScrollIndicator={false}
-              scrollEventThrottle={16}
-              onScroll={(event) => {
-                const offset = event.nativeEvent.contentOffset.y;
-                scrollOffsetRef.current = offset;
-                const visible = offset < VISUALIZER_SCROLL_LIMIT;
-                if (visualizerInViewportRef.current !== visible) {
-                  visualizerInViewportRef.current = visible;
-                  setVisualizerInViewport(visible);
+            <GestureDetector gesture={scrollGesture}>
+              <Animated.ScrollView
+                style={{ flex: 1 }}
+                showsVerticalScrollIndicator={false}
+                scrollEventThrottle={16}
+                onScroll={scrollHandler}
+                onContentSizeChange={(_width, height) =>
+                  setExpandedContentHeight((previousHeight) =>
+                    previousHeight === height ? previousHeight : height,
+                  )
                 }
-              }}
-              onContentSizeChange={(_width, height) =>
-                setExpandedContentHeight((previousHeight) =>
-                  previousHeight === height ? previousHeight : height,
-                )
-              }
-              contentContainerStyle={{
-                alignItems: "center",
-                gap: 12,
-                paddingBottom: 8,
-              }}
-            >
+                contentContainerStyle={{
+                  alignItems: "center",
+                  gap: 12,
+                  paddingBottom: 8,
+                }}
+              >
               <Animated.View
                 key={track.uri}
                 entering={motionSettings.activeTrackTransitions && expanded
@@ -764,7 +825,7 @@ const MusicPlayerOverlay = ({
                 <TitleText
                   title={track.title ?? ""}
                   trackId={track.uri}
-                  active={expanded && isPlaying}
+                  active={expandedSettled && isPlaying}
                   color={theme.onSecondaryContainer}
                   fontSize={18}
                   textAlign="center"
@@ -785,6 +846,7 @@ const MusicPlayerOverlay = ({
               <ThemedView
                 style={{ width: "100%", alignItems: "center", gap: 8 }}
               >
+                {visualizerAllowed && (
                 <ThemedView
                   onLayout={(event) =>
                     setDisplaySegmentWidth(
@@ -868,13 +930,14 @@ const MusicPlayerOverlay = ({
                     </Pressable>
                   ))}
                 </ThemedView>
+                )}
                 <MusicPlayerDisplay
-                  displayMode={displayMode}
+                  displayMode={effectiveDisplayMode}
                   uri={track.uri}
                   artwork={track.artwork}
                   artworkPresentation={artworkPresentation}
                   visualizerDisplaySize={visualizerDisplaySize}
-                  expanded={expanded}
+                  expanded={expandedSettled}
                   appActive={appActive}
                   isPlaying={isPlaying}
                   visualizerInViewport={visualizerInViewport}
@@ -990,10 +1053,13 @@ const MusicPlayerOverlay = ({
                   bold
                 />
               )}
-            </ScrollView>
+              </Animated.ScrollView>
+            </GestureDetector>
           </ThemedView>
         </Animated.View>
       </Animated.View>
+      </GestureDetector>
+      </View>
 
       <MusicTrackDetailsSheet
         open={trackDetailsOpen}
@@ -1062,6 +1128,38 @@ const MusicPlayerOverlay = ({
                 {t("music.artwork-preference-error")}
               </ThemedText>
             )}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                minHeight: 44,
+              }}
+            >
+              <ThemedView style={{ flex: 1, gap: 2 }}>
+                <ThemedText type={TextType.SM} bold>
+                  {t("music.visualizer-enabled")}
+                </ThemedText>
+                <ThemedText
+                  type={TextType.XSM}
+                  style={{ color: theme.textTint }}
+                >
+                  {t("music.visualizer-enabled-description")}
+                </ThemedText>
+              </ThemedView>
+              <Switch
+                value={visualizerAllowed}
+                onValueChange={requestVisualizerAllowed}
+                accessibilityLabel={t("music.visualizer-enabled")}
+              />
+            </View>
+            {visualizerAllowedError && (
+              <ThemedText type={TextType.ERROR}>
+                {t("music.visualizer-enabled-error")}
+              </ThemedText>
+            )}
+            {visualizerAllowed && (
+            <>
             <ThemedText type={TextType.SM} bold>
               {t("music.visualizer-style")}
             </ThemedText>
@@ -1184,6 +1282,8 @@ const MusicPlayerOverlay = ({
               <ThemedText type={TextType.ERROR}>
                 {t("music.visualizer-preference-error")}
               </ThemedText>
+            )}
+            </>
             )}
             <SmartTaggerSettings />
           </ThemedView>
@@ -1325,4 +1425,4 @@ const TitleText = ({
   />
 );
 
-export default MusicPlayerOverlay;
+export default memo(MusicPlayerOverlay);

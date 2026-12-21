@@ -1,9 +1,7 @@
 import Animated, {
   cancelAnimation,
   Easing,
-  scrollTo,
-  useAnimatedReaction,
-  useAnimatedRef,
+  useAnimatedStyle,
   useSharedValue,
   withDelay,
   withRepeat,
@@ -48,13 +46,12 @@ const MarqueeText = ({
     width: number;
   } | null>(null);
   const scrollPosition = useSharedValue(0);
-  const scrollRef = useAnimatedRef<Animated.ScrollView>();
-
-  useAnimatedReaction(
-    () => scrollPosition.value,
-    (position) => scrollTo(scrollRef, position, 0, false),
-    [scrollRef],
-  );
+  // Slide the text with a transform instead of issuing a native scrollTo
+  // command every frame; the (non-scrollable) ScrollView still measures the
+  // unconstrained text width and clips the overflow.
+  const textMotionStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -scrollPosition.value }],
+  }));
 
   const onViewportLayout = useCallback((event: LayoutChangeEvent) => {
     const width = event.nativeEvent.layout.width;
@@ -111,7 +108,6 @@ const MarqueeText = ({
     >
       <Animated.ScrollView
         key={measurementId}
-        ref={scrollRef}
         horizontal
         bounces={false}
         showsHorizontalScrollIndicator={false}
@@ -124,9 +120,11 @@ const MarqueeText = ({
           minWidth: "100%",
         }}
       >
-        <Text numberOfLines={1} style={[style, { flexShrink: 0 }]}>
-          {text}
-        </Text>
+        <Animated.View style={textMotionStyle}>
+          <Text numberOfLines={1} style={[style, { flexShrink: 0 }]}>
+            {text}
+          </Text>
+        </Animated.View>
       </Animated.ScrollView>
     </View>
   );

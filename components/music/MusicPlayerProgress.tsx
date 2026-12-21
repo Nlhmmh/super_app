@@ -142,8 +142,10 @@ export const MusicMiniProgress = memo(function MusicMiniProgress({
   const { enabled } = resolveMusicMotionPreferences(motionPreferences, reducedMotion);
   const previous = useRef({ trackId, position, duration });
   const progress = useSharedValue(0);
+  // Scale a full-width bar instead of animating width: this runs for the
+  // whole time music plays, and width changes force a layout every frame.
   const motionStyle = useAnimatedStyle(() => ({
-    width: `${progress.value * 100}%`,
+    transform: [{ scaleX: progress.value }],
   }));
 
   useEffect(() => {
@@ -181,9 +183,10 @@ export const MusicMiniProgress = memo(function MusicMiniProgress({
       <Animated.View
         style={[
           {
+            width: "100%",
             height: "100%",
-            borderRadius: 1,
             backgroundColor: color,
+            transformOrigin: "left",
           },
           motionStyle,
         ]}

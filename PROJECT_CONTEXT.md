@@ -260,7 +260,7 @@ flowchart TD
 
 ### Music player gestures and progress
 
-The mini-player opens on a tap or an upward pull. The sheet follows the drag and settles using the release direction, velocity and travel distance. A downward pull collapses it when the expanded content is at the top. A stable content height and a crossfade between controls prevent layout jumps during the gesture.
+The mini-player opens on a tap or an upward pull. Gesture Handler processes pan updates on the UI thread, and Reanimated follows the drag and settles using release direction, velocity and travel distance. A downward pull collapses the sheet when expanded content is at the top; the inner native scroll gesture can continue scrolling before the sheet takes over. A stable content height and a crossfade between controls prevent layout jumps during the gesture. The sheet keeps a fixed expanded height inside a clipping host and slides with a `translateY` transform, so drag and spring frames never re-run layout. Expanded-only work (visualizer handoff, vinyl rotation, title marquee) starts only after the expand spring settles.
 
 `MusicPlayerProgress` reads playback position independently of the rest of the overlay. It interpolates normal forward updates and snaps on track changes, backward seeks and large jumps. Motion preferences control the spring and interpolation. Artwork can occupy the visualizer area while sampling is inactive.
 

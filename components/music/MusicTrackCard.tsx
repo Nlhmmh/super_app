@@ -244,6 +244,7 @@ function MusicTrackCard(props: MusicTrackCardProps) {
                 <MarqueeText
                   text={displayTitle}
                   resetKey={track.uri}
+                  active={isVisible}
                   containerStyle={{ width: "100%" }}
                   style={{
                     fontSize: 14,

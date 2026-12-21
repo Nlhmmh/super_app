@@ -1,31 +1,81 @@
 import MusicPlayerOverlay from "@/components/music/MusicPlayerOverlay";
-import { useAudioPlayer } from "@/contexts";
+import { useAudioPlayer, type AudioTrack } from "@/contexts";
 import { askNotificationPermission } from "@/utils/permission";
 import { usePathname } from "expo-router";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 export default function MusicPlaybackOverlayContainer() {
   const { t } = useTranslation();
   const pathname = usePathname();
   const player = useAudioPlayer();
+  const {
+    isPlaying,
+    queue,
+    pause,
+    play,
+    seek,
+    previous,
+    next,
+    setShuffleEnabled,
+    removeFromQueue,
+    clearUpcomingQueue,
+    moveQueueTrack,
+  } = player;
   const track =
     player.currentTrack?.kind === "radio" && player.currentTrack.station
       ? null
       : player.currentTrack;
 
-  if (!pathname.startsWith("/music") || !track) return null;
+  // Stable callbacks let the memoized overlay skip unrelated context updates.
+  const requestNotificationPermission = useCallback(
+    () =>
+      askNotificationPermission(
+        t("music.notification-permission-title"),
+        t("music.notification-permission-message"),
+      ),
+    [t],
+  );
+  const handlePlayPause = useCallback(() => {
+    void (isPlaying
+      ? pause()
+      : play(undefined, undefined, requestNotificationPermission));
+  }, [isPlaying, pause, play, requestNotificationPermission]);
+  const handleSeek = useCallback(
+    (value: number) => void seek(value),
+    [seek],
+  );
+  const handlePrevious = useCallback(() => void previous(), [previous]);
+  const handleNext = useCallback(() => void next(), [next]);
+  const handleShuffleChange = useCallback(
+    (enabled: boolean) => void setShuffleEnabled(enabled),
+    [setShuffleEnabled],
+  );
+  const handleSelectQueueTrack = useCallback(
+    (selectedTrack: AudioTrack) =>
+      void play(selectedTrack, queue, requestNotificationPermission),
+    [play, queue, requestNotificationPermission],
+  );
+  const handleRemoveFromQueue = useCallback(
+    (uri: string) => removeFromQueue(uri),
+    [removeFromQueue],
+  );
+  const handleClearUpcomingQueue = useCallback(
+    () => clearUpcomingQueue(),
+    [clearUpcomingQueue],
+  );
+  const handleMoveQueueTrack = useCallback(
+    (uri: string, toIndex: number) => moveQueueTrack(uri, toIndex),
+    [moveQueueTrack],
+  );
 
-  const requestNotificationPermission = () =>
-    askNotificationPermission(
-      t("music.notification-permission-title"),
-      t("music.notification-permission-message"),
-    );
+  if (!pathname.startsWith("/music") || !track) return null;
 
   return (
     <MusicPlayerOverlay
       track={track}
-      queue={player.queue}
-      isPlaying={player.isPlaying}
+      queue={queue}
+      isPlaying={isPlaying}
       visualizerEnabled={player.visualizerEnabled}
       visualizerPlayer={player.visualizerPlayer}
       visualizerError={player.visualizerError}
@@ -34,29 +84,17 @@ export default function MusicPlaybackOverlayContainer() {
       volume={player.volume}
       repeatMode={player.repeatMode}
       shuffleEnabled={player.shuffleEnabled}
-      onPlayPause={() =>
-        void (player.isPlaying
-          ? player.pause()
-          : player.play(undefined, undefined, requestNotificationPermission))
-      }
-      onSeek={(value) => void player.seek(value)}
-      onPrevious={() => void player.previous()}
-      onNext={() => void player.next()}
+      onPlayPause={handlePlayPause}
+      onSeek={handleSeek}
+      onPrevious={handlePrevious}
+      onNext={handleNext}
       onVolumeChange={player.setVolume}
       onRepeatModeChange={player.setRepeatMode}
-      onShuffleChange={(enabled) => void player.setShuffleEnabled(enabled)}
-      onSelectQueueTrack={(selectedTrack) =>
-        void player.play(
-          selectedTrack,
-          player.queue,
-          requestNotificationPermission,
-        )
-      }
-      onRemoveFromQueue={(uri) => player.removeFromQueue(uri)}
-      onClearUpcomingQueue={() => player.clearUpcomingQueue()}
-      onMoveQueueTrack={(uri, toIndex) =>
-        player.moveQueueTrack(uri, toIndex)
-      }
+      onShuffleChange={handleShuffleChange}
+      onSelectQueueTrack={handleSelectQueueTrack}
+      onRemoveFromQueue={handleRemoveFromQueue}
+      onClearUpcomingQueue={handleClearUpcomingQueue}
+      onMoveQueueTrack={handleMoveQueueTrack}
     />
   );
 }

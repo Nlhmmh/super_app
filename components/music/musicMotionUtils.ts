@@ -14,10 +14,21 @@ export function getMusicPlayerHeightAfterGesture(
   minHeight: number,
   maxHeight: number,
 ): number {
+  "worklet";
   return Math.max(
     minHeight,
     Math.min(maxHeight, startHeight - gestureDeltaY),
   );
+}
+
+// The sheet keeps a fixed (expanded) height and slides with a transform, so
+// drags never trigger layout. Returns how far to push it below its host.
+export function getMusicPlayerSheetOffset(
+  expandedHeight: number,
+  visibleHeight: number,
+): number {
+  "worklet";
+  return Math.max(0, expandedHeight - visibleHeight);
 }
 
 export function shouldExpandMusicPlayerAfterGesture(
@@ -26,6 +37,7 @@ export function shouldExpandMusicPlayerAfterGesture(
   velocityY: number,
   wasExpanded = false,
 ): boolean {
+  "worklet";
   if (availableDistance <= 0) return wasExpanded;
   if (velocityY < -0.5) return true;
   if (velocityY > 0.5) return false;

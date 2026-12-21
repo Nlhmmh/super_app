@@ -131,6 +131,47 @@ const MusicLibraryList = ({
     });
   }).current;
 
+  const currentTrackUri = currentTrack?.uri;
+  const cardsVisible = isFocused && appActive;
+  const renderTrack = useCallback<
+    NonNullable<FlatListProps<IndexedMusicTrack>["renderItem"]>
+  >(
+    ({ item: track, index }) => {
+      const isCurrent = currentTrackUri === track.uri;
+      return (
+        <MusicTrackCard
+          track={track}
+          layout={viewMode}
+          isCurrent={isCurrent}
+          isPlaying={isPlaying && isCurrent}
+          isLoading={playerLoading && isCurrent}
+          isFavorite={favoriteTrackUriSet.has(track.uri)}
+          favoritesLoaded={favoritesLoaded}
+          isVisible={cardsVisible && visibleTrackUris.has(track.uri)}
+          animateEntrance={animateInitialRows && index < 8}
+          entranceDelay={getStaggerDelay(index)}
+          onPressTrack={onPressTrack}
+          onToggleFavoriteTrack={onToggleFavoriteTrack}
+          onMoreActions={openTrackActions}
+        />
+      );
+    },
+    [
+      animateInitialRows,
+      cardsVisible,
+      currentTrackUri,
+      favoriteTrackUriSet,
+      favoritesLoaded,
+      isPlaying,
+      onPressTrack,
+      onToggleFavoriteTrack,
+      openTrackActions,
+      playerLoading,
+      viewMode,
+      visibleTrackUris,
+    ],
+  );
+
   useEffect(() => {
     if (animateInitialRows) hasAnimatedInitialRows.current = true;
   }, [animateInitialRows]);
@@ -188,27 +229,7 @@ const MusicLibraryList = ({
               : undefined
           }
           keyExtractor={(track) => track.uri}
-          renderItem={({ item: track, index }) => (
-            <MusicTrackCard
-              track={track}
-              layout={viewMode}
-              isCurrent={currentTrack?.uri === track.uri}
-              isPlaying={isPlaying && currentTrack?.uri === track.uri}
-              isLoading={playerLoading && currentTrack?.uri === track.uri}
-              isFavorite={favoriteTrackUriSet.has(track.uri)}
-              favoritesLoaded={favoritesLoaded}
-              isVisible={
-                isFocused &&
-                appActive &&
-                visibleTrackUris.has(track.uri)
-              }
-              animateEntrance={animateInitialRows && index < 8}
-              entranceDelay={getStaggerDelay(index)}
-              onPressTrack={onPressTrack}
-              onToggleFavoriteTrack={onToggleFavoriteTrack}
-              onMoreActions={openTrackActions}
-            />
-          )}
+          renderItem={renderTrack}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
           onScroll={(event) => {

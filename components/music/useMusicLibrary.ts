@@ -21,6 +21,7 @@ import {
   mapMediaAsset,
   mergeTracks,
   MUSIC_FAVORITE_TRACKS_KEY,
+  orderTracksByDiscovery,
   MUSIC_LIBRARY_CACHE_KEY,
   parseMusicLibraryCache,
   SCAN_TRACK_PAGE_SIZE,
@@ -178,6 +179,10 @@ export const useMusicLibrary = () => {
     setScanning(true);
 
     const discoveredTracks: IndexedMusicTrack[] = [];
+    // Stream batches only when nothing is shown yet. A rescan over a cached
+    // library publishes once at the end instead of re-sorting and re-filtering
+    // the whole library for every batch.
+    const publishProgressively = libraryTracksRef.current.length === 0;
     let publishedTrackCount = 0;
     let after: string | undefined;
     let isFirstPage = true;
@@ -202,10 +207,11 @@ export const useMusicLibrary = () => {
         }
 
         const shouldPublish =
-          discoveredTracks.length === INITIAL_TRACK_PAGE_SIZE ||
-          discoveredTracks.length - publishedTrackCount >=
-            INDEX_PUBLISH_BATCH_SIZE ||
-          !hasNextPage;
+          publishProgressively &&
+          hasNextPage &&
+          (discoveredTracks.length === INITIAL_TRACK_PAGE_SIZE ||
+            discoveredTracks.length - publishedTrackCount >=
+              INDEX_PUBLISH_BATCH_SIZE);
         if (shouldPublish) {
           const newlyDiscovered = discoveredTracks.slice(publishedTrackCount);
           const updatedTracks = mergeTracks(
@@ -226,7 +232,10 @@ export const useMusicLibrary = () => {
       const existingTracks = libraryTracksRef.current.filter((track) =>
         discoveredUris.has(track.uri),
       );
-      const refreshedTracks = mergeTracks(existingTracks, discoveredTracks);
+      const refreshedTracks = orderTracksByDiscovery(
+        mergeTracks(existingTracks, discoveredTracks),
+        discoveredTracks,
+      );
       libraryTracksRef.current = refreshedTracks;
       setLibraryTracks(refreshedTracks);
       const updatedAt = Date.now();
@@ -282,8 +291,9 @@ export const useMusicLibrary = () => {
         );
         if (active && cachedIndex) {
           cacheUpdatedAtRef.current = cachedIndex.updatedAt;
-          libraryTracksRef.current = cachedIndex.tracks;
-          setLibraryTracks(cachedIndex.tracks);
+          const cachedTracks = mergeTracks(cachedIndex.tracks);
+          libraryTracksRef.current = cachedTracks;
+          setLibraryTracks(cachedTracks);
         }
       } catch (cacheError) {
         console.error("Failed to load cached music index:", cacheError);
@@ -456,11 +466,18 @@ export const useMusicLibrary = () => {
   // Central metadata resolution: user-approved overrides (priority 1) are
   // applied here so search, sorting, grouping and cards all show the same
   // corrected metadata, while cached/scanned tracks keep original values.
+  // libraryTracks is already de-duplicated and indexed; only tracks with an
+  // override are rebuilt, so unchanged tracks keep their identity.
   const tracks = useMemo(
     () =>
-      mergeTracks(libraryTracks).map((track) =>
-        indexTrack(applyMetadataOverride(track, overrides.get(track.uri))),
-      ),
+      overrides.size === 0
+        ? libraryTracks
+        : libraryTracks.map((track) => {
+            const override = overrides.get(track.uri);
+            return override
+              ? indexTrack(applyMetadataOverride(track, override))
+              : track;
+          }),
     [libraryTracks, overrides],
   );
   const favoriteUriSet = useMemo(

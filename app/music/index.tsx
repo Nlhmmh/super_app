@@ -121,6 +121,27 @@ const MusicPlayerPage = () => {
     replaceQueue,
   ]);
 
+  const requestLibraryPermission = useCallback(
+    () => void requestMusicPermission(),
+    [requestMusicPermission],
+  );
+  const retryLibraryWithTracks = useCallback(
+    () => void scanMusicLibrary(true),
+    [scanMusicLibrary],
+  );
+  const pressTrack = useCallback(
+    (track: AudioTrack) => void playTrack(track),
+    [playTrack],
+  );
+  const playTrackNext = useCallback(
+    (track: AudioTrack) => void queueTrack(track, true),
+    [queueTrack],
+  );
+  const addTrackToQueue = useCallback(
+    (track: AudioTrack) => void queueTrack(track, false),
+    [queueTrack],
+  );
+
   const toggleFavoriteTrack = useCallback(
     (uri: string) => void toggleLibraryFavoriteTrack(uri),
     [toggleLibraryFavoriteTrack],
@@ -210,16 +231,16 @@ const MusicPlayerPage = () => {
           refreshing={library.refreshing}
           scanning={library.scanning}
           error={library.error}
-          onRequestPermission={() => void library.requestMusicPermission()}
+          onRequestPermission={requestLibraryPermission}
           onToggleFavoriteTrack={toggleFavoriteTrack}
           onRefresh={library.handleRefresh}
           onRetryEmpty={retryLibraryLoad}
-          onRetryWithTracks={() => void library.scanMusicLibrary(true)}
+          onRetryWithTracks={retryLibraryWithTracks}
           onLoadMore={library.handleLoadMore}
           hasMoreTracks={library.displayLimit < library.visibleTracks.length}
-          onPressTrack={(track) => void playTrack(track)}
-          onPlayNext={(track) => void queueTrack(track, true)}
-          onAddToQueue={(track) => void queueTrack(track, false)}
+          onPressTrack={pressTrack}
+          onPlayNext={playTrackNext}
+          onAddToQueue={addTrackToQueue}
         />
       </ThemedView>
     </ThemedView>

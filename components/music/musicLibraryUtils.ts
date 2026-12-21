@@ -27,6 +27,18 @@ export {
   getMusicDisplayTitle,
 } from "./musicDisplayUtils.ts";
 
+// Filtering re-runs on every search/sort/toggle change; decoding and regex
+// matching each URI every time is the most expensive part, so remember the
+// answer per track object (identity is stable across recomputes).
+const recordingFolderCache = new WeakMap<object, boolean>();
+const isTrackInRecordingFolder = (track: AudioTrack) => {
+  const cached = recordingFolderCache.get(track);
+  if (cached !== undefined) return cached;
+  const result = isInRecordingFolder(track.uri);
+  recordingFolderCache.set(track, result);
+  return result;
+};
+
 export const isInRecordingFolder = (uri: string) => {
   let path = uri;
   try {
@@ -122,17 +134,23 @@ export const mergeTracks = (
         existing.title === track.title &&
         existing.album === track.album &&
         existing.duration === track.duration;
-      const mergedTrack = sameTrack
-        ? {
-            ...track,
-            artist:
-              isUnknownArtist(track.artist) && !isUnknownArtist(existing.artist)
-                ? existing.artist
-                : track.artist,
-            artwork: track.artwork || existing.artwork,
-          }
-        : track;
-      tracksByUri.set(track.uri, indexTrack(mergedTrack));
+      if (!sameTrack) {
+        tracksByUri.set(track.uri, track);
+        return;
+      }
+      const artist =
+        isUnknownArtist(track.artist) && !isUnknownArtist(existing.artist)
+          ? existing.artist
+          : track.artist;
+      const artwork = track.artwork || existing.artwork;
+      // Inputs are already indexed; only rebuild the index when merging
+      // actually changed searchable metadata.
+      tracksByUri.set(
+        track.uri,
+        artist === track.artist && artwork === track.artwork
+          ? track
+          : indexTrack({ ...track, artist, artwork }),
+      );
     });
   });
   return Array.from(tracksByUri.values());
@@ -182,6 +200,31 @@ export type MusicTrackFilterOptions = {
   hideCallRecordings: boolean;
 };
 
+/**
+ * Orders merged tracks the way the media library returned them, so the cached
+ * index's first page matches the next quick change check.
+ */
+export const orderTracksByDiscovery = (
+  mergedTracks: readonly IndexedMusicTrack[],
+  discoveredTracks: readonly IndexedMusicTrack[],
+): IndexedMusicTrack[] => {
+  const mergedByUri = new Map(mergedTracks.map((track) => [track.uri, track]));
+  const ordered: IndexedMusicTrack[] = [];
+  discoveredTracks.forEach((track) => {
+    const merged = mergedByUri.get(track.uri);
+    if (!merged) return;
+    ordered.push(merged);
+    mergedByUri.delete(track.uri);
+  });
+  return ordered;
+};
+
+// One shared collator: `localeCompare` with options builds one per call.
+const titleCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
 /** Same ordering as the library screen (`useMusicLibrary.sortedTracks`). */
 export const sortMusicTracks = <T extends AudioTrack>(
   tracks: readonly T[],
@@ -189,10 +232,7 @@ export const sortMusicTracks = <T extends AudioTrack>(
 ): T[] =>
   [...tracks].sort((a, b) => {
     if (sortMode === "name-asc" || sortMode === "name-desc") {
-      const nameOrder = (a.title || "").localeCompare(b.title || "", undefined, {
-        numeric: true,
-        sensitivity: "base",
-      });
+      const nameOrder = titleCollator.compare(a.title || "", b.title || "");
       return sortMode === "name-asc" ? nameOrder : -nameOrder;
     }
     const dateDifference =
@@ -236,7 +276,7 @@ export const filterMusicTracks = <T extends AudioTrack>(
     ) {
       return false;
     }
-    if (options.hideCallRecordings && isInRecordingFolder(track.uri)) {
+    if (options.hideCallRecordings && isTrackInRecordingFolder(track)) {
       return false;
     }
     return trackSearchText(track).includes(query);

@@ -12,6 +12,9 @@ import {
 } from "../components/music/musicDisplayUtils.ts";
 import {
   filterMusicTracks,
+  indexTrack,
+  mergeTracks,
+  orderTracksByDiscovery,
   sortMusicTracks,
   type IndexedMusicTrack,
 } from "../components/music/musicLibraryUtils.ts";
@@ -20,6 +23,7 @@ import { calculateWaveform } from "../components/music/visualizerProcessing.ts";
 import {
   getMusicProgressDuration,
   getMusicPlayerHeightAfterGesture,
+  getMusicPlayerSheetOffset,
   getMusicProgressRatio,
   shouldExpandMusicPlayerAfterGesture,
 } from "../components/music/musicMotionUtils.ts";
@@ -125,6 +129,12 @@ test("music player swipe height expands upward and clamps to its bounds", () => 
   assert.equal(getMusicPlayerHeightAfterGesture(100, 400, 100, 300), 100);
 });
 
+test("music player sheet offset slides a fixed-height sheet", () => {
+  assert.equal(getMusicPlayerSheetOffset(600, 80), 520);
+  assert.equal(getMusicPlayerSheetOffset(600, 600), 0);
+  assert.equal(getMusicPlayerSheetOffset(600, 700), 0);
+});
+
 test("music player drag settles using distance and directional velocity", () => {
   assert.equal(shouldExpandMusicPlayerAfterGesture(60, 100, 0), true);
   assert.equal(shouldExpandMusicPlayerAfterGesture(40, 100, 0), false);
@@ -222,6 +232,36 @@ test("shared sort/filter utilities match library screen behavior", () => {
       hideCallRecordings: false,
     }).map((track) => track.title),
     ["Beta Song"],
+  );
+});
+
+test("library merge keeps unchanged tracks and preserves looked-up artists", () => {
+  const cached = indexTrack({
+    uri: "file:///a.mp3",
+    title: "Alpha",
+    artist: "Found Artist",
+    duration: 120,
+  });
+  const rescanned = indexTrack({ uri: "file:///a.mp3", title: "Alpha", duration: 120 });
+  const fresh = indexTrack({ uri: "file:///b.mp3", title: "Beta", artist: "B" });
+
+  const [merged] = mergeTracks([cached], [rescanned]);
+  assert.equal(merged.artist, "Found Artist");
+  assert.ok(merged.searchIndex.includes("found artist"));
+
+  const unchanged = mergeTracks([fresh]);
+  assert.equal(unchanged[0], fresh);
+});
+
+test("rescanned library keeps media-library order for the quick change check", () => {
+  const a = indexTrack({ uri: "file:///a.mp3", title: "A" });
+  const b = indexTrack({ uri: "file:///b.mp3", title: "B" });
+  const c = indexTrack({ uri: "file:///c.mp3", title: "C" });
+  // Cached order a, b; device now returns the new file c first, and a was deleted.
+  const merged = mergeTracks([a, b].filter((t) => t.uri !== "file:///a.mp3"), [c, b]);
+  assert.deepEqual(
+    orderTracksByDiscovery(merged, [c, b, c]).map((track) => track.uri),
+    ["file:///c.mp3", "file:///b.mp3"],
   );
 });
 
