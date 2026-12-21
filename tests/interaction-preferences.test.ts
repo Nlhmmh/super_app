@@ -98,13 +98,6 @@ test("feature icon presets are stable and cover root and grouped feature IDs", (
     );
     assert.equal(balanced.playbackIndicator, true);
     assert.equal(balanced.activeTrackTransitions, true);
-    assert.equal(balanced.expressiveArtwork, false);
-
-    const expressive = resolveMusicMotionPreferences(
-      { ...DEFAULT_MOTION_PREFERENCES, mode: "expressive" },
-      false,
-    );
-    assert.equal(expressive.expressiveArtwork, true);
 
     const reduced = resolveMusicMotionPreferences(
       { ...DEFAULT_MOTION_PREFERENCES, mode: "expressive" },

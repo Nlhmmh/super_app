@@ -1,4 +1,5 @@
 import {
+  getRecordingPermissionsAsync,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioPlayer,
@@ -26,4 +27,14 @@ export function prepareNativePlayback(
   });
 }
 
-export { requestRecordingPermissionsAsync as requestVisualizerPermission };
+/**
+ * Reuse an already-granted recording permission instead of requesting it
+ * again. Requesting again can hang the visualizer start on Android (the
+ * permission activity round-trip never resolves the pending request),
+ * which silently aborted every start after the first grant.
+ */
+export async function ensureVisualizerPermission() {
+  const current = await getRecordingPermissionsAsync();
+  if (current.granted) return current;
+  return requestRecordingPermissionsAsync();
+}

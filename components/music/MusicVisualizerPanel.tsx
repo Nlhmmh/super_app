@@ -1,3 +1,4 @@
+import CustomButton from "@/components/CustomButton";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
@@ -33,6 +34,7 @@ type MusicVisualizerPanelProps = {
   qualityMode: VisualizerQualityMode;
   displaySize: number;
   styleMode?: "spectrum" | "symmetric" | "circular" | "minimal";
+  onRetry?: () => void;
 };
 
 const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
@@ -44,6 +46,7 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
   qualityMode,
   displaySize,
   styleMode = "spectrum",
+  onRetry,
 }: MusicVisualizerPanelProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -109,8 +112,19 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
       }
       const frames = sample.channels[0]?.frames;
       if (!frames?.length) return;
+      // Native captures arrive far slower than the display refresh rate
+      // (~10-20 Hz vs 60 Hz). Stretch each tween across the actual gap
+      // between samples so bars glide continuously instead of jumping
+      // and holding for the rest of the interval.
+      const intervalMs = lastSampleAtRef.current
+        ? now - lastSampleAtRef.current
+        : activeProfile.animationDurationMs;
       lastSampleAtRef.current = now;
       sampleReceivedRef.current = true;
+      const animationDurationMs = Math.min(
+        140,
+        Math.max(activeProfile.animationDurationMs, intervalMs),
+      );
 
       const currentBuffers = buffersRef.current;
       if (!currentBuffers) return;
@@ -125,7 +139,7 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
           nextWaveform[index] = smoothed;
         }
         waveformLevels.value = withTiming(nextWaveform, {
-          duration: activeProfile.animationDurationMs,
+          duration: animationDurationMs,
           easing: Easing.out(Easing.cubic),
         });
         return;
@@ -143,14 +157,10 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
         currentBuffers.smoothed[index] = smoothed;
         nextLevels[index] = smoothed;
       }
-      if (activeProfile.targetFps <= 15) {
-        barLevels.value = nextLevels;
-      } else {
-        barLevels.value = withTiming(nextLevels, {
-          duration: activeProfile.animationDurationMs,
-          easing: Easing.out(Easing.cubic),
-        });
-      }
+      barLevels.value = withTiming(nextLevels, {
+        duration: animationDurationMs,
+        easing: Easing.out(Easing.cubic),
+      });
     },
     [activeProfile, barLevels, styleMode, waveformLevels],
   );
@@ -198,12 +208,29 @@ const MusicVisualizerPanel = memo(function MusicVisualizerPanel({
   if (!visualizerEnabled && !sampleErrorMessage) return null;
   if (!visualizerEnabled) {
     return (
-      <ThemedText
-        type={TextType.XSM}
-        style={{ width: "100%", textAlign: "center" }}
+      <ThemedView
+        style={{
+          width: displaySize,
+          alignSelf: "center",
+          alignItems: "center",
+          gap: 10,
+          paddingVertical: 12,
+        }}
       >
-        {sampleErrorMessage}
-      </ThemedText>
+        <ThemedText
+          type={TextType.XSM}
+          style={{ width: "100%", textAlign: "center" }}
+        >
+          {sampleErrorMessage}
+        </ThemedText>
+        {onRetry ? (
+          <CustomButton
+            title={t("music.retry")}
+            size="small"
+            onPress={() => onRetry()}
+          />
+        ) : null}
+      </ThemedView>
     );
   }
 

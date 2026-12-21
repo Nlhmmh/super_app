@@ -15,16 +15,10 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
-  withSequence,
   withTiming,
 } from "react-native-reanimated";
 
-type ArtworkPresentationStyle =
-  | "static"
-  | "breathing"
-  | "vinyl"
-  | "floating"
-  | "ripple";
+type ArtworkPresentationStyle = "static" | "vinyl";
 
 type MusicTrackArtworkProps = {
   uri: string;
@@ -70,111 +64,32 @@ export default function MusicTrackArtwork({
         : theme.primaryContainer;
   const fallbackTextColor =
     fallbackIndex === 1 ? theme.onSurfaceVariant : theme.onSecondaryContainer;
-  const scale = useSharedValue(1);
-  const floatY = useSharedValue(0);
   const rotation = useSharedValue(0);
-  const rippleOne = useSharedValue(0);
-  const rippleTwo = useSharedValue(0);
   const artworkStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: floatY.value },
-      { scale: scale.value },
-      { rotate: `${rotation.value}deg` },
-    ],
-  }));
-  const firstRippleStyle = useAnimatedStyle(() => ({
-    opacity: 1 - rippleOne.value,
-    transform: [{ scale: 0.55 + rippleOne.value * 0.45 }],
-  }));
-  const secondRippleStyle = useAnimatedStyle(() => ({
-    opacity: 1 - rippleTwo.value,
-    transform: [{ scale: 0.55 + rippleTwo.value * 0.45 }],
+    transform: [{ rotate: `${rotation.value}deg` }],
   }));
 
   const canAnimateStyle =
     motionActive &&
     motionSettings.artworkAnimations &&
-    presentationStyle !== "static" &&
-    (presentationStyle !== "ripple" || motionSettings.expressiveArtwork);
+    presentationStyle === "vinyl";
 
   useEffect(() => {
-    cancelAnimation(scale);
-    cancelAnimation(floatY);
     cancelAnimation(rotation);
-    cancelAnimation(rippleOne);
-    cancelAnimation(rippleTwo);
     if (!canAnimateStyle) return;
 
-    if (presentationStyle === "breathing") {
-      scale.value = withRepeat(
-        withSequence(
-          withTiming(motion.music.artworkBreathingScale, {
-            duration: 1500,
-            easing: Easing.inOut(Easing.sin),
-          }),
-          withTiming(1, {
-            duration: 1500,
-            easing: Easing.inOut(Easing.sin),
-          }),
-        ),
-        -1,
-      );
-    } else if (presentationStyle === "floating") {
-      floatY.value = withRepeat(
-        withSequence(
-          withTiming(-motion.music.artworkFloatDistance, {
-            duration: 1500,
-            easing: Easing.inOut(Easing.sin),
-          }),
-          withTiming(motion.music.artworkFloatDistance, {
-            duration: 3000,
-            easing: Easing.inOut(Easing.sin),
-          }),
-          withTiming(0, {
-            duration: 1500,
-            easing: Easing.inOut(Easing.sin),
-          }),
-        ),
-        -1,
-      );
-    } else if (presentationStyle === "vinyl") {
-      rotation.value = withRepeat(
-        withTiming(rotation.value + 360, {
-          duration: motion.music.vinylRotationDuration,
-          easing: Easing.linear,
-        }),
-        -1,
-      );
-    } else if (presentationStyle === "ripple") {
-      rippleOne.value = withRepeat(
-        withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }),
-        -1,
-      );
-      rippleTwo.value = withRepeat(
-        withSequence(
-          withTiming(0, { duration: 700 }),
-          withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }),
-        ),
-        -1,
-      );
-    }
+    rotation.value = withRepeat(
+      withTiming(rotation.value + 360, {
+        duration: motion.music.vinylRotationDuration,
+        easing: Easing.linear,
+      }),
+      -1,
+    );
 
     return () => {
-      cancelAnimation(scale);
-      cancelAnimation(floatY);
       cancelAnimation(rotation);
-      cancelAnimation(rippleOne);
-      cancelAnimation(rippleTwo);
     };
-  }, [
-    canAnimateStyle,
-    floatY,
-    presentationStyle,
-    rippleOne,
-    rippleTwo,
-    rotation,
-    scale,
-  ]);
+  }, [canAnimateStyle, rotation]);
 
   const artworkContent = (
     <ArtworkContent
@@ -258,37 +173,6 @@ export default function MusicTrackArtwork({
       ]}
     >
       {artworkContent}
-      {presentationStyle === "ripple" && motionSettings.expressiveArtwork && (
-        <View
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {[firstRippleStyle, secondRippleStyle].map((style, index) => (
-            <Animated.View
-              key={index}
-              style={[
-                {
-                  position: "absolute",
-                  width: "90%",
-                  height: "90%",
-                  borderRadius: 999,
-                  borderWidth: 2,
-                  borderColor: theme.primary,
-                },
-                style,
-              ]}
-            />
-          ))}
-        </View>
-      )}
     </Animated.View>
   );
 }

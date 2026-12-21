@@ -1,5 +1,5 @@
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index fb2d0b5..5604624 100644
+index fb2d0b5..71c0034 100644
 --- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 @@ -229,7 +229,10 @@ class AudioPlayer(
@@ -14,3 +14,12 @@ index fb2d0b5..5604624 100644
          setDataCaptureListener(
            object : Visualizer.OnDataCaptureListener {
              override fun onWaveFormDataCapture(visualizer: Visualizer?, waveform: ByteArray?, samplingRate: Int) {
+@@ -243,7 +246,7 @@ class AudioPlayer(
+ 
+             override fun onFftDataCapture(visualizer: Visualizer?, fft: ByteArray?, samplingRate: Int) = Unit
+           },
+-          Visualizer.getMaxCaptureRate() / 2,
++          Visualizer.getMaxCaptureRate(),
+           true,
+           false
+         )

@@ -99,12 +99,10 @@ export const calculateWaveform = (
   frames: number[],
   waveform: Float32Array,
 ): Float32Array => {
+  const step = frames.length / waveform.length;
   for (let point = 0; point < waveform.length; point += 1) {
-    const start = Math.floor((point / waveform.length) * frames.length);
-    const end = Math.max(
-      start + 1,
-      Math.floor(((point + 1) / waveform.length) * frames.length),
-    );
+    const start = Math.floor(point * step);
+    const end = Math.max(start + 1, Math.floor((point + 1) * step));
     let peak = 0;
     for (let index = start; index < end && index < frames.length; index += 1) {
       peak = Math.max(peak, Math.abs(frames[index] ?? 0));
@@ -122,12 +120,10 @@ export const calculateSpectrum = (
   const { fftSize, window, bands } = profile;
   const { real, imaginary, magnitudes } = buffers;
 
+  const step = frames.length / fftSize;
   for (let index = 0; index < fftSize; index++) {
-    const start = Math.floor((index / fftSize) * frames.length);
-    const end = Math.max(
-      start + 1,
-      Math.floor(((index + 1) / fftSize) * frames.length),
-    );
+    const start = Math.floor(index * step);
+    const end = Math.max(start + 1, Math.floor((index + 1) * step));
     let total = 0;
     let count = 0;
     for (

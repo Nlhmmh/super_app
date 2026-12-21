@@ -94,8 +94,7 @@ const VISUALIZER_STYLE_KEY = "music.player.visualizerStyle";
 const VISUALIZER_QUALITY_KEY = "music.visualizer.quality";
 const ARTWORK_PRESENTATION_KEY = "music.player.artworkPresentation";
 
-type ArtworkPresentationStyle =
-  "static" | "breathing" | "vinyl" | "floating" | "ripple";
+type ArtworkPresentationStyle = "static" | "vinyl";
 
 const isVisualizerQualityMode = (
   value: string | null,
@@ -392,10 +391,7 @@ const MusicPlayerOverlay = ({
           }
           if (
             savedArtworkPresentation === "static" ||
-            savedArtworkPresentation === "breathing" ||
-            savedArtworkPresentation === "vinyl" ||
-            savedArtworkPresentation === "floating" ||
-            savedArtworkPresentation === "ripple"
+            savedArtworkPresentation === "vinyl"
           ) {
             setArtworkPresentation(savedArtworkPresentation);
           }
@@ -414,7 +410,7 @@ const MusicPlayerOverlay = ({
   }, []);
 
   useEffect(() => {
-    if (!visualizerQualityLoaded || artworkPresentation === "static") return;
+    if (!visualizerQualityLoaded) return;
     let active = true;
     void AsyncStorage.setItem(ARTWORK_PRESENTATION_KEY, artworkPresentation)
       .then(() => {
@@ -1024,7 +1020,7 @@ const MusicPlayerOverlay = ({
               style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
             >
               {(
-                ["static", "breathing", "vinyl", "floating", "ripple"] as const
+                ["static", "vinyl"] as const
               ).map((styleMode) => (
                 <Pressable
                   key={styleMode}

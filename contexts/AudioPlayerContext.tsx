@@ -5,8 +5,8 @@ import {
   hasSameLockScreenOptions,
 } from "@/services/music/playbackLockScreen";
 import {
+  ensureVisualizerPermission,
   prepareNativePlayback,
-  requestVisualizerPermission,
   useNativePlayback,
 } from "@/hooks/music/useNativePlayback";
 import {
@@ -98,6 +98,7 @@ type AudioPlayerContextValue = {
   clearUpcomingQueue: () => Promise<void>;
   moveQueueTrack: (fromUri: string, toIndex: number) => Promise<void>;
   setVisualizerVisible: (visible: boolean) => void;
+  retryVisualizer: () => Promise<void>;
   updateTrackArtist: (uri: string, artist: string, artwork?: string) => void;
   /**
    * Apply display metadata (title/artist/album) to queued/current tracks
@@ -161,6 +162,7 @@ export function AudioPlayerProvider({
   const playAttemptIdRef = useRef(0);
   const failedTrackUriRef = useRef<string | null>(null);
   const visualizerModeRef = useRef(false);
+  const visualizerStartingRef = useRef(false);
   const [visualizerVisible, setVisualizerVisible] = useState(false);
   const [appActive, setAppActive] = useState(
     AppState.currentState === "active",
@@ -329,8 +331,10 @@ export function AudioPlayerProvider({
   );
 
   const startVisualizer = useCallback(async () => {
+    visualizerStartingRef.current = true;
     const attempt = ++visualizerAttempt.current;
     let status = playerRef.currentStatus;
+    const wasPlaying = status.playing;
     let track =
       queueRef.current[Math.max(0, status.currentIndex)] ?? currentTrack;
     if (!track || !isMusicTrack(track)) {
@@ -341,7 +345,7 @@ export function AudioPlayerProvider({
     try {
       setVisualizerError(null);
       if (Platform.OS === "android") {
-        const permission = await requestVisualizerPermission();
+        const permission = await ensureVisualizerPermission();
         if (attempt !== visualizerAttempt.current) return false;
         if (!permission.granted) {
           setVisualizerError("permission-denied");
@@ -350,6 +354,17 @@ export function AudioPlayerProvider({
       }
       if (AppState.currentState !== "active") return false;
       status = playerRef.currentStatus;
+      if (!status.playing && wasPlaying) {
+        // The permission dialog (or an audio-focus change while it was shown)
+        // can pause the playlist player. Resume it and wait briefly for the
+        // playing state to be reported instead of aborting the start.
+        playerRef.play();
+        for (let i = 0; i < 10 && !playerRef.currentStatus.playing; i += 1) {
+          if (attempt !== visualizerAttempt.current) return false;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        status = playerRef.currentStatus;
+      }
       if (!status.playing) return false;
       track =
         queueRef.current[Math.max(0, status.currentIndex)] ?? currentTrack;
@@ -393,6 +408,9 @@ export function AudioPlayerProvider({
   ]);
 
   const stopVisualizer = useCallback(async () => {
+    // Only invalidate an in-flight/active start. No-op stops (e.g. from the
+    // visibility effect or AppState changes) must not cancel a later start.
+    if (!visualizerModeRef.current && !visualizerStartingRef.current) return;
     visualizerAttempt.current++;
     if (!visualizerModeRef.current) return;
     const status = visualizerPlayer.currentStatus;
@@ -1544,6 +1562,21 @@ export function AudioPlayerProvider({
   }, [stopVisualizer]);
 
   const attempted = useRef(false);
+  const retryVisualizer = useCallback(async () => {
+    const wasVisualizerActive = visualizerModeRef.current;
+    await stopVisualizer();
+    attempted.current = false;
+    if (wasVisualizerActive) {
+      // stopVisualizer restores the playlist player and resumes playback
+      // asynchronously; wait briefly for it to report playing.
+      for (let i = 0; i < 10 && !playerRef.currentStatus.playing; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    const started = await startVisualizer();
+    visualizerStartingRef.current = false;
+    if (!started) attempted.current = false;
+  }, [playerRef, startVisualizer, stopVisualizer]);
   useEffect(() => {
     if (!visualizerVisible || !appActive) {
       attempted.current = false;
@@ -1560,7 +1593,18 @@ export function AudioPlayerProvider({
     )
       return;
     attempted.current = true;
-    void startVisualizer();
+    void startVisualizer().then(
+      (started) => {
+        visualizerStartingRef.current = false;
+        // Transient aborts (permission dialog, AppState, paused-by-dialog)
+        // must not latch: allow the effect to retry once state settles.
+        if (!started) attempted.current = false;
+      },
+      () => {
+        visualizerStartingRef.current = false;
+        attempted.current = false;
+      },
+    );
   }, [
     appActive,
     currentTrack,
@@ -1644,6 +1688,7 @@ export function AudioPlayerProvider({
       clearUpcomingQueue,
       moveQueueTrack,
       setVisualizerVisible,
+      retryVisualizer,
       updateTrackArtist,
       updateTrackMetadata,
       clearCurrentStation: clearCurrentStationAndPlayer,
@@ -1679,6 +1724,7 @@ export function AudioPlayerProvider({
       clearUpcomingQueue,
       moveQueueTrack,
       setVisualizerVisible,
+      retryVisualizer,
       updateTrackArtist,
       updateTrackMetadata,
       clearCurrentStationAndPlayer,

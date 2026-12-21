@@ -63,8 +63,6 @@ export const motion = {
   music: {
     trackPressScale: 0.975,
     playbackPressScale: 0.9,
-    artworkBreathingScale: 1.04,
-    artworkFloatDistance: 5,
     favouritePopScale: 1.25,
     trackHighlightDuration: 200,
     artworkCrossfadeDuration: 250,
@@ -183,7 +181,6 @@ export type ResolvedMusicMotionPreferences = {
   activeTrackTransitions: boolean;
   playbackIndicator: boolean;
   artworkAnimations: boolean;
-  expressiveArtwork: boolean;
   transitionDuration: number;
 };
 
@@ -237,7 +234,6 @@ export function resolveMusicMotionPreferences(
     playbackIndicator:
       supportsDecorativeMotion && preferences.playbackIndicator,
     artworkAnimations: supportsDecorativeMotion,
-    expressiveArtwork: enabled && preferences.mode === "expressive",
     transitionDuration: resolved.transitionDuration,
   };
 }

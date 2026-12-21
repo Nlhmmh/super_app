@@ -40,7 +40,7 @@ export default memo(function MusicPlayerDisplay({
   visualizerQuality: VisualizerQualityMode;
   visualizerStyle: ComponentProps<typeof MusicVisualizerPanel>["styleMode"];
 }) {
-  const { setVisualizerVisible } = useAudioPlayer();
+  const { setVisualizerVisible, retryVisualizer } = useAudioPlayer();
   useEffect(() => {
     if (!expanded || displayMode !== "visualizer") return;
     setVisualizerVisible(true);
@@ -72,6 +72,7 @@ export default memo(function MusicPlayerDisplay({
       qualityMode={visualizerQuality}
       displaySize={visualizerDisplaySize}
       styleMode={visualizerStyle}
+      onRetry={() => void retryVisualizer()}
     />
   );
 });
