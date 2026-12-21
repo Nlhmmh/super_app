@@ -5,7 +5,7 @@ import { ThemedView } from "@/components/ThemedView";
 import IconButton from "@/components/IconButton";
 import type { AudioTrack } from "@/contexts";
 import { useTheme } from "@/theme/ThemeContext";
-import { formatMillisecondsToTime } from "@/utils/utils";
+import { formatMillisecondsToClockTime } from "@/utils/utils";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import TouchableOpacity from "@/components/PressedButton";
@@ -107,9 +107,7 @@ function MusicTrackCard(props: MusicTrackCardProps) {
   );
   const durationLabel =
     typeof track.duration === "number" && track.duration > 0
-      ? formatMillisecondsToTime(track.duration * 1000, (unit, value) =>
-          t(`music.duration-${unit}`, { value }),
-        )
+      ? formatMillisecondsToClockTime(track.duration * 1000)
       : "";
   const artistName = !track.artist ? t("music.unknown-artist") : track.artist;
 
@@ -201,7 +199,7 @@ function MusicTrackCard(props: MusicTrackCardProps) {
           minHeight: 44,
           minWidth: 0,
           flexDirection: layout === "grid" ? "column" : "row",
-          gap: 8,
+          gap: layout === "grid" ? 8 : 6,
           alignItems: "center",
         }}
       >
@@ -300,6 +298,8 @@ function MusicTrackCard(props: MusicTrackCardProps) {
           style={{
             color: isHighlighted ? theme.onPrimaryContainer : theme.textTint,
             fontVariant: ["tabular-nums"],
+            minWidth: 40,
+            textAlign: "right",
           }}
         >
           {durationLabel}

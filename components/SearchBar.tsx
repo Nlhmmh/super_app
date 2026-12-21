@@ -24,6 +24,7 @@ export default function SearchBar({
   onPressFavourites,
   clearAccessibilityLabel,
   variant = "default",
+  autoFocus = false,
 }: {
   placeholder: string;
   searchText: string;
@@ -34,6 +35,7 @@ export default function SearchBar({
   clearAccessibilityLabel?: string;
   /** "filled" uses semantic surface tokens and animates focus (Music). */
   variant?: "default" | "filled";
+  autoFocus?: boolean;
 }) {
   const { theme } = useTheme();
   const { t } = useTranslation();
@@ -100,6 +102,7 @@ export default function SearchBar({
         color={searchBarColors.iconColor}
       />
       <TextInput
+        autoFocus={autoFocus}
         value={searchText}
         onChangeText={setSearchText}
         onFocus={() => updateFocus(true)}

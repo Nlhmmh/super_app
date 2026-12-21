@@ -58,6 +58,7 @@ type MusicLibraryListProps = {
   onPressTrack: (track: AudioTrack) => void;
   onPlayNext: (track: AudioTrack) => void;
   onAddToQueue: (track: AudioTrack) => void;
+  onDeleteFromDevice: (track: AudioTrack) => void;
 };
 
 const MusicLibraryList = ({
@@ -88,6 +89,7 @@ const MusicLibraryList = ({
   onPressTrack,
   onPlayNext,
   onAddToQueue,
+  onDeleteFromDevice,
 }: MusicLibraryListProps) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -395,6 +397,7 @@ const MusicLibraryList = ({
         onAddToQueue={() => {
           if (selectedTrack) onAddToQueue(selectedTrack);
         }}
+        onDeleteFromDevice={(track) => onDeleteFromDevice(track)}
       />
       <MusicTrackDetailsSheet
         open={detailsOpen}

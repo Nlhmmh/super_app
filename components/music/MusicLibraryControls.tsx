@@ -6,17 +6,21 @@ import { ThemedView } from "@/components/ThemedView";
 import CustomButton from "@/components/CustomButton";
 import { useTheme } from "@/theme/ThemeContext";
 import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
-import type { Ionicons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import Animated, {
+  FadeIn,
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import type { labelValuePair } from "@/utils/models";
 import { Checkbox } from "expo-checkbox";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import TouchableOpacity from "@/components/PressedButton";
 import { useTranslation } from "react-i18next";
 import {
   SHORT_TRACK_FILTER_SECONDS,
@@ -26,6 +30,7 @@ import {
 import SelectBox from "@/components/SelectBox";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { triggerHapticFeedback } from "@/utils/haptics";
+import { View } from "react-native";
 
 type MusicLibraryControlsProps = {
   searchText: string;
@@ -47,6 +52,12 @@ type MusicLibraryControlsProps = {
   setViewMode: (viewMode: "grid" | "list") => void;
   showViewModeControls?: boolean;
   onOpenSmartTagger?: () => void;
+  /**
+   * When provided, the search field is expandable/collapsible (library
+   * screen). When omitted, search stays permanently visible (pickers).
+   */
+  searchOpen?: boolean;
+  onCloseSearch?: () => void;
 };
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -60,6 +71,8 @@ function ToolbarAction({
   offIcon,
   label,
   disabled,
+  badge,
+  showBackground = true,
   onPress,
 }: {
   selected: boolean;
@@ -68,6 +81,9 @@ function ToolbarAction({
   offIcon: IconName;
   label: string;
   disabled?: boolean;
+  badge?: number;
+  /** When false the selected pill stays transparent (icon color only). */
+  showBackground?: boolean;
   onPress: () => void;
 }) {
   const { theme } = useTheme();
@@ -86,13 +102,15 @@ function ToolbarAction({
   }, [enabled, progress, selected]);
   const pillStyle = useAnimatedStyle(
     () => ({
-      backgroundColor: interpolateColor(
-        progress.value,
-        [0, 1],
-        ["transparent", theme.primaryContainer],
-      ),
+      backgroundColor: showBackground
+        ? interpolateColor(
+            progress.value,
+            [0, 1],
+            ["transparent", theme.primaryContainer],
+          )
+        : "transparent",
     }),
-    [theme.primaryContainer],
+    [showBackground, theme.primaryContainer],
   );
   return (
     <Animated.View style={[{ borderRadius: 22, marginHorizontal: -3 }, pillStyle]}>
@@ -117,6 +135,36 @@ function ToolbarAction({
         accessibilityState={{ selected, disabled }}
         style={{ width: 44, height: 44, borderRadius: 22 }}
       />
+      {badge !== undefined && badge > 0 ? (
+        <ThemedView
+          pointerEvents="none"
+          accessibilityElementsHidden
+          style={{
+            position: "absolute",
+            top: 1,
+            right: 1,
+            minWidth: 17,
+            height: 17,
+            borderRadius: 9,
+            backgroundColor: theme.primary,
+            alignItems: "center",
+            justifyContent: "center",
+            paddingHorizontal: 4,
+          }}
+        >
+          <ThemedText
+            type={TextType.XSM}
+            style={{
+              color: theme.onPrimary,
+              fontSize: 10,
+              lineHeight: 12,
+              fontWeight: "700",
+            }}
+          >
+            {badge}
+          </ThemedText>
+        </ThemedView>
+      ) : null}
     </Animated.View>
   );
 }
@@ -224,10 +272,17 @@ const MusicLibraryControls = ({
   setViewMode,
   showViewModeControls = true,
   onOpenSmartTagger,
+  searchOpen,
+  onCloseSearch,
 }: MusicLibraryControlsProps) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const { hapticsEnabled, hapticsReady } = useInteractionPreferences();
+  const { hapticsEnabled, hapticsReady, motionPreferences, reducedMotion } =
+    useInteractionPreferences();
+  const { enabled: motionEnabled } = resolveMusicMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  );
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
 
@@ -237,77 +292,238 @@ const MusicLibraryControls = ({
   };
   const filtersActive =
     hideShortTracks || hideTracksUnder30Seconds || hideCallRecordings;
+  const activeFilterCount =
+    Number(hideShortTracks) +
+    Number(hideTracksUnder30Seconds) +
+    Number(hideCallRecordings);
+  const sortLabel =
+    sortOptions.find((option) => option.value === sortMode)?.label ??
+    sortOptions[0]?.label ??
+    "";
+
+  // Expandable search (controlled by the library header). Uncontrolled
+  // usages (pickers) keep the field permanently mounted and visible.
+  const isSearchControlled = searchOpen !== undefined;
+  const [searchMounted, setSearchMounted] = useState(searchOpen ?? true);
+  const [searchContentHeight, setSearchContentHeight] = useState(0);
+  const searchProgress = useSharedValue(searchOpen ? 1 : 0);
+  useEffect(() => {
+    if (!isSearchControlled) return;
+    if (searchOpen) {
+      setSearchMounted(true);
+      searchProgress.value = motionEnabled
+        ? withTiming(1, { duration: motion.music.trackHighlightDuration })
+        : 1;
+      return;
+    }
+    if (motionEnabled) {
+      searchProgress.value = withTiming(
+        0,
+        { duration: motion.music.trackHighlightDuration },
+        (finished) => {
+          "worklet";
+          if (finished) scheduleOnRN(setSearchMounted, false);
+        },
+      );
+    } else {
+      searchProgress.value = 0;
+      setSearchMounted(false);
+    }
+  }, [isSearchControlled, motionEnabled, searchOpen, searchProgress]);
+  const searchContainerStyle = useAnimatedStyle(
+    () => ({
+      height: (searchContentHeight || 60) * searchProgress.value,
+      opacity: searchProgress.value,
+    }),
+    [searchContentHeight],
+  );
+
+  // Brief heart bounce when favourites turns on; sparkles pulse on AI press.
+  const heartScale = useSharedValue(1);
+  const previousFavoritesRef = useRef(showFavoritesOnly);
+  useEffect(() => {
+    const wasShowing = previousFavoritesRef.current;
+    previousFavoritesRef.current = showFavoritesOnly;
+    if (showFavoritesOnly && !wasShowing && motionEnabled) {
+      heartScale.value = withSequence(
+        withTiming(1.22, { duration: 110 }),
+        withSpring(1, motion.spring.responsive),
+      );
+    }
+  }, [heartScale, motionEnabled, showFavoritesOnly]);
+  const heartAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: heartScale.value }],
+  }));
+
+  const sparkleScale = useSharedValue(1);
+  const sparkleAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: sparkleScale.value }],
+  }));
+  const handleAiPress = () => {
+    if (motionEnabled) {
+      sparkleScale.value = withSequence(
+        withTiming(1.18, { duration: 110 }),
+        withSpring(1, motion.spring.responsive),
+      );
+    }
+    onOpenSmartTagger?.();
+  };
 
   return (
     <>
-      <SearchBar
-        variant="filled"
-        placeholder={t("music.search-songs")}
-        searchText={searchText}
-        setSearchText={setSearchText}
-        clearAccessibilityLabel={t("music.clear-search")}
-      />
+      {isSearchControlled ? (
+        searchMounted ? (
+          <Animated.View style={[{ overflow: "hidden" }, searchContainerStyle]}>
+            <View
+              onLayout={(event) =>
+                setSearchContentHeight(event.nativeEvent.layout.height)
+              }
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 2,
+                paddingBottom: 4,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <SearchBar
+                  variant="filled"
+                  autoFocus
+                  placeholder={t("music.search-songs")}
+                  searchText={searchText}
+                  setSearchText={setSearchText}
+                  clearAccessibilityLabel={t("music.clear-search")}
+                />
+              </View>
+              <IconButton
+                onIcon="close"
+                offIcon="close"
+                size={22}
+                touchTargetSize={44}
+                accessibilityLabel={t("general.close")}
+                onPress={() => onCloseSearch?.()}
+                animatePress
+                hapticFeedback="light"
+                showShadow={false}
+                color={theme.onBackground}
+              />
+            </View>
+          </Animated.View>
+        ) : null
+      ) : (
+        <SearchBar
+          variant="filled"
+          placeholder={t("music.search-songs")}
+          searchText={searchText}
+          setSearchText={setSearchText}
+          clearAccessibilityLabel={t("music.clear-search")}
+        />
+      )}
       <ThemedView
         style={{
           flexDirection: "row",
-          justifyContent: "flex-start",
           alignItems: "center",
-          gap: 10,
+          gap: 6,
           marginTop: 8,
           marginBottom: 4,
         }}
       >
-        <ThemedText
-          type={TextType.SM}
-          oneLineMode
-          accessibilityLiveRegion="polite"
-          style={{ color: theme.textTint, flexShrink: 1 }}
-        >
-          {t("music.song-count", { count: trackCount })}
-        </ThemedText>
-        <ThemedView
-          style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}
-        >
-          <ToolbarAction
-            selected={sortMode !== "newest"}
-            onIcon="swap-vertical"
-            offIcon="swap-vertical-outline"
-            label={t("music.order")}
+        <ThemedView style={{ flexShrink: 1, minWidth: 0 }}>
+          <Animated.View
+            key={trackCount}
+            entering={
+              motionEnabled
+                ? FadeIn.duration(motion.duration.fast)
+                : undefined
+            }
+          >
+            <ThemedText
+              type={TextType.SM}
+              oneLineMode
+              accessibilityLiveRegion="polite"
+              style={{ color: theme.onBackground }}
+            >
+              {t("music.song-count", { count: trackCount })}
+            </ThemedText>
+          </Animated.View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t("music.order")}
             onPress={() => setOrderModalOpen(true)}
-          />
-          <ToolbarAction
-            selected={showFavoritesOnly}
-            selectedColor={theme.error}
-            onIcon="heart"
-            offIcon="heart-outline"
-            label={t(
-              showFavoritesOnly ? "music.show-all-tracks" : "music.show-favorites",
-            )}
-            disabled={!favoritesLoaded}
-            onPress={onToggleFavorites}
-          />
-          {onOpenSmartTagger && (
+            animatePress
+            hapticFeedback="selection"
+            showShadow={false}
+            pressedBackgroundColor={theme.primaryContainer}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              alignSelf: "flex-start",
+              gap: 2,
+              minHeight: 28,
+              paddingRight: 4,
+              borderRadius: 8,
+            }}
+          >
+            <ThemedText
+              type={TextType.XSM}
+              oneLineMode
+              style={{ color: theme.textTint, flexShrink: 1 }}
+            >
+              {sortLabel}
+            </ThemedText>
+            <Ionicons name="chevron-down" size={12} color={theme.textTint} />
+          </TouchableOpacity>
+        </ThemedView>
+        <ThemedView
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            marginLeft: "auto",
+            flexShrink: 0,
+          }}
+        >
+          <Animated.View style={heartAnimatedStyle}>
             <ToolbarAction
-              selected={false}
-              onIcon="sparkles-outline"
-              offIcon="sparkles-outline"
-              label={t("music.ai-tagger-organize-action")}
-              onPress={onOpenSmartTagger}
+              selected={showFavoritesOnly}
+              selectedColor={theme.error}
+              onIcon="heart"
+              offIcon="heart-outline"
+              label={t(
+                showFavoritesOnly
+                  ? "music.show-all-tracks"
+                  : "music.show-favorites",
+              )}
+              disabled={!favoritesLoaded}
+              onPress={onToggleFavorites}
             />
+          </Animated.View>
+          {onOpenSmartTagger && (
+            <Animated.View style={sparkleAnimatedStyle}>
+              <ToolbarAction
+                selected={false}
+                onIcon="sparkles-outline"
+                offIcon="sparkles-outline"
+                label={t("music.ai-tagger-organize-action")}
+                onPress={handleAiPress}
+              />
+            </Animated.View>
           )}
           <ToolbarAction
             selected={filtersActive}
-            onIcon="filter"
-            offIcon="filter-outline"
+            selectedColor={theme.primary}
+            onIcon="options"
+            offIcon="options-outline"
             label={t("music.filter")}
+            badge={filtersActive ? activeFilterCount : undefined}
+            showBackground={false}
             onPress={() => setFilterModalOpen(true)}
           />
+          {showViewModeControls && (
+            <ThemedView style={{ marginLeft: 10 }}>
+              <ViewModeSegment viewMode={viewMode} setViewMode={setViewMode} />
+            </ThemedView>
+          )}
         </ThemedView>
-        {showViewModeControls && (
-          <ThemedView style={{ marginLeft: "auto" }}>
-            <ViewModeSegment viewMode={viewMode} setViewMode={setViewMode} />
-          </ThemedView>
-        )}
       </ThemedView>
       <CustomModal
         open={orderModalOpen}

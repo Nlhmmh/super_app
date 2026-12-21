@@ -213,6 +213,21 @@ export const recoverInterruptedTaggingRecords = async (): Promise<void> => {
   );
 };
 
+/**
+ * Deletes every Smart Tagger record (pending, suggested, applied, …)
+ * belonging to one track URI, e.g. after its file was deleted from the
+ * device so stale suggestions can never resurface for it.
+ */
+export const deleteTaggingRecordsForTrack = async (
+  trackUri: string,
+): Promise<void> => {
+  const database = await getMusicDatabase();
+  await database.runAsync(
+    "DELETE FROM music_tagging_records WHERE track_uri = ?",
+    trackUri,
+  );
+};
+
 export const clearPendingTaggingRecords = async (): Promise<void> => {
   const database = await getMusicDatabase();
   await database.runAsync(

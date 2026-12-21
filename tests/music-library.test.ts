@@ -198,6 +198,14 @@ test("shared sort/filter utilities match library screen behavior", () => {
     sortMusicTracks(tracks, "newest").map((track) => track.uri),
     ["file:///Recordings/call.mp3", "file:///short.mp3", "file:///b.mp3", "file:///a.mp3"],
   );
+  assert.deepEqual(
+    sortMusicTracks(tracks, "artist").map((track) => track.artist),
+    [undefined, undefined, "Singer A", "Singer B"],
+  );
+  assert.deepEqual(
+    sortMusicTracks(tracks, "duration").map((track) => track.uri),
+    ["file:///short.mp3", "file:///b.mp3", "file:///a.mp3", "file:///Recordings/call.mp3"],
+  );
   const base = {
     query: "alpha",
     showFavoritesOnly: false,

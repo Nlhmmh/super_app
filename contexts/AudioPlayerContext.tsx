@@ -95,6 +95,13 @@ type AudioPlayerContextValue = {
   replaceQueue: (tracks: AudioTrack[]) => Promise<void>;
   addToQueue: (track: AudioTrack, playNext?: boolean) => Promise<void>;
   removeFromQueue: (uri: string) => Promise<void>;
+  /**
+   * Playback synchronization after a track's file was permanently deleted
+   * from the device: removes every queue occurrence and, when the deleted
+   * track is loaded, releases its source and continues with the following
+   * track (resetting the player when nothing remains).
+   */
+  removeTrackForDeletion: (uri: string) => Promise<void>;
   clearUpcomingQueue: () => Promise<void>;
   moveQueueTrack: (fromUri: string, toIndex: number) => Promise<void>;
   setVisualizerVisible: (visible: boolean) => void;
@@ -1344,6 +1351,101 @@ export function AudioPlayerProvider({
     [rebuildQueue],
   );
 
+  const removeTrackForDeletion = useCallback(
+    async (uri: string) => {
+      const currentQueue = queueRef.current;
+      if (!currentQueue.some((track) => track.uri === uri)) return;
+
+      if (visualizerModeRef.current) {
+        const currentIndex = visualizerIndexRef.current;
+        const currentUri = currentQueue[currentIndex]?.uri;
+        const nextQueue = currentQueue.filter((track) => track.uri !== uri);
+        if (uri !== currentUri) {
+          await rebuildQueue(nextQueue, currentUri);
+          return;
+        }
+        const wasPlaying = visualizerPlayer.currentStatus.playing;
+        if (repeatModeRef.current === "single") setRepeatMode("none");
+        queueRef.current = nextQueue;
+        originalQueueRef.current = [...nextQueue];
+        setQueue(nextQueue);
+        if (nextQueue.length === 0) {
+          visualizerIndexRef.current = 0;
+          closeListenSession("stopped");
+          try {
+            visualizerPlayer.pause();
+            await visualizerPlayer.seekTo(0);
+          } catch {
+            // The player may already be released; the state below wins.
+          }
+          setCurrentTrack(null);
+          setIsPlaying(false);
+          setIsLoading(false);
+          setPosition(0);
+          setDuration(0);
+          return;
+        }
+        const nextIndex = Math.min(currentIndex, nextQueue.length - 1);
+        await selectVisualizerTrack(nextIndex, wasPlaying, 0);
+        return;
+      }
+
+      const status = playerRef.currentStatus;
+      const indexedUri = currentQueue[status.currentIndex]?.uri;
+      const currentUri = indexedUri ?? currentTrackRef.current?.uri;
+      const nextQueue = currentQueue.filter((track) => track.uri !== uri);
+      if (uri !== currentUri) {
+        await rebuildQueue(nextQueue, currentUri);
+        return;
+      }
+
+      closeListenSession("stopped");
+      playlistWasPlayingRef.current = false;
+      pendingPlayTrackUriRef.current = null;
+      playbackStartedRef.current = false;
+      failedTrackUriRef.current = null;
+      if (repeatModeRef.current === "single") setRepeatMode("none");
+      playerRef.pause();
+      playerRef.clear();
+      queueRef.current = nextQueue;
+      originalQueueRef.current = [...nextQueue];
+      setQueue(nextQueue);
+      if (nextQueue.length === 0) {
+        clearPlaylistLockScreen();
+        setCurrentTrack(null);
+        setIsPlaying(false);
+        setIsLoading(false);
+        setPosition(0);
+        setDuration(0);
+        lastPlaylistIndexRef.current = null;
+        return;
+      }
+      const wasPlaying = status.playing;
+      const safeIndex = Math.min(
+        Math.max(status.currentIndex, 0),
+        nextQueue.length - 1,
+      );
+      nextQueue.forEach((track) => {
+        playerRef.add({ uri: track.uri, name: track.title });
+      });
+      playerRef.skipTo(safeIndex);
+      lastPlaylistIndexRef.current = safeIndex;
+      setCurrentTrack(nextQueue[safeIndex]);
+      setPosition(0);
+      setDuration((nextQueue[safeIndex].duration ?? 0) * 1000);
+      if (wasPlaying) playerRef.play();
+    },
+    [
+      clearPlaylistLockScreen,
+      closeListenSession,
+      playerRef,
+      rebuildQueue,
+      selectVisualizerTrack,
+      setRepeatMode,
+      visualizerPlayer,
+    ],
+  );
+
   const clearUpcomingQueue = useCallback(async () => {
     const preferred = visualizerModeRef.current
       ? queueRef.current[visualizerIndexRef.current]?.uri
@@ -1685,6 +1787,7 @@ export function AudioPlayerProvider({
       replaceQueue,
       addToQueue,
       removeFromQueue,
+      removeTrackForDeletion,
       clearUpcomingQueue,
       moveQueueTrack,
       setVisualizerVisible,
@@ -1721,6 +1824,7 @@ export function AudioPlayerProvider({
       replaceQueue,
       addToQueue,
       removeFromQueue,
+      removeTrackForDeletion,
       clearUpcomingQueue,
       moveQueueTrack,
       setVisualizerVisible,

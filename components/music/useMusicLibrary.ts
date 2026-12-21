@@ -137,6 +137,23 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
     };
   }, [t]);
 
+  const persistFavoriteUris = useCallback((nextUris: string[]) => {
+    favoriteTrackUrisRef.current = nextUris;
+    setFavoriteTrackUris(nextUris);
+
+    const save = favoriteSaveQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        await AsyncStorage.setItem(
+          MUSIC_FAVORITE_TRACKS_KEY,
+          JSON.stringify(nextUris),
+        );
+        persistedFavoriteTrackUrisRef.current = nextUris;
+      });
+    favoriteSaveQueueRef.current = save;
+    return save;
+  }, []);
+
   const toggleFavoriteTrack = useCallback(
     async (uri: string) => {
       if (!favoritesLoaded) return;
@@ -144,22 +161,9 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
       const nextUris = currentUris.includes(uri)
         ? currentUris.filter((favoriteUri) => favoriteUri !== uri)
         : [...currentUris, uri];
-      favoriteTrackUrisRef.current = nextUris;
-      setFavoriteTrackUris(nextUris);
-
-      const save = favoriteSaveQueueRef.current
-        .catch(() => undefined)
-        .then(async () => {
-          await AsyncStorage.setItem(
-            MUSIC_FAVORITE_TRACKS_KEY,
-            JSON.stringify(nextUris),
-          );
-          persistedFavoriteTrackUrisRef.current = nextUris;
-        });
-      favoriteSaveQueueRef.current = save;
 
       try {
-        await save;
+        await persistFavoriteUris(nextUris);
       } catch (favoritesError) {
         console.error("Failed to save music favorites:", favoritesError);
         if (favoriteTrackUrisRef.current === nextUris) {
@@ -169,7 +173,37 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
         Alert.alert(t("general.error"), t("music.favorites-save-error"));
       }
     },
-    [favoritesLoaded, t],
+    [favoritesLoaded, persistFavoriteUris, t],
+  );
+
+  // Removes a permanently deleted track from the in-memory library, the
+  // persisted favourites list and the cached library index so it cannot
+  // reappear on restart. Playback, playlist and tagging cleanup are handled
+  // by the caller after the file deletion itself has succeeded.
+  const removeTrackFromLibrary = useCallback(
+    (uri: string) => {
+      if (!libraryTracksRef.current.some((track) => track.uri === uri)) {
+        return;
+      }
+      libraryTracksRef.current = libraryTracksRef.current.filter(
+        (track) => track.uri !== uri,
+      );
+      setLibraryTracks(libraryTracksRef.current);
+      persistLibraryCache();
+      if (favoriteTrackUrisRef.current.includes(uri)) {
+        void persistFavoriteUris(
+          favoriteTrackUrisRef.current.filter(
+            (favoriteUri) => favoriteUri !== uri,
+          ),
+        ).catch((error: unknown) => {
+          console.error(
+            "Failed to persist favourites after track deletion:",
+            error,
+          );
+        });
+      }
+    },
+    [persistFavoriteUris, persistLibraryCache],
   );
 
   const scanMusicLibrary = useCallback(async (isManualRefresh = false) => {
@@ -647,6 +681,7 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
     setShowFavoritesOnly,
     setViewMode,
     toggleFavoriteTrack,
+    removeTrackFromLibrary,
     handleSearchChange,
     handleSortChange,
     handleLoadMore,

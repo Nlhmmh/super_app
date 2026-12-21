@@ -294,6 +294,24 @@ export async function removeTrackFromPlaylist(
   });
 }
 
+/**
+ * Removes every occurrence of a track URI from all regular playlists,
+ * reindexing positions in each affected playlist. Used after the underlying
+ * audio file has been permanently deleted from the device.
+ */
+export async function removeTrackFromAllPlaylists(
+  trackUri: string,
+): Promise<void> {
+  const database = await getMusicDatabase();
+  const rows = await database.getAllAsync<{ playlist_id: string }>(
+    "SELECT DISTINCT playlist_id FROM music_playlist_tracks WHERE track_uri = ?",
+    trackUri,
+  );
+  for (const row of rows) {
+    await removeTrackFromPlaylist(row.playlist_id, trackUri);
+  }
+}
+
 export async function reorderPlaylistTracks(
   playlistId: string,
   tracks: PlaylistTrack[],

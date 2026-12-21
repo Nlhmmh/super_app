@@ -29,6 +29,7 @@ type MusicTrackActionsSheetProps = {
   onTrackDetails: () => void;
   onPlayNext: () => void;
   onAddToQueue: () => void;
+  onDeleteFromDevice: (track: AudioTrack) => void;
 };
 
 export default function MusicTrackActionsSheet({
@@ -38,6 +39,7 @@ export default function MusicTrackActionsSheet({
   onTrackDetails,
   onPlayNext,
   onAddToQueue,
+  onDeleteFromDevice,
 }: MusicTrackActionsSheetProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -169,9 +171,28 @@ export default function MusicTrackActionsSheet({
             : []),
         ]
       : [];
-  const groups = [playbackActions, libraryActions, metadataActions].filter(
-    (group) => group.length > 0,
-  );
+  // Kept in its own group below the metadata actions so a permanent file
+  // deletion is never one scroll away from the everyday actions.
+  const deleteActions: MusicActionSheetItem[] = track
+    ? [
+        {
+          key: "delete-from-device",
+          icon: "trash-outline",
+          label: t("music.delete-from-device"),
+          destructive: true,
+          onPress: () => {
+            onClose();
+            onDeleteFromDevice(track);
+          },
+        },
+      ]
+    : [];
+  const groups = [
+    playbackActions,
+    libraryActions,
+    metadataActions,
+    deleteActions,
+  ].filter((group) => group.length > 0);
 
   return (
     <>

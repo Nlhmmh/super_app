@@ -3,7 +3,13 @@ import type { labelValuePair } from "@/utils/models";
 import { isUnknownArtist } from "../../utils/musicMetadata.ts";
 import type * as MediaLibrary from "expo-media-library/legacy";
 
-export type MusicSort = "name-asc" | "name-desc" | "newest" | "oldest";
+export type MusicSort =
+  | "name-asc"
+  | "name-desc"
+  | "newest"
+  | "oldest"
+  | "artist"
+  | "duration";
 export type IndexedMusicTrack = AudioTrack & { searchIndex: string };
 export type MusicLibraryCache = {
   version: 2;
@@ -235,6 +241,12 @@ export const sortMusicTracks = <T extends AudioTrack>(
       const nameOrder = titleCollator.compare(a.title || "", b.title || "");
       return sortMode === "name-asc" ? nameOrder : -nameOrder;
     }
+    if (sortMode === "artist") {
+      return titleCollator.compare(a.artist || "", b.artist || "");
+    }
+    if (sortMode === "duration") {
+      return Number(b.duration || 0) - Number(a.duration || 0);
+    }
     const dateDifference =
       Number(a.creationTime || 0) - Number(b.creationTime || 0);
     return sortMode === "newest" ? -dateDifference : dateDifference;
@@ -290,4 +302,6 @@ export const createMusicSortOptions = (
   { label: translate("music.sort-oldest"), value: "oldest" },
   { label: translate("music.sort-name-asc"), value: "name-asc" },
   { label: translate("music.sort-name-desc"), value: "name-desc" },
+  { label: translate("music.sort-artist"), value: "artist" },
+  { label: translate("music.sort-duration"), value: "duration" },
 ];

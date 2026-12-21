@@ -245,6 +245,31 @@ export async function removeMediaDownload(id: string): Promise<void> {
   await database.runAsync("DELETE FROM media_downloads WHERE id = ?", id);
 }
 
+/**
+ * Removes Media Tools rows whose published file is the given URI, or — when
+ * a numeric MediaStore asset ID is known — any row pointing at the same
+ * MediaStore item through a different collection URI. Used to keep Media
+ * Tools records in sync after a library track's file was deleted.
+ */
+export async function removeMediaDownloadsByFileUri(
+  fileUri: string,
+  assetId?: string,
+): Promise<void> {
+  const database = await getMediaDatabase();
+  if (assetId && /^\d+$/.test(assetId)) {
+    await database.runAsync(
+      "DELETE FROM media_downloads WHERE file_uri = ? OR file_uri LIKE ?",
+      fileUri,
+      `%/${assetId}`,
+    );
+    return;
+  }
+  await database.runAsync(
+    "DELETE FROM media_downloads WHERE file_uri = ?",
+    fileUri,
+  );
+}
+
 export async function clearMediaDownloadHistory(): Promise<void> {
   const database = await getMediaDatabase();
   await database.runAsync(
