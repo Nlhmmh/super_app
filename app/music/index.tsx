@@ -368,7 +368,9 @@ const MusicPlayerPage = () => {
           rightElement={headerActions}
         />
       </Animated.View>
-      <ThemedView style={{ flex: 1, padding: 12 }}>
+      <ThemedView
+        style={{ flex: 1, paddingHorizontal: 12, paddingBottom: 12 }}
+      >
         <Animated.View
           entering={
             motionSettings.entranceAnimations

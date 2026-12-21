@@ -19,7 +19,13 @@ import Animated, {
 import { scheduleOnRN } from "react-native-worklets";
 import type { labelValuePair } from "@/utils/models";
 import { Checkbox } from "expo-checkbox";
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import TouchableOpacity from "@/components/PressedButton";
 import { useTranslation } from "react-i18next";
 import {
@@ -27,10 +33,15 @@ import {
   THIRTY_SECOND_TRACK_FILTER_SECONDS,
   type MusicSort,
 } from "./musicLibraryUtils";
-import SelectBox from "@/components/SelectBox";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { triggerHapticFeedback } from "@/utils/haptics";
-import { View } from "react-native";
+import {
+  AccessibilityInfo,
+  findNodeHandle,
+  View,
+} from "react-native";
+import MusicSortMenu from "./MusicSortMenu";
+import { useIsFocused } from "expo-router";
 
 type MusicLibraryControlsProps = {
   searchText: string;
@@ -285,11 +296,55 @@ const MusicLibraryControls = ({
   );
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const isFocused = useIsFocused();
+  const sortAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const sortFocusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  // The menu is a Modal, so it would survive navigation otherwise; close it
+  // when the screen loses focus and never leave an orphaned overlay behind.
+  useEffect(() => {
+    if (!isFocused) setOrderModalOpen(false);
+  }, [isFocused]);
+  useEffect(
+    () => () => {
+      if (sortFocusTimeoutRef.current) {
+        clearTimeout(sortFocusTimeoutRef.current);
+      }
+    },
+    [],
+  );
+
+  const closeSortMenu = useCallback(() => {
+    setOrderModalOpen(false);
+    // Return accessibility focus to the sorting control once the modal
+    // overlay is gone.
+    if (sortFocusTimeoutRef.current) clearTimeout(sortFocusTimeoutRef.current);
+    sortFocusTimeoutRef.current = setTimeout(() => {
+      sortFocusTimeoutRef.current = null;
+      const handle = sortAnchorRef.current
+        ? findNodeHandle(sortAnchorRef.current)
+        : null;
+      if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
+    }, 250);
+  }, []);
 
   const handleSortChange = (option: labelValuePair) => {
     onSortChange(option);
-    setOrderModalOpen(false);
+    closeSortMenu();
   };
+
+  const chevronTurn = useSharedValue(0);
+  useEffect(() => {
+    const target = orderModalOpen ? 1 : 0;
+    chevronTurn.value = motionEnabled
+      ? withTiming(target, { duration: motion.duration.fast })
+      : target;
+  }, [chevronTurn, motionEnabled, orderModalOpen]);
+  const chevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${chevronTurn.value * 180}deg` }],
+  }));
   const filtersActive =
     hideShortTracks || hideTracksUnder30Seconds || hideCallRecordings;
   const activeFilterCount =
@@ -424,7 +479,7 @@ const MusicLibraryControls = ({
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
-          marginTop: 8,
+          marginTop: 4,
           marginBottom: 4,
         }}
       >
@@ -446,33 +501,43 @@ const MusicLibraryControls = ({
               {t("music.song-count", { count: trackCount })}
             </ThemedText>
           </Animated.View>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={t("music.order")}
-            onPress={() => setOrderModalOpen(true)}
-            animatePress
-            hapticFeedback="selection"
-            showShadow={false}
-            pressedBackgroundColor={theme.primaryContainer}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              alignSelf: "flex-start",
-              gap: 2,
-              minHeight: 28,
-              paddingRight: 4,
-              borderRadius: 8,
-            }}
-          >
-            <ThemedText
-              type={TextType.XSM}
-              oneLineMode
-              style={{ color: theme.textTint, flexShrink: 1 }}
+          <View ref={sortAnchorRef} collapsable={false} style={{ alignSelf: "flex-start" }}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("music.order")}
+              accessibilityState={{ expanded: orderModalOpen }}
+              onPress={() =>
+                orderModalOpen ? closeSortMenu() : setOrderModalOpen(true)
+              }
+              animatePress
+              hapticFeedback="selection"
+              showShadow={false}
+              pressedBackgroundColor={theme.primaryContainer}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 2,
+                minHeight: 28,
+                paddingRight: 4,
+                borderRadius: 8,
+              }}
             >
-              {sortLabel}
-            </ThemedText>
-            <Ionicons name="chevron-down" size={12} color={theme.textTint} />
-          </TouchableOpacity>
+              <ThemedText
+                type={TextType.XSM}
+                oneLineMode
+                style={{ color: theme.textTint, flexShrink: 1 }}
+              >
+                {sortLabel}
+              </ThemedText>
+              <Animated.View style={chevronStyle}>
+                <Ionicons
+                  name="chevron-down"
+                  size={12}
+                  color={theme.textTint}
+                />
+              </Animated.View>
+            </TouchableOpacity>
+          </View>
         </ThemedView>
         <ThemedView
           style={{
@@ -525,20 +590,16 @@ const MusicLibraryControls = ({
           )}
         </ThemedView>
       </ThemedView>
-      <CustomModal
+      <MusicSortMenu
         open={orderModalOpen}
-        onClose={() => setOrderModalOpen(false)}
-        title={t("music.order-by")}
-        centered
-        flexStart
-        body={
-          <SelectBox
-            options={sortOptions}
-            sel={sortOptions.find((option) => option.value === sortMode)}
-            setSel={handleSortChange}
-            isWrap
-          />
-        }
+        onClose={closeSortMenu}
+        anchorRef={sortAnchorRef}
+        options={sortOptions}
+        selectedValue={sortMode}
+        onSelect={(value) => {
+          const option = sortOptions.find((item) => item.value === value);
+          if (option) handleSortChange(option);
+        }}
       />
       <CustomModal
         open={filterModalOpen}

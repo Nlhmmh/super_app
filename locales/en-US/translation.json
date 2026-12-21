@@ -1248,6 +1248,7 @@
     "clear-search": "Clear search",
     "order": "Order music",
     "order-by": "Order music by",
+    "sort-by": "Sort by",
     "filter": "Filter music",
     "filter-title": "Filter tracks",
     "filter-short-tracks": "Hide tracks under {{seconds}} seconds",
