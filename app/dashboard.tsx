@@ -154,18 +154,33 @@ export default function DashboardScreen() {
           }
           itemLayoutAnimation={layoutAnimation}
           enableLayoutAnimationExperimental={Boolean(layoutAnimation)}
+          containerStyle={styles.listContainer}
+          ListFooterComponent={
+            <CustomButton
+              title={t("featurePreferences.resetDashboard")}
+              accessibilityLabel={t("featurePreferences.resetDashboard")}
+              iconName="refresh"
+              variant="tertiary"
+              size="small"
+              stretch
+              onPress={() => setDraft(createDefaultPreferences().dashboard)}
+              style={styles.reset}
+            />
+          }
           contentContainerStyle={styles.list}
         />
       )}
-      <ThemedView style={styles.actions}>
-        <CustomButton
-          title={t("featurePreferences.resetDashboard")}
-          accessibilityLabel={t("featurePreferences.resetDashboard")}
-          variant="subtle"
-          size="small"
-          stretch
-          onPress={() => setDraft(createDefaultPreferences().dashboard)}
-        />
+      {draft.length === 0 && <ThemedView style={styles.listContainer} />}
+      {/* Cancel/Save stay pinned at the bottom; the list ends above them. */}
+      <ThemedView
+        style={[
+          styles.actions,
+          {
+            backgroundColor: theme.background,
+            borderTopColor: theme.outlineVariant,
+          },
+        ]}
+      >
         <ThemedView style={styles.actionRow}>
           <ThemedView style={styles.actionWrapper}>
             <CustomButton
@@ -262,7 +277,9 @@ const DashboardVisibilityToggle = ({
 };
 
 const styles = StyleSheet.create({
-  list: { padding: 16, gap: 10, paddingBottom: 110 },
+  listContainer: { flex: 1 },
+  reset: { marginTop: 6 },
+  list: { padding: 16, gap: 10, paddingBottom: 16 },
   row: {
     minHeight: 74,
     borderRadius: 18,
@@ -294,7 +311,14 @@ const styles = StyleSheet.create({
     padding: 3,
   },
   toggleDot: { width: 22, height: 22, borderRadius: 11 },
-  actions: { position: "absolute", left: 16, right: 16, bottom: 12, gap: 8 },
+  actions: {
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    // Root layout's SafeAreaView already reserves the bottom inset.
+    paddingBottom: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   actionRow: { flexDirection: "row", gap: 10 },
   actionWrapper: { flex: 1 },
 });
