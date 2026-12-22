@@ -25,6 +25,7 @@ export default function MediaToolsScreen({ page }: { page: MediaToolsPage }) {
   const manager = useDownloadManager();
   const [helpVisible, setHelpVisible] = useState(false);
   const openHelp = () => setHelpVisible(true);
+  const hasHelp = page === "home" || page === "downloader";
   const helpButton =
     page === "home" ? (
       <HeaderActionButton
@@ -33,13 +34,12 @@ export default function MediaToolsScreen({ page }: { page: MediaToolsPage }) {
         onPress={openHelp}
       />
     ) : undefined;
-  const helpPopup =
-    page === "home" ? (
-      <MediaHelpPopup
-        visible={helpVisible}
-        onClose={() => setHelpVisible(false)}
-      />
-    ) : null;
+  const helpPopup = hasHelp ? (
+    <MediaHelpPopup
+      visible={helpVisible}
+      onClose={() => setHelpVisible(false)}
+    />
+  ) : null;
   const screenTitle =
     page === "home" ? t("home.media-tools") : t(`mediaTools.${page}`);
   const featureId =
@@ -87,7 +87,7 @@ export default function MediaToolsScreen({ page }: { page: MediaToolsPage }) {
   }
   const content = {
     home: <MediaToolsHome onOpenHelp={openHelp} />,
-    downloader: <Downloader />,
+    downloader: <Downloader onOpenHelp={openHelp} />,
     downloads: <DownloadManager />,
     library: <MediaLibrary />,
     player: <OfflinePlayer />,

@@ -23,6 +23,7 @@ export function MediaHelpPopup({
   const { theme } = useTheme();
   const { height, width } = useWindowDimensions();
   const sections = [
+    { key: "howToHelp", icon: "flash-outline" },
     { key: "directLinks", icon: "link-outline" },
     { key: "youtubeHelp", icon: "logo-youtube" },
     { key: "formatHelp", icon: "videocam-outline" },
