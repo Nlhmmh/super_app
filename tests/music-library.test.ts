@@ -29,6 +29,11 @@ import {
   parseMusicLibraryFilters,
 } from "../utils/musicFilters.ts";
 import {
+  isSameLibrarySelection,
+  orderTracksByPlaylist,
+  resolveLibrarySelection,
+} from "../utils/musicLibrarySelection.ts";
+import {
   getMusicProgressDuration,
   getMusicPlayerHeightAfterGesture,
   getMusicPlayerSheetOffset,
@@ -405,4 +410,37 @@ test("music library reserves space for the docked mini-player", () => {
     MINI_PLAYER_HEIGHT + 24 + 16,
   );
   assert.equal(getMusicLibraryBottomPadding(-5), MINI_PLAYER_HEIGHT + 16);
+});
+
+test("library selection falls back safely and orders playlist tracks", () => {
+  const favourites = { type: "favourites" } as const;
+  const playlist = { type: "playlist", playlistId: "p1" } as const;
+  assert.deepEqual(resolveLibrarySelection(favourites, ["p1"]), favourites);
+  assert.deepEqual(resolveLibrarySelection(playlist, ["p1", "p2"]), playlist);
+  assert.deepEqual(resolveLibrarySelection(playlist, ["p2"]), { type: "all" });
+  assert.deepEqual(resolveLibrarySelection(playlist, []), { type: "all" });
+
+  assert.equal(isSameLibrarySelection(playlist, { type: "playlist", playlistId: "p1" }), true);
+  assert.equal(isSameLibrarySelection(playlist, { type: "playlist", playlistId: "p2" }), false);
+  assert.equal(isSameLibrarySelection({ type: "all" }, favourites), false);
+
+  const tracks = [
+    { uri: "file:///c.mp3", title: "C" },
+    { uri: "file:///a.mp3", title: "A" },
+    { uri: "file:///b.mp3", title: "B" },
+  ];
+  const ordered = orderTracksByPlaylist(tracks, [
+    "file:///b.mp3",
+    "file:///missing.mp3",
+    "file:///a.mp3",
+  ]);
+  assert.deepEqual(
+    ordered.map((track) => track.uri),
+    ["file:///b.mp3", "file:///a.mp3"],
+  );
+  // The source array is never reordered in place.
+  assert.deepEqual(
+    tracks.map((track) => track.uri),
+    ["file:///c.mp3", "file:///a.mp3", "file:///b.mp3"],
+  );
 });

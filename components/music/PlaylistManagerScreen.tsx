@@ -1,5 +1,6 @@
 import PlaylistTrackPicker from "./PlaylistTrackPicker";
 import PlaylistEmptyMessage from "./PlaylistEmptyMessage";
+import PlaylistNameDialog from "./PlaylistNameDialog";
 import { parseM3U } from "@/services/music/m3u";
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import CommonButton from "@/components/CommonButton";
@@ -38,7 +39,7 @@ type RenderItemParams,
 } from "react-native-draggable-flatlist";
 import * as Sharing from "expo-sharing";
 import { useCallback,useEffect,useMemo,useState } from "react";
-import { ActivityIndicator,Alert,FlatList,TextInput } from "react-native";
+import { ActivityIndicator,Alert,FlatList } from "react-native";
 import { useTranslation } from "react-i18next";
 import Animated,{ FadeInDown, FadeOut, LinearTransition } from "react-native-reanimated";
 import { askNotificationPermission } from "@/utils/permission";
@@ -108,8 +109,6 @@ export default function PlaylistManagerScreen() {
   const [operationError, setOperationError] = useState("");
   const [playlistLoadFailed, setPlaylistLoadFailed] = useState(false);
   const [nameDialog, setNameDialog] = useState<NameDialog>(null);
-  const [nameInput, setNameInput] = useState("");
-  const [nameError, setNameError] = useState("");
   const [menuPlaylistId, setMenuPlaylistId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [addTracksOpen, setAddTracksOpen] = useState(false);
@@ -221,16 +220,7 @@ export default function PlaylistManagerScreen() {
     }
   };
 
-  const savePlaylistName = async () => {
-    const name = nameInput.trim();
-    if (!name) {
-      setNameError(t("music.playlist-name-required"));
-      return;
-    }
-    if (name.length > 60) {
-      setNameError(t("music.playlist-name-too-long"));
-      return;
-    }
+  const savePlaylistName = async (name: string) => {
     await perform(async () => {
       if (nameDialog?.mode === "rename" && nameDialog.playlistId) {
         await renamePlaylist(nameDialog.playlistId, name);
@@ -239,15 +229,11 @@ export default function PlaylistManagerScreen() {
         triggerHapticFeedback("success", hapticsReady && hapticsEnabled);
       }
       setNameDialog(null);
-      setNameInput("");
-      setNameError("");
       await refreshPlaylists();
     });
   };
 
   const openNameDialog = (mode: "create" | "rename", playlist?: Playlist) => {
-    setNameInput(playlist?.name ?? "");
-    setNameError("");
     setNameDialog({ mode, playlistId: playlist?.id });
   };
 
@@ -978,50 +964,18 @@ export default function PlaylistManagerScreen() {
         )}
       </ThemedView>
 
-      <CustomModal
+      <PlaylistNameDialog
         open={Boolean(nameDialog)}
-        onClose={() => {
-          setNameDialog(null);
-          setNameError("");
-        }}
-        centered
-        flexStart
-        title={
+        mode={nameDialog?.mode ?? "create"}
+        initialName={
           nameDialog?.mode === "rename"
-            ? t("music.rename-playlist")
-            : t("music.create-playlist")
+            ? (playlists.find((item) => item.id === nameDialog.playlistId)
+                ?.name ?? "")
+            : ""
         }
-        buttonTitle={
-          nameDialog?.mode === "rename"
-            ? t("music.save-playlist-name")
-            : t("music.create")
-        }
-        buttonLoading={busy}
-        errMsg={nameError}
-        onConfirm={() => void savePlaylistName()}
-        body={
-          <TextInput
-            value={nameInput}
-            onChangeText={(value) => {
-              setNameInput(value);
-              setNameError("");
-            }}
-            placeholder={t("music.playlist-name-placeholder")}
-            placeholderTextColor={theme.outline}
-            maxLength={60}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={() => void savePlaylistName()}
-            style={{
-              color: theme.text,
-              borderColor: theme.outline,
-              borderWidth: 1,
-              borderRadius: 14,
-              paddingHorizontal: 14,
-              paddingVertical: 12,
-            }}
-          />
-        }
+        busy={busy}
+        onClose={() => setNameDialog(null)}
+        onSubmit={(name) => void savePlaylistName(name)}
       />
 
       <PlaylistTrackPicker

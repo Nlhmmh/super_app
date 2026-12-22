@@ -61,6 +61,9 @@ type MusicLibraryListProps = {
   onPlayNext: (track: AudioTrack) => void;
   onAddToQueue: (track: AudioTrack) => void;
   onDeleteFromDevice: (track: AudioTrack) => void;
+  /** Overrides the "no matches" empty state (e.g. an empty playlist). */
+  emptyTitle?: string;
+  emptyDescription?: string;
 };
 
 const MusicLibraryList = ({
@@ -92,6 +95,8 @@ const MusicLibraryList = ({
   onPlayNext,
   onAddToQueue,
   onDeleteFromDevice,
+  emptyTitle,
+  emptyDescription,
 }: MusicLibraryListProps) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -297,8 +302,8 @@ const MusicLibraryList = ({
               />
             ) : totalTrackCount > 0 ? (
               <EmptyMusicState
-                title={t("music.no-search-results")}
-                description={t("music.no-search-description")}
+                title={emptyTitle ?? t("music.no-search-results")}
+                description={emptyDescription ?? t("music.no-search-description")}
               />
             ) : (
               <EmptyMusicState

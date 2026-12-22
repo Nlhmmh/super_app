@@ -43,6 +43,17 @@ import {
 } from "./musicLibraryUtils";
 import { lookupMusicArtist } from "@/services/music/artist/artistLookup";
 import { isUnknownArtist } from "@/utils/musicMetadata";
+import {
+  getPlaylistTracks,
+  listPlaylists,
+  type Playlist,
+} from "@/services/music/playlistStore";
+import {
+  ALL_SONGS_SELECTION,
+  orderTracksByPlaylist,
+  resolveLibrarySelection,
+  type MusicLibrarySelection,
+} from "@/utils/musicLibrarySelection";
 import { useMetadataOverrides } from "@/hooks/music/useMetadataOverrides";
 import { applyMetadataOverride } from "@/services/music/ai-tagging/metadataOverrideStore";
 
@@ -63,6 +74,15 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
   const filtersLoadedRef = useRef(false);
   const [displayLimit, setDisplayLimit] = useState(INITIAL_TRACK_PAGE_SIZE);
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
+  const [librarySelection, setLibrarySelection] =
+    useState<MusicLibrarySelection>(ALL_SONGS_SELECTION);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [playlistsLoading, setPlaylistsLoading] = useState(false);
+  const [playlistRevision, setPlaylistRevision] = useState(0);
+  const [playlistTrackState, setPlaylistTrackState] = useState<{
+    playlistId: string;
+    uris: string[];
+  } | null>(null);
   const [permissionGranted, setPermissionGranted] = useState<boolean | null>(
     Platform.OS === "android" ? null : true,
   );
@@ -194,6 +214,64 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
     );
   }, []);
   const activeFilterCount = countActiveMusicFilters(filters);
+
+  const refreshPlaylists = useCallback(async () => {
+    setPlaylistsLoading(true);
+    try {
+      const items = await listPlaylists();
+      setPlaylists(items);
+      // A deleted selected playlist falls back to All songs.
+      setLibrarySelection((previous) =>
+        resolveLibrarySelection(
+          previous,
+          items.map((item) => item.id),
+        ),
+      );
+      setPlaylistRevision((revision) => revision + 1);
+    } catch (error) {
+      console.error(
+        "Failed to load playlists for the library selector:",
+        error,
+      );
+    } finally {
+      setPlaylistsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPlaylists();
+  }, [refreshPlaylists]);
+
+  const selectLibrary = useCallback(
+    (selection: MusicLibrarySelection) => setLibrarySelection(selection),
+    [],
+  );
+
+  // Membership of the selected playlist, reloaded when the playlist catalog
+  // changes (creation, rename, deletion, track edits) or the selection
+  // changes. The previous list stays visible meanwhile, so switching never
+  // flashes an empty library.
+  useEffect(() => {
+    if (librarySelection.type !== "playlist") return;
+    const playlistId = librarySelection.playlistId;
+    let active = true;
+    void getPlaylistTracks(playlistId)
+      .then((items) => {
+        if (active) {
+          setPlaylistTrackState({
+            playlistId,
+            uris: items.map((item) => item.uri),
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to load the selected playlist tracks:", error);
+        if (active) setPlaylistTrackState({ playlistId, uris: [] });
+      });
+    return () => {
+      active = false;
+    };
+  }, [librarySelection, playlistRevision]);
 
   const persistFavoriteUris = useCallback((nextUris: string[]) => {
     favoriteTrackUrisRef.current = nextUris;
@@ -579,13 +657,27 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
     () => new Set(favoriteTrackUris),
     [favoriteTrackUris],
   );
-  const sortedTracks = useMemo(
-    () => sortMusicTracks(tracks, deferredSortMode),
-    [deferredSortMode, tracks],
-  );
   const favoriteTracks = useMemo(
-    () => sortedTracks.filter((track) => favoriteUriSet.has(track.uri)),
-    [favoriteUriSet, sortedTracks],
+    () => tracks.filter((track) => favoriteUriSet.has(track.uri)),
+    [favoriteUriSet, tracks],
+  );
+  // Selected library or playlist first, then search/filters, then sorting.
+  const collectionTracks = useMemo(() => {
+    if (librarySelection.type === "favourites") {
+      return tracks.filter((track) => favoriteUriSet.has(track.uri));
+    }
+    if (librarySelection.type === "playlist") {
+      const playlistUris =
+        playlistTrackState?.playlistId === librarySelection.playlistId
+          ? playlistTrackState.uris
+          : null;
+      return playlistUris ? orderTracksByPlaylist(tracks, playlistUris) : [];
+    }
+    return tracks;
+  }, [favoriteUriSet, librarySelection, playlistTrackState, tracks]);
+  const sortedTracks = useMemo(
+    () => sortMusicTracks(collectionTracks, deferredSortMode),
+    [collectionTracks, deferredSortMode],
   );
 
   const visibleTracks = useMemo(
@@ -681,6 +773,18 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
   );
 
   const sortOptions = useMemo(() => createMusicSortOptions(t), [t]);
+  const selectedLibraryLabel = useMemo(() => {
+    if (librarySelection.type === "favourites") {
+      return t("music.library-favourites");
+    }
+    if (librarySelection.type === "playlist") {
+      const selected = playlists.find(
+        (playlist) => playlist.id === librarySelection.playlistId,
+      );
+      if (selected) return selected.name;
+    }
+    return t("music.library-all-songs");
+  }, [librarySelection, playlists, t]);
 
   const handleRefresh = () => {
     if (Platform.OS !== "android") return;
@@ -722,6 +826,18 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
     minimumDurationSeconds: filters.minimumDurationSeconds,
     hideCallRecordings: filters.hideRecordings,
     activeFilterCount,
+    librarySelection,
+    selectLibrary,
+    selectedLibraryLabel,
+    playlists,
+    playlistsLoading,
+    refreshPlaylists,
+    allSongsCount: tracks.length,
+    favoritesCount: favoriteTracks.length,
+    collectionTracks,
+    playlistTracksLoading:
+      librarySelection.type === "playlist" &&
+      playlistTrackState?.playlistId !== librarySelection.playlistId,
     displayLimit,
     viewMode,
     permissionGranted,

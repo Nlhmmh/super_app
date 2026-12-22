@@ -35,7 +35,24 @@ import {
 } from "react-native";
 import MusicSortMenu from "./MusicSortMenu";
 import MusicFilterPopover from "./MusicFilterPopover";
+import MusicLibrarySelectorPopover from "./MusicLibrarySelectorPopover";
 import { useIsFocused } from "expo-router";
+import type { Playlist } from "@/services/music/playlistStore";
+import type { MusicLibrarySelection } from "@/utils/musicLibrarySelection";
+
+export type LibrarySelectorOptions = {
+  selection: MusicLibrarySelection;
+  label: string;
+  playlists: Playlist[];
+  playlistsLoading: boolean;
+  allSongsCount: number;
+  favoritesCount: number;
+  onSelect: (selection: MusicLibrarySelection) => void;
+  /** Called before opening so the popover always lists fresh playlists. */
+  onRefresh: () => void;
+  onCreatePlaylist: () => void;
+  onManagePlaylists: () => void;
+};
 
 type MusicLibraryControlsProps = {
   searchText: string;
@@ -52,7 +69,13 @@ type MusicLibraryControlsProps = {
   onResetFilters: () => void;
   showFavoritesOnly: boolean;
   favoritesLoaded: boolean;
-  onToggleFavorites: () => void;
+  onToggleFavorites?: () => void;
+  /**
+   * When provided, the toolbar's count area becomes the library selector
+   * (All songs / Favourites / playlists) and the standalone favourites
+   * action is removed.
+   */
+  librarySelector?: LibrarySelectorOptions;
   viewMode: "grid" | "list";
   setViewMode: (viewMode: "grid" | "list") => void;
   showViewModeControls?: boolean;
@@ -292,6 +315,7 @@ const MusicLibraryControls = ({
   showFavoritesOnly,
   favoritesLoaded,
   onToggleFavorites,
+  librarySelector,
   viewMode,
   setViewMode,
   showViewModeControls = true,
@@ -308,13 +332,18 @@ const MusicLibraryControls = ({
   );
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [libraryModalOpen, setLibraryModalOpen] = useState(false);
   const isFocused = useIsFocused();
   const sortAnchorRef = useRef<ComponentRef<typeof View>>(null);
   const filterAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const libraryAnchorRef = useRef<ComponentRef<typeof View>>(null);
   const sortFocusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const filterFocusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const libraryFocusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
 
@@ -325,6 +354,7 @@ const MusicLibraryControls = ({
     if (!isFocused) {
       setOrderModalOpen(false);
       setFilterModalOpen(false);
+      setLibraryModalOpen(false);
     }
   }, [isFocused]);
   useEffect(
@@ -334,6 +364,9 @@ const MusicLibraryControls = ({
       }
       if (filterFocusTimeoutRef.current) {
         clearTimeout(filterFocusTimeoutRef.current);
+      }
+      if (libraryFocusTimeoutRef.current) {
+        clearTimeout(libraryFocusTimeoutRef.current);
       }
     },
     [],
@@ -347,6 +380,11 @@ const MusicLibraryControls = ({
   const closeFilterMenu = useCallback(() => {
     setFilterModalOpen(false);
     restoreAnchorFocus(filterAnchorRef, filterFocusTimeoutRef);
+  }, []);
+
+  const closeLibraryMenu = useCallback(() => {
+    setLibraryModalOpen(false);
+    restoreAnchorFocus(libraryAnchorRef, libraryFocusTimeoutRef);
   }, []);
 
   const handleSortChange = (option: labelValuePair) => {
@@ -363,6 +401,16 @@ const MusicLibraryControls = ({
   }, [chevronTurn, motionEnabled, orderModalOpen]);
   const chevronStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${chevronTurn.value * 180}deg` }],
+  }));
+  const libraryChevronTurn = useSharedValue(0);
+  useEffect(() => {
+    const target = libraryModalOpen ? 1 : 0;
+    libraryChevronTurn.value = motionEnabled
+      ? withTiming(target, { duration: motion.duration.fast })
+      : target;
+  }, [libraryChevronTurn, libraryModalOpen, motionEnabled]);
+  const libraryChevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${libraryChevronTurn.value * 180}deg` }],
   }));
   const filtersActive = activeFilterCount > 0;
   const sortLabel =
@@ -498,62 +546,147 @@ const MusicLibraryControls = ({
         }}
       >
         <ThemedView style={{ flexShrink: 1, minWidth: 0 }}>
-          <Animated.View
-            key={trackCount}
-            entering={
-              motionEnabled
-                ? FadeIn.duration(motion.duration.fast)
-                : undefined
-            }
-          >
-            <ThemedText
-              type={TextType.SM}
-              oneLineMode
-              accessibilityLiveRegion="polite"
-              style={{ color: theme.onBackground }}
+          {librarySelector ? (
+            <View
+              ref={libraryAnchorRef}
+              collapsable={false}
+              style={{ alignSelf: "flex-start" }}
             >
-              {t("music.song-count", { count: trackCount })}
-            </ThemedText>
-          </Animated.View>
-          <View ref={sortAnchorRef} collapsable={false} style={{ alignSelf: "flex-start" }}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t("music.order")}
-              accessibilityState={{ expanded: orderModalOpen }}
-              onPress={() => {
-                setFilterModalOpen(false);
-                if (orderModalOpen) closeSortMenu();
-                else setOrderModalOpen(true);
-              }}
-              animatePress
-              hapticFeedback="selection"
-              showShadow={false}
-              pressedBackgroundColor={theme.primaryContainer}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 2,
-                minHeight: 28,
-                paddingRight: 4,
-                borderRadius: 8,
-              }}
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("music.library-selector")}
+                accessibilityState={{ expanded: libraryModalOpen }}
+                onPress={() => {
+                  setOrderModalOpen(false);
+                  setFilterModalOpen(false);
+                  if (libraryModalOpen) {
+                    closeLibraryMenu();
+                  } else {
+                    librarySelector.onRefresh();
+                    setLibraryModalOpen(true);
+                  }
+                }}
+                animatePress
+                hapticFeedback="selection"
+                showShadow={false}
+                pressedBackgroundColor={theme.primaryContainer}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 3,
+                  maxWidth: "100%",
+                  minHeight: 30,
+                  paddingRight: 4,
+                  borderRadius: 8,
+                }}
+              >
+                <Animated.View
+                  key={librarySelector.label}
+                  entering={
+                    motionEnabled
+                      ? FadeIn.duration(motion.duration.fast)
+                      : undefined
+                  }
+                  style={{ flexShrink: 1, minWidth: 0 }}
+                >
+                  <ThemedText
+                    type={TextType.M}
+                    bold
+                    oneLineMode
+                    style={{ color: theme.onBackground }}
+                  >
+                    {librarySelector.label}
+                  </ThemedText>
+                </Animated.View>
+                <Animated.View style={libraryChevronStyle}>
+                  <Ionicons
+                    name="chevron-down"
+                    size={14}
+                    color={theme.textTint}
+                  />
+                </Animated.View>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          <ThemedView
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 3,
+              minWidth: 0,
+            }}
+          >
+            <Animated.View
+              key={trackCount}
+              entering={
+                motionEnabled
+                  ? FadeIn.duration(motion.duration.fast)
+                  : undefined
+              }
             >
               <ThemedText
-                type={TextType.XSM}
+                type={librarySelector ? TextType.XSM : TextType.SM}
                 oneLineMode
-                style={{ color: theme.textTint, flexShrink: 1 }}
+                accessibilityLiveRegion="polite"
+                style={{
+                  color: librarySelector
+                    ? theme.textTint
+                    : theme.onBackground,
+                }}
               >
-                {sortLabel}
+                {t("music.song-count", { count: trackCount })}
               </ThemedText>
-              <Animated.View style={chevronStyle}>
-                <Ionicons
-                  name="chevron-down"
-                  size={12}
-                  color={theme.textTint}
-                />
-              </Animated.View>
-            </TouchableOpacity>
-          </View>
+            </Animated.View>
+            {librarySelector ? (
+              <ThemedText type={TextType.XSM} style={{ color: theme.textTint }}>
+                ·
+              </ThemedText>
+            ) : null}
+            <View
+              ref={sortAnchorRef}
+              collapsable={false}
+              style={{ flexShrink: 1, minWidth: 0 }}
+            >
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t("music.order")}
+                accessibilityState={{ expanded: orderModalOpen }}
+                onPress={() => {
+                  setFilterModalOpen(false);
+                  setLibraryModalOpen(false);
+                  if (orderModalOpen) closeSortMenu();
+                  else setOrderModalOpen(true);
+                }}
+                animatePress
+                hapticFeedback="selection"
+                showShadow={false}
+                pressedBackgroundColor={theme.primaryContainer}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 2,
+                  minHeight: 28,
+                  paddingRight: 4,
+                  borderRadius: 8,
+                }}
+              >
+                <ThemedText
+                  type={TextType.XSM}
+                  oneLineMode
+                  style={{ color: theme.textTint, flexShrink: 1 }}
+                >
+                  {sortLabel}
+                </ThemedText>
+                <Animated.View style={chevronStyle}>
+                  <Ionicons
+                    name="chevron-down"
+                    size={12}
+                    color={theme.textTint}
+                  />
+                </Animated.View>
+              </TouchableOpacity>
+            </View>
+          </ThemedView>
         </ThemedView>
         <ThemedView
           style={{
@@ -563,21 +696,23 @@ const MusicLibraryControls = ({
             flexShrink: 0,
           }}
         >
-          <Animated.View style={heartAnimatedStyle}>
-            <ToolbarAction
-              selected={showFavoritesOnly}
-              selectedColor={theme.error}
-              onIcon="heart"
-              offIcon="heart-outline"
-              label={t(
-                showFavoritesOnly
-                  ? "music.show-all-tracks"
-                  : "music.show-favorites",
-              )}
-              disabled={!favoritesLoaded}
-              onPress={onToggleFavorites}
-            />
-          </Animated.View>
+          {!librarySelector && onToggleFavorites ? (
+            <Animated.View style={heartAnimatedStyle}>
+              <ToolbarAction
+                selected={showFavoritesOnly}
+                selectedColor={theme.error}
+                onIcon="heart"
+                offIcon="heart-outline"
+                label={t(
+                  showFavoritesOnly
+                    ? "music.show-all-tracks"
+                    : "music.show-favorites",
+                )}
+                disabled={!favoritesLoaded}
+                onPress={onToggleFavorites}
+              />
+            </Animated.View>
+          ) : null}
           {onOpenSmartTagger && (
             <Animated.View style={sparkleAnimatedStyle}>
               <ToolbarAction
@@ -601,6 +736,7 @@ const MusicLibraryControls = ({
               expanded={filterModalOpen}
               onPress={() => {
                 setOrderModalOpen(false);
+                setLibraryModalOpen(false);
                 if (filterModalOpen) closeFilterMenu();
                 else setFilterModalOpen(true);
               }}
@@ -635,6 +771,30 @@ const MusicLibraryControls = ({
         activeFilterCount={activeFilterCount}
         onReset={onResetFilters}
       />
+      {librarySelector && (
+        <MusicLibrarySelectorPopover
+          open={libraryModalOpen}
+          onClose={closeLibraryMenu}
+          anchorRef={libraryAnchorRef}
+          selection={librarySelector.selection}
+          playlists={librarySelector.playlists}
+          playlistsLoading={librarySelector.playlistsLoading}
+          allSongsCount={librarySelector.allSongsCount}
+          favoritesCount={librarySelector.favoritesCount}
+          onSelect={(selection) => {
+            librarySelector.onSelect(selection);
+            closeLibraryMenu();
+          }}
+          onCreatePlaylist={() => {
+            closeLibraryMenu();
+            librarySelector.onCreatePlaylist();
+          }}
+          onManagePlaylists={() => {
+            closeLibraryMenu();
+            librarySelector.onManagePlaylists();
+          }}
+        />
+      )}
     </>
   );
 };

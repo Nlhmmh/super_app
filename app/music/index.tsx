@@ -12,7 +12,10 @@ import {
   findCompletedMediaDownloadForTrack,
   isTrackFileDeleted,
 } from "@/services/music/trackDeletion";
-import { removeTrackFromAllPlaylists } from "@/services/music/playlistStore";
+import {
+  createPlaylist,
+  removeTrackFromAllPlaylists,
+} from "@/services/music/playlistStore";
 import { deleteMetadataOverride } from "@/services/music/ai-tagging/metadataOverrideStore";
 import { deleteTaggingRecordsForTrack } from "@/services/music/ai-tagging/musicTaggingStore";
 import {
@@ -25,13 +28,14 @@ import { askNotificationPermission } from "@/utils/permission";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Keyboard, Platform } from "react-native";
+import PlaylistNameDialog from "@/components/music/PlaylistNameDialog";
 import { getMusicDatabase } from "@/services/music/musicDatabase";
 import { useFeatureUsage } from "@/features/useFeatureUsage";
 import { useMusicTaggingContextOptional } from "@/contexts/MusicTaggingContext";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
 import { useTheme } from "@/theme/ThemeContext";
-import { router, usePathname } from "expo-router";
+import { router, useFocusEffect, usePathname } from "expo-router";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 const MusicPlayerPage = () => {
@@ -53,9 +57,14 @@ const MusicPlayerPage = () => {
   }, []);
   const tagging = useMusicTaggingContextOptional();
 
+  // Library-level Smart Tagger operations follow the selected library or
+  // playlist scope.
   useEffect(() => {
-    tagging?.registerLibraryTracks(library.tracks, library.favoriteTrackUris);
-  }, [library.tracks, library.favoriteTrackUris, tagging]);
+    tagging?.registerLibraryTracks(
+      library.collectionTracks,
+      library.favoriteTrackUris,
+    );
+  }, [library.collectionTracks, library.favoriteTrackUris, tagging]);
   const {
     currentTrack,
     isPlaying,
@@ -63,21 +72,18 @@ const MusicPlayerPage = () => {
     error: playerError,
     play,
     pause,
-    replaceQueue,
     addToQueue,
     removeTrackForDeletion,
   } = useAudioPlayer();
   const downloads = useDownloadManager();
   const {
-    favoriteTracks,
     libraryTracks,
     lookupArtistForTrack,
     permissionGranted,
+    refreshPlaylists,
     removeTrackFromLibrary,
     requestMusicPermission,
     scanMusicLibrary,
-    setShowFavoritesOnly,
-    showFavoritesOnly,
     toggleFavoriteTrack: toggleLibraryFavoriteTrack,
     visibleTracks,
   } = library;
@@ -138,19 +144,6 @@ const MusicPlayerPage = () => {
     }
   }, [addToQueue, t]);
 
-  const toggleFavoritesView = useCallback(() => {
-    const shouldShowFavorites = !showFavoritesOnly;
-    setShowFavoritesOnly(shouldShowFavorites);
-    if (shouldShowFavorites) {
-      void replaceQueue(favoriteTracks);
-    }
-  }, [
-    favoriteTracks,
-    setShowFavoritesOnly,
-    showFavoritesOnly,
-    replaceQueue,
-  ]);
-
   const requestLibraryPermission = useCallback(
     () => void requestMusicPermission(),
     [requestMusicPermission],
@@ -187,6 +180,35 @@ const MusicPlayerPage = () => {
     Keyboard.dismiss();
   }, [library]);
 
+  // Playlists may change on the management screen while this page stays in
+  // the stack; refresh the selector catalog whenever the page is focused.
+  useFocusEffect(
+    useCallback(() => {
+      void refreshPlaylists();
+    }, [refreshPlaylists]),
+  );
+
+  const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
+  const [createPlaylistBusy, setCreatePlaylistBusy] = useState(false);
+  const [createPlaylistError, setCreatePlaylistError] = useState("");
+  const createNewPlaylist = useCallback(
+    async (name: string) => {
+      setCreatePlaylistBusy(true);
+      setCreatePlaylistError("");
+      try {
+        await createPlaylist(name);
+        setCreatePlaylistOpen(false);
+        await refreshPlaylists();
+      } catch (error) {
+        console.error("Could not create playlist from the music player:", error);
+        setCreatePlaylistError(t("music.playlist-action-error"));
+      } finally {
+        setCreatePlaylistBusy(false);
+      }
+    },
+    [refreshPlaylists, t],
+  );
+
   const headerActions = (
     <>
       {[
@@ -197,14 +219,6 @@ const MusicPlayerPage = () => {
           selected: searchOpen,
           label: t("music.search-songs"),
           onPress: () => (searchOpen ? closeSearch() : openSearch()),
-        },
-        {
-          key: "playlists",
-          onIcon: "albums-outline" as const,
-          offIcon: "albums-outline" as const,
-          selected: pathname === "/music/playlists",
-          label: t("music.playlists"),
-          onPress: () => router.push("/music/playlists"),
         },
         {
           key: "insights",
@@ -301,6 +315,8 @@ const MusicPlayerPage = () => {
             );
           }
         });
+        // Playlist track counts changed; keep the library selector in sync.
+        void refreshPlaylists();
 
         Alert.alert(t("music.delete-from-device-success"));
       } catch (error) {
@@ -310,7 +326,13 @@ const MusicPlayerPage = () => {
         deletingTrackRef.current = false;
       }
     },
-    [downloads, removeTrackForDeletion, removeTrackFromLibrary, t],
+    [
+      downloads,
+      refreshPlaylists,
+      removeTrackForDeletion,
+      removeTrackFromLibrary,
+      t,
+    ],
   );
 
   const deleteTrackFromDevice = useCallback(
@@ -394,7 +416,21 @@ const MusicPlayerPage = () => {
             onResetFilters={library.resetMusicFilters}
             showFavoritesOnly={library.showFavoritesOnly}
             favoritesLoaded={library.favoritesLoaded}
-            onToggleFavorites={toggleFavoritesView}
+            librarySelector={{
+              selection: library.librarySelection,
+              label: library.selectedLibraryLabel,
+              playlists: library.playlists,
+              playlistsLoading: library.playlistsLoading,
+              allSongsCount: library.allSongsCount,
+              favoritesCount: library.favoritesCount,
+              onSelect: library.selectLibrary,
+              onRefresh: () => void refreshPlaylists(),
+              onCreatePlaylist: () => {
+                setCreatePlaylistError("");
+                setCreatePlaylistOpen(true);
+              },
+              onManagePlaylists: () => router.push("/music/playlists"),
+            }}
             viewMode={library.viewMode}
             setViewMode={library.setViewMode}
             onOpenSmartTagger={
@@ -418,7 +454,7 @@ const MusicPlayerPage = () => {
           viewMode={library.viewMode}
           permissionGranted={library.permissionGranted}
           canAskPermission={library.canAskPermission}
-          loading={library.loading}
+          loading={library.loading || library.playlistTracksLoading}
           refreshing={library.refreshing}
           scanning={library.scanning}
           error={library.error}
@@ -433,8 +469,31 @@ const MusicPlayerPage = () => {
           onPlayNext={playTrackNext}
           onAddToQueue={addTrackToQueue}
           onDeleteFromDevice={deleteTrackFromDevice}
+          emptyTitle={
+            library.librarySelection.type === "playlist" &&
+            library.collectionTracks.length === 0
+              ? t("music.playlist-empty-title")
+              : undefined
+          }
+          emptyDescription={
+            library.librarySelection.type === "playlist" &&
+            library.collectionTracks.length === 0
+              ? t("music.playlist-empty-description")
+              : undefined
+          }
         />
       </ThemedView>
+      <PlaylistNameDialog
+        open={createPlaylistOpen}
+        mode="create"
+        busy={createPlaylistBusy}
+        externalError={createPlaylistError || undefined}
+        onClose={() => {
+          setCreatePlaylistOpen(false);
+          setCreatePlaylistError("");
+        }}
+        onSubmit={(name) => void createNewPlaylist(name)}
+      />
     </ThemedView>
   );
 };
