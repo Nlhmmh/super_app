@@ -116,6 +116,7 @@ export function MonthView({
         monthLabel,
         fortnight: formatNumber(mm.fortnightDay),
         accessibilityLabel,
+        weekend: date.getDay() === 0 || date.getDay() === 6,
       };
     });
   }, [eventDates, firstDay, formatNumber, highlights, locale, month, t, todayKey, useBurmese, year]);
@@ -283,7 +284,7 @@ export function MonthView({
                 key={`${index}-${label}`}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                style={[styles.weekLabel, { color: weekend ? palette.primary : palette.muted }]}
+                style={[styles.weekLabel, { color: weekend ? palette.weekend : palette.muted }]}
               >
                 {label}
               </Text>
@@ -385,7 +386,7 @@ function MonthYearPickerModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <View style={styles.sheetOverlay}>
+      <View style={[styles.sheetOverlay, { backgroundColor: palette.scrim }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={t("calendar.cancel")} onPress={onClose} style={StyleSheet.absoluteFill} />
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <View style={[styles.grabber, { backgroundColor: palette.border }]} />
@@ -547,7 +548,6 @@ const styles = StyleSheet.create({
   sheetOverlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.45)",
   },
   sheet: {
     borderTopLeftRadius: 24,

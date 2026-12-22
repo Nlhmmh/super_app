@@ -78,7 +78,7 @@ export default function CalendarSettingsModal({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { backgroundColor: palette.scrim }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("calendar.settings-close")}
@@ -252,8 +252,8 @@ function SettingRow({
         accessibilityLabel={label}
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: palette.border, true: palette.gold }}
-        thumbColor={value ? palette.primary : palette.surface}
+        trackColor={{ false: palette.switchTrackOff, true: palette.switchTrackOn }}
+        thumbColor={value ? palette.switchThumbOn : palette.switchThumbOff}
       />
     </View>
   );
@@ -263,7 +263,6 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.48)",
   },
   scrim: {
     position: "absolute",

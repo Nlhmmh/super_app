@@ -176,8 +176,8 @@ export function TodayView({
             accessibilityLabel={t("calendar.astrology-setting")}
             value={astrologyEnabled}
             onValueChange={updateAstrology}
-            trackColor={{ false: palette.border, true: palette.gold }}
-            thumbColor={astrologyEnabled ? palette.primary : palette.surface}
+            trackColor={{ false: palette.switchTrackOff, true: palette.switchTrackOn }}
+            thumbColor={astrologyEnabled ? palette.switchThumbOn : palette.switchThumbOff}
           />
         </View>
         {astrologyEnabled && <AstrologyCard date={mm} />}

@@ -178,7 +178,7 @@ export function YearView({
                           styles.countBadge,
                           summary.publicDays > 0
                             ? { backgroundColor: palette.dayTones.public.background }
-                            : { backgroundColor: palette.dayTones.publicProvisional.background, borderColor: palette.dayTones.publicProvisional.border, borderWidth: 1 },
+                            : { backgroundColor: palette.dayTones.publicProvisional.background, borderColor: palette.dayTones.publicProvisional.border, borderWidth: 1, borderStyle: "dashed" },
                         ]}
                       >
                         <Ionicons

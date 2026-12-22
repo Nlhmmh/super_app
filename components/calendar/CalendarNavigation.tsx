@@ -110,7 +110,7 @@ function CalendarNavigation({
               style={[
                 styles.secondary,
                 {
-                  backgroundColor: selected ? palette.primary : palette.surface,
+                  backgroundColor: selected ? palette.primary : palette.surfaceRaised,
                   borderColor: selected ? palette.primary : palette.border,
                 },
               ]}

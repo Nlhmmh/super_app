@@ -89,7 +89,7 @@ export default function MyanmarCalendarHelp() {
           alignItems: "center",
           justifyContent: "center",
           borderRadius: 21,
-          backgroundColor: palette.gold,
+          backgroundColor: palette.goldSoft,
         }}
       />
 
@@ -119,7 +119,7 @@ export default function MyanmarCalendarHelp() {
               right: 0,
               bottom: 0,
               left: 0,
-              backgroundColor: "rgba(0,0,0,0.56)",
+              backgroundColor: palette.scrim,
             }}
           />
           <ThemedView

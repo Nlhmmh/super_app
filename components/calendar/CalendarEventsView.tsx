@@ -1,5 +1,5 @@
 import { GregorianDatePicker } from "@/components/calendar/CalendarPickerControls";
-import CustomButton from "@/components/CustomButton";
+import CalendarButton from "@/components/calendar/CalendarButton";
 import IconButton from "@/components/IconButton";
 import { fromDateKey, gregorianToMyanmar, toDateKey } from "@/utils/myanmarCalendar";
 import { Ionicons } from "@expo/vector-icons";
@@ -156,7 +156,7 @@ export function EventsView({
             );
           })}
         </View>
-        <CustomButton
+        <CalendarButton
           title={t("calendar.add-event")}
           iconName="add"
           variant="primary"
@@ -268,7 +268,7 @@ function EventEditorSheet({
 
   return (
     <Modal visible={state !== null} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.overlay}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.overlay, { backgroundColor: palette.scrim }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={t("calendar.cancel")} onPress={onClose} style={StyleSheet.absoluteFill} />
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: palette.surface, borderColor: palette.border, paddingBottom: 18 + insets.bottom }]}>
           <View style={[styles.grabber, { backgroundColor: palette.border }]} />
@@ -301,13 +301,13 @@ function EventEditorSheet({
               accessibilityLabel={t("calendar.reminder")}
               value={reminder}
               onValueChange={setReminder}
-              trackColor={{ false: palette.border, true: palette.gold }}
-              thumbColor={reminder ? palette.primary : palette.surface}
+              trackColor={{ false: palette.switchTrackOff, true: palette.switchTrackOn }}
+              thumbColor={reminder ? palette.switchThumbOn : palette.switchThumbOff}
             />
           </View>
           <View style={styles.sheetActions}>
-            <CustomButton title={t("calendar.cancel")} variant="secondary" onPress={onClose} style={styles.flex} />
-            <CustomButton title={t("calendar.save-event")} variant="primary" loading={saving} disabled={saving} onPress={() => void submit()} style={styles.flex} />
+            <CalendarButton title={t("calendar.cancel")} variant="secondary" onPress={onClose} style={styles.flex} />
+            <CalendarButton title={t("calendar.save-event")} variant="primary" loading={saving} disabled={saving} onPress={() => void submit()} style={styles.flex} />
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -380,7 +380,6 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.45)",
   },
   sheet: {
     borderTopLeftRadius: 24,

@@ -317,13 +317,6 @@ export const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
-  pickerOverlay: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-    backgroundColor: "rgba(0,0,0,0.5)",
-  },
   pickerScrim: {
     position: "absolute",
     top: 0,

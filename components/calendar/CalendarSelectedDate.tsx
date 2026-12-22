@@ -1,6 +1,6 @@
 import AstrologyCard from "./AstrologyCard";
 import CalendarMoonPhaseIcon from "@/components/calendar/CalendarMoonPhaseIcon";
-import CustomButton from "@/components/CustomButton";
+import CalendarButton from "@/components/calendar/CalendarButton";
 import { Ionicons } from "@expo/vector-icons";
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -196,7 +196,7 @@ function CalendarSelectedDate({
           </Text>
           <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={16} color={palette.primary} />
         </Pressable>
-        <CustomButton
+        <CalendarButton
           title={t("calendar.add-event")}
           iconName="add"
           variant="tertiary"

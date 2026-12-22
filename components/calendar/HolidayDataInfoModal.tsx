@@ -97,7 +97,7 @@ export default function HolidayDataInfoModal({ visible, onClose, year }: { visib
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { backgroundColor: palette.scrim }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={t("calendar.cancel")} onPress={onClose} style={StyleSheet.absoluteFill} />
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: palette.surface, borderColor: palette.border, paddingBottom: 12 + insets.bottom }]}>
           <View style={styles.header}>
@@ -114,7 +114,7 @@ export default function HolidayDataInfoModal({ visible, onClose, year }: { visib
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.45)" },
+  overlay: { flex: 1, justifyContent: "flex-end" },
   sheet: {
     maxHeight: "86%",
     borderTopLeftRadius: 24,

@@ -3,7 +3,7 @@ import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
 import { getCalendarPalette } from "@/theme/calendarTheme";
 import IconButton from "@/components/IconButton";
-import CustomButton from "@/components/CustomButton";
+import CalendarButton from "@/components/calendar/CalendarButton";
 import {
   getMonthGrid,
   SUPPORTED_YEAR_MAX,
@@ -134,7 +134,7 @@ export function GregorianDatePicker({
               right: 0,
               bottom: 0,
               left: 0,
-              backgroundColor: "rgba(0,0,0,0.5)",
+              backgroundColor: palette.scrim,
             }}
           />
           <ThemedView
@@ -285,7 +285,7 @@ export function GregorianDatePicker({
                     );
                   })}
                 </ScrollView>
-                <CustomButton
+                <CalendarButton
                   title={t("calendar.cancel")}
                   onPress={() => setYearJumpOpen(false)}
                   variant="secondary"
@@ -352,7 +352,7 @@ export function GregorianDatePicker({
                     );
                   })}
                 </ThemedView>
-                <CustomButton
+                <CalendarButton
                   title={t("calendar.cancel")}
                   onPress={() => setVisible(false)}
                   variant="secondary"
@@ -434,7 +434,7 @@ export function CalendarOptionPicker<T extends string>({
               right: 0,
               bottom: 0,
               left: 0,
-              backgroundColor: "rgba(0,0,0,0.5)",
+              backgroundColor: palette.scrim,
             }}
           />
           <ThemedView

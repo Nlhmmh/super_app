@@ -18,6 +18,8 @@ export type DayCellModel = {
   monthLabel: string | null;
   fortnight: string;
   accessibilityLabel: string;
+  /** Saturday or Sunday. */
+  weekend: boolean;
 };
 
 /** Icons for every occasion the cell has; at most two fit in a cell. */
@@ -48,10 +50,15 @@ function CalendarDayCell({
   compact: boolean;
   onPress: (key: string, inMonth: boolean) => void;
 }) {
-  const tone = palette.dayTones[model.classification.tone];
+  const special = model.classification.tone !== "normal";
+  // Normal days outside the month use the muted outside tone; occasions keep
+  // their colour (slightly reduced) so they stay recognizable.
+  const tone = palette.dayTones[!model.inMonth && !special ? "outside" : model.classification.tone];
+  // Weekend colour applies only to normal in-month dates; occasion text wins.
+  const numberColor = model.weekend && !special && model.inMonth ? palette.weekend : tone.foreground;
   const icons = markerIcons(model);
   // Rings never replace the occasion background.
-  const ringColor = selected ? palette.selectedRing : model.today ? palette.todayRing : tone.border;
+  const ringColor = selected ? tone.selectedRing : model.today ? tone.todayRing : tone.border;
   const ringWidth = selected || model.today ? 2 : StyleSheet.hairlineWidth;
 
   return (
@@ -67,34 +74,37 @@ function CalendarDayCell({
           backgroundColor: tone.background,
           borderColor: ringColor,
           borderWidth: ringWidth,
-          opacity: model.inMonth ? 1 : 0.42,
+          opacity: model.inMonth || !special ? 1 : 0.72,
         },
       ]}
     >
       {selected && model.today && (
         <View
           pointerEvents="none"
-          style={[styles.innerRing, { borderColor: palette.todayRing }]}
+          style={[styles.innerRing, { borderColor: tone.todayRing }]}
         />
+      )}
+      {model.classification.tone === "publicProvisional" && !selected && !model.today && (
+        <View pointerEvents="none" style={[styles.provisionalRing, { borderColor: tone.border }]} />
       )}
       {icons.length > 0 && (
         <View style={styles.markers} pointerEvents="none">
           {icons.map((icon) => (
-            <Ionicons key={icon} name={icon} size={9} color={tone.foreground} />
+            <Ionicons key={icon} name={icon} size={9} color={tone.icon} />
           ))}
         </View>
       )}
       <Text
         style={[
           styles.number,
-          { color: tone.foreground },
+          { color: numberColor },
           model.today && styles.todayNumber,
         ]}
       >
         {model.dayOfMonth}
       </Text>
       <View style={styles.lunar}>
-        {showMoonPhases && <MoonGlyph phase={model.mm.moonPhase} color={tone.foreground} />}
+        {showMoonPhases && <MoonGlyph phase={model.mm.moonPhase} color={tone.icon} />}
         <Text numberOfLines={1} style={[styles.lunarText, { color: tone.muted }]}>
           {model.fortnight}
         </Text>
@@ -112,7 +122,7 @@ function CalendarDayCell({
       {selected && (
         <View
           pointerEvents="none"
-          style={[styles.selectionBar, { backgroundColor: palette.selectedRing }]}
+          style={[styles.selectionBar, { backgroundColor: tone.selectedRing }]}
         />
       )}
     </PressedButton>
@@ -153,6 +163,16 @@ const styles = StyleSheet.create({
     left: 1,
     borderRadius: 7,
     borderWidth: 1.5,
+  },
+  provisionalRing: {
+    position: "absolute",
+    top: 2,
+    right: 2,
+    bottom: 2,
+    left: 2,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderStyle: "dashed",
   },
   markers: {
     position: "absolute",

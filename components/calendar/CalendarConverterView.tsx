@@ -2,7 +2,7 @@ import {
   CalendarOptionPicker,
   GregorianDatePicker,
 } from "@/components/calendar/CalendarPickerControls";
-import CustomButton from "@/components/CustomButton";
+import CalendarButton from "@/components/calendar/CalendarButton";
 import IconButton from "@/components/IconButton";
 import {
   getMyanmarMonthLength,
@@ -194,7 +194,7 @@ export function ConverterView() {
           <Text selectable style={[styles.resultMain, { color: palette.selectedText }]}>{resultMain}</Text>
           {!!resultSub && <Text selectable style={[styles.resultSub, { color: palette.goldSoft }]}>{resultSub}</Text>}
           <View style={styles.resultActions}>
-            <CustomButton
+            <CalendarButton
               title={t(copied ? "calendar.copied" : "calendar.copy")}
               iconName={copied ? "checkmark" : "copy-outline"}
               variant="secondary"
@@ -206,7 +206,7 @@ export function ConverterView() {
                 );
               }}
             />
-            <CustomButton
+            <CalendarButton
               title={t("calendar.share")}
               iconName="share-social-outline"
               variant="secondary"

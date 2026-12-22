@@ -125,6 +125,14 @@ test("day classification follows background priority and keeps markers", () => {
   assert.equal(both.markers.personalEvent, true);
 
   assert.equal(classifyCalendarDay({ holidays: [], sabbath: "eve", hasPersonalEvent: true }).tone, "sabbathEve");
+  // Traditional festival outranks Sabbath; the Sabbath marker is kept.
+  const synthetic = classifyCalendarDay({
+    holidays: [{ ...publicDay[0], isPublicHoliday: false, status: "calculated" }],
+    sabbath: "sabbath",
+    hasPersonalEvent: false,
+  });
+  assert.equal(synthetic.tone, "festival");
+  assert.equal(synthetic.markers.sabbath, true);
   assert.equal(classifyCalendarDay({ holidays: [], sabbath: null, hasPersonalEvent: true }).tone, "event");
   assert.equal(classifyCalendarDay({ holidays: [], sabbath: null, hasPersonalEvent: false }).tone, "normal");
   const provisional = classifyCalendarDay({ holidays: getHolidaysForDate(at(2030, 1, 4)), sabbath: null, hasPersonalEvent: false });

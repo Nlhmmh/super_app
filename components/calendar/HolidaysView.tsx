@@ -146,7 +146,7 @@ export default function HolidaysView() {
         </View>
         {provisionalDays > 0 && (
           <View style={styles.summaryStat}>
-            <Text style={[styles.summaryValue, { color: palette.dayTones.publicProvisional.foreground }]}>
+            <Text style={[styles.summaryValue, { color: palette.accents.public }]}>
               {formatNumber(provisionalDays)}
             </Text>
             <Text style={[styles.summaryLabel, { color: palette.muted }]}>{t("calendar.provisional-public-days")}</Text>
@@ -168,9 +168,9 @@ export default function HolidaysView() {
       </View>
 
       {dataset === null || !dataset.announced ? (
-        <View style={[styles.notice, { borderColor: palette.dayTones.publicProvisional.border, backgroundColor: palette.dayTones.publicProvisional.background }]}>
-          <Ionicons name="alert-circle-outline" size={16} color={palette.dayTones.publicProvisional.foreground} />
-          <Text style={[styles.noticeText, { color: palette.dayTones.publicProvisional.foreground }]}>
+        <View style={[styles.notice, { borderColor: palette.accents.public, backgroundColor: palette.surfaceRaised }]}>
+          <Ionicons name="alert-circle-outline" size={16} color={palette.accents.public} />
+          <Text style={[styles.noticeText, { color: palette.text }]}>
             {t("calendar.year-not-announced")}
           </Text>
         </View>

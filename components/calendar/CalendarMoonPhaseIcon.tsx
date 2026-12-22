@@ -3,12 +3,13 @@ import Svg, { Circle, Path } from "react-native-svg";
 export default function CalendarMoonPhaseIcon({
   phase,
   size = 16,
-  color = "#C49A45",
+  color,
   backgroundColor = "transparent",
 }: {
   phase: "waxing" | "full" | "waning" | "new";
   size?: number;
-  color?: string;
+  /** Calendar palette colour; required so no hard-coded fallback exists. */
+  color: string;
   backgroundColor?: string;
 }) {
   const fill = phase === "full" ? color : backgroundColor;

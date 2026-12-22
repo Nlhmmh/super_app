@@ -66,7 +66,7 @@ export default function CalendarHeritageHeader({
         offIcon="arrow-back"
         accessibilityLabel={t("calendar.back")}
         onPress={goBack}
-        color={palette.gold}
+        color={palette.goldSoft}
         variant="subtle"
         size={22}
         touchTargetSize={44}
@@ -78,11 +78,11 @@ export default function CalendarHeritageHeader({
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.8}
-          style={[styles.title, { color: palette.selectedText }]}
+          style={[styles.title, { color: palette.headerTitle }]}
         >
           {useBurmese ? "မြန်မာပြက္ခဒိန်" : t("calendar.title")}
         </Text>
-        <Text style={[styles.subtitle, { color: palette.gold }]}>
+        <Text style={[styles.subtitle, { color: palette.goldSoft }]}>
           {useBurmese ? "MYANMAR CALENDAR" : "မြန်မာပြက္ခဒိန်"}
         </Text>
       </View>
@@ -93,7 +93,7 @@ export default function CalendarHeritageHeader({
         offIcon="settings-outline"
         accessibilityLabel={t("calendar.settings")}
         onPress={onSettingsPress}
-        color={palette.gold}
+        color={palette.goldSoft}
         variant="subtle"
         size={21}
         touchTargetSize={44}

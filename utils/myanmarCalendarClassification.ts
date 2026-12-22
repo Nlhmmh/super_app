@@ -42,8 +42,8 @@ export type DayClassification = {
 };
 
 /**
- * Background priority: public holiday → Sabbath → Sabbath eve →
- * cultural/religious festival → personal event → normal. Secondary occasions
+ * Background priority: public holiday → traditional festival → Sabbath →
+ * Sabbath eve → personal event → normal. Secondary occasions
  * remain in `markers` so cells and details can still show them.
  */
 export function classifyCalendarDay({
@@ -80,12 +80,12 @@ export function classifyCalendarDay({
     ? "public"
     : markers.provisionalHoliday
       ? "publicProvisional"
-      : markers.sabbath
-        ? "sabbath"
-        : markers.sabbathEve
-          ? "sabbathEve"
-          : markers.festival
-            ? "festival"
+      : markers.festival
+        ? "festival"
+        : markers.sabbath
+          ? "sabbath"
+          : markers.sabbathEve
+            ? "sabbathEve"
             : markers.personalEvent
               ? "event"
               : "normal";

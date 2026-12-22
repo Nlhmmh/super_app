@@ -1,4 +1,4 @@
-import CustomButton from "@/components/CustomButton";
+import CalendarButton from "@/components/calendar/CalendarButton";
 import { Ionicons } from "@expo/vector-icons";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -80,7 +80,7 @@ function CalendarImportantDates({
         <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>
           {title ?? t("calendar.important-dates")}
         </Text>
-        <CustomButton
+        <CalendarButton
           title={t("calendar.view-all")}
           variant="tertiary"
           size="small"
