@@ -3,7 +3,10 @@ import { TextType, ThemedText } from "@/components/ThemedText";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { useTheme } from "@/theme/ThemeContext";
 import { motion, resolveMotionPreferences } from "@/theme/motion";
-import type { DownloadDashboardSummary } from "@/utils/media-tools/dashboardStats";
+import type {
+  DownloadDashboardSummary,
+  DownloadedMediaStats,
+} from "@/utils/media-tools/dashboardStats";
 import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused } from "expo-router";
 import { memo, useEffect, useState } from "react";
@@ -24,7 +27,7 @@ import { formatBytes } from "./mediaShared";
  * for its own download and animates the fill with a UI-thread transform
  * (never width) between the real progress updates.
  */
-function DashboardDownloadProgress({
+export function DashboardDownloadProgress({
   ratio,
   color,
   trackColor,
@@ -134,38 +137,39 @@ function ActiveDownloadIndicator({ color }: { color: string }) {
   );
 }
 
+/**
+ * Unified Downloads entry on the Media Tools home. While jobs are
+ * outstanding it describes the current one (title, status, real progress,
+ * speed and how many others remain) and opens the Queue tab; otherwise it
+ * shows the downloaded file count and storage and opens the Library.
+ */
 function DownloadManagerSummaryCard({
   summary,
+  mediaStats,
+  outstandingCount,
   onPress,
 }: {
   summary: DownloadDashboardSummary;
+  mediaStats: DownloadedMediaStats;
+  outstandingCount: number;
   onPress: () => void;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const { current } = summary;
-  const statusLabel = current
-    ? t(`mediaTools.status.${current.status}`)
-    : t("mediaTools.noActiveDownloads");
+  const current = outstandingCount > 0 ? summary.current : null;
   const isTransferring =
     current?.status === "downloading" ||
     current?.status === "preparing" ||
-    current?.status === "recovering";
-  const queueLine =
-    summary.downloadingCount > 0 || summary.queuedCount > 0
-      ? [
-          summary.downloadingCount > 0
-            ? t("mediaTools.downloadingCount", {
-                count: summary.downloadingCount,
-              })
-            : null,
-          summary.queuedCount > 0
-            ? t("mediaTools.queuedCount", { count: summary.queuedCount })
-            : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : statusLabel;
+    current?.status === "recovering" ||
+    current?.status === "processing" ||
+    current?.status === "finalizing";
+  const libraryLine = [
+    t("mediaTools.fileCount", { count: mediaStats.fileCount }),
+    mediaStats.totalBytes !== null ? formatBytes(mediaStats.totalBytes) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const remainingCount = Math.max(0, outstandingCount - 1);
   const sizeLine =
     current &&
     typeof current.expectedBytes === "number" &&
@@ -173,14 +177,32 @@ function DownloadManagerSummaryCard({
       ? `${formatBytes(current.downloadedBytes)} / ${formatBytes(current.expectedBytes)}`
       : null;
   const speedLine =
-    summary.speedBytesPerSecond !== null
+    current?.status === "downloading" && summary.speedBytesPerSecond !== null
       ? `${formatBytes(summary.speedBytesPerSecond)}/s`
       : null;
+  const accessibilityLabel = [
+    t("mediaTools.downloads"),
+    current
+      ? `${current.filename}, ${t(`mediaTools.status.${current.status}`)}${
+          summary.progressPercent !== null ? `, ${summary.progressPercent}%` : ""
+        }`
+      : libraryLine,
+    current && remainingCount > 0
+      ? t("mediaTools.downloadsUi.moreInQueue", { count: remainingCount })
+      : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel={t("mediaTools.downloads")}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={
+        outstandingCount > 0
+          ? t("mediaTools.downloadsUi.openQueueHint")
+          : t("mediaTools.downloadsUi.openLibraryHint")
+      }
       onPress={onPress}
       animatePress
       activeOpacity={1}
@@ -190,55 +212,104 @@ function DownloadManagerSummaryCard({
       style={{
         borderRadius: 18,
         padding: 14,
-        gap: 8,
+        gap: 10,
         backgroundColor: theme.secondaryContainer,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Ionicons
-          name="cloud-download-outline"
-          size={20}
-          color={theme.primary}
-        />
-        <ThemedText
-          type={TextType.M}
-          bold
-          style={{ flex: 1, color: theme.onSecondaryContainer }}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 12,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.primaryContainer,
+          }}
         >
-          {t("mediaTools.downloads")}
-        </ThemedText>
+          <Ionicons
+            name="cloud-download-outline"
+            size={21}
+            color={theme.onPrimaryContainer}
+          />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <ThemedText
+            type={TextType.M}
+            bold
+            numberOfLines={1}
+            style={{ color: theme.onSecondaryContainer, lineHeight: 20 }}
+          >
+            {t("mediaTools.downloads")}
+          </ThemedText>
+          <ThemedText
+            type={TextType.XSM}
+            numberOfLines={2}
+            style={{ color: theme.textTint, lineHeight: 15 }}
+          >
+            {current ? t("mediaTools.downloadsDescription") : libraryLine}
+          </ThemedText>
+        </View>
+        {outstandingCount > 0 ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              paddingHorizontal: 8,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: theme.primaryContainer,
+            }}
+          >
+            {summary.downloadingCount > 0 ? (
+              <ActiveDownloadIndicator color={theme.primary} />
+            ) : null}
+            <ThemedText
+              type={TextType.XSM}
+              bold
+              style={{
+                color: theme.onPrimaryContainer,
+                lineHeight: 14,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {t("mediaTools.downloadsUi.activeCount", {
+                count: outstandingCount,
+              })}
+            </ThemedText>
+          </View>
+        ) : null}
         <Ionicons
           name="chevron-forward"
           size={16}
           color={theme.onSecondaryContainer}
         />
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        {summary.downloadingCount > 0 && (
-          <ActiveDownloadIndicator color={theme.primary} />
-        )}
-        <ThemedText
-          type={TextType.XSM}
-          oneLineMode
-          style={{ color: theme.textTint, flex: 1 }}
-        >
-          {queueLine}
-        </ThemedText>
-      </View>
       {current && (
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <ThemedText
-              type={TextType.SM}
-              oneLineMode
-              style={{
-                flex: 1,
-                minWidth: 0,
-                color: theme.onSecondaryContainer,
-              }}
-            >
-              {current.filename}
-            </ThemedText>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <ThemedText
+                type={TextType.SM}
+                oneLineMode
+                style={{ color: theme.onSecondaryContainer, lineHeight: 18 }}
+              >
+                {current.filename}
+              </ThemedText>
+              <ThemedText
+                type={TextType.XSM}
+                oneLineMode
+                style={{ color: theme.textTint, lineHeight: 16 }}
+              >
+                {t(`mediaTools.status.${current.status}`)}
+                {remainingCount > 0
+                  ? ` · ${t("mediaTools.downloadsUi.moreInQueue", {
+                      count: remainingCount,
+                    })}`
+                  : ""}
+              </ThemedText>
+            </View>
             {summary.progressPercent !== null ? (
               <ThemedText
                 type={TextType.SM}
@@ -254,7 +325,11 @@ function DownloadManagerSummaryCard({
           {summary.progressRatio !== null && (
             <DashboardDownloadProgress
               ratio={summary.progressRatio}
-              color={theme.primary}
+              color={
+                current.status === "downloading"
+                  ? theme.primary
+                  : theme.outline
+              }
               trackColor={theme.surfaceVariant}
             />
           )}
@@ -270,9 +345,13 @@ function DownloadManagerSummaryCard({
               <ThemedText
                 type={TextType.XSM}
                 oneLineMode
-                style={{ color: theme.textTint, flex: 1 }}
+                style={{
+                  color: theme.textTint,
+                  flex: 1,
+                  fontVariant: ["tabular-nums"],
+                }}
               >
-                {sizeLine ?? statusLabel}
+                {sizeLine ?? ""}
               </ThemedText>
               {speedLine ? (
                 <ThemedText

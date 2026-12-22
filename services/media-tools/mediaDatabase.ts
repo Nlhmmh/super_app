@@ -47,17 +47,29 @@ export type MediaDownload = {
   createdAt: number;
   updatedAt: number;
   lastPosition: number;
+  /**
+   * True once the user cleared this completed record from download history.
+   * The file stays in the Library: history and library are independent views
+   * of the same row, so clearing history never hides or deletes media.
+   */
+  historyHidden: boolean;
 };
 
 type DownloadRow = Omit<
   MediaDownload,
-  "resumeState" | "resumeSupported" | "canPause" | "canResume" | "canCancel"
+  | "resumeState"
+  | "resumeSupported"
+  | "canPause"
+  | "canResume"
+  | "canCancel"
+  | "historyHidden"
 > & {
   resumeState: string | null;
   resumeSupported: number;
   canPause: number;
   canResume: number;
   canCancel: number;
+  historyHidden: number;
 };
 
 const openDatabase = retryableInitialization(() =>
@@ -94,7 +106,8 @@ const SCHEMA = `
     can_cancel INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    last_position REAL NOT NULL DEFAULT 0
+    last_position REAL NOT NULL DEFAULT 0,
+    history_hidden INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS media_downloads_status
     ON media_downloads(status, created_at);
@@ -131,6 +144,9 @@ export const getMediaDatabase = retryableInitialization(async () => {
     can_pause: "INTEGER NOT NULL DEFAULT 0",
     can_resume: "INTEGER NOT NULL DEFAULT 0",
     can_cancel: "INTEGER NOT NULL DEFAULT 0",
+    // Independent history visibility (Downloads screen). Defaults to visible
+    // so every existing record keeps its current history and library state.
+    history_hidden: "INTEGER NOT NULL DEFAULT 0",
   };
   for (const [name, definition] of Object.entries(addedColumns)) {
     if (!columns.some((column) => column.name === name)) {
@@ -152,6 +168,7 @@ function mapRow(row: DownloadRow): MediaDownload {
     canPause: row.canPause === 1,
     canResume: row.canResume === 1,
     canCancel: row.canCancel === 1,
+    historyHidden: row.historyHidden === 1,
   };
 }
 
@@ -168,7 +185,7 @@ export async function listMediaDownloads(): Promise<MediaDownload[]> {
       resume_supported AS resumeSupported, completed_at AS completedAt,
       can_pause AS canPause, can_resume AS canResume, can_cancel AS canCancel,
       created_at AS createdAt, updated_at AS updatedAt,
-      last_position AS lastPosition
+      last_position AS lastPosition, history_hidden AS historyHidden
       FROM media_downloads ORDER BY created_at DESC`,
   );
   return rows.map(mapRow);
@@ -182,8 +199,8 @@ export async function saveMediaDownload(item: MediaDownload): Promise<void> {
       expected_bytes, downloaded_bytes, status, file_uri, resume_state, error,
       error_code, etag, last_modified, retry_count, next_retry_at, resume_supported,
       completed_at, can_pause, can_resume, can_cancel,
-      created_at, updated_at, last_position
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      created_at, updated_at, last_position, history_hidden
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       provider = excluded.provider,
       format_id = excluded.format_id,
@@ -209,7 +226,8 @@ export async function saveMediaDownload(item: MediaDownload): Promise<void> {
       can_resume = excluded.can_resume,
       can_cancel = excluded.can_cancel,
       updated_at = excluded.updated_at,
-      last_position = excluded.last_position`,
+      last_position = excluded.last_position,
+      history_hidden = excluded.history_hidden`,
     item.id,
     item.provider,
     item.formatId,
@@ -237,6 +255,7 @@ export async function saveMediaDownload(item: MediaDownload): Promise<void> {
     item.createdAt,
     item.updatedAt,
     item.lastPosition,
+    item.historyHidden ? 1 : 0,
   );
 }
 
@@ -270,9 +289,22 @@ export async function removeMediaDownloadsByFileUri(
   );
 }
 
+/**
+ * Clears download history without touching downloaded media: failed and
+ * cancelled records, and completed records without a published file, are
+ * deleted (none owns media); completed records with a file are only
+ * hidden from history so the Library keeps them.
+ * Outstanding jobs are never affected.
+ */
 export async function clearMediaDownloadHistory(): Promise<void> {
   const database = await getMediaDatabase();
-  await database.runAsync(
-    "DELETE FROM media_downloads WHERE status IN ('completed', 'failed', 'cancelled')",
-  );
+  await database.withTransactionAsync(async () => {
+    await database.runAsync(
+      `DELETE FROM media_downloads WHERE status IN ('failed', 'cancelled')
+        OR (status = 'completed' AND file_uri IS NULL)`,
+    );
+    await database.runAsync(
+      "UPDATE media_downloads SET history_hidden = 1 WHERE status = 'completed'",
+    );
+  });
 }

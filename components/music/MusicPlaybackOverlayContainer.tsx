@@ -1,13 +1,24 @@
 import MusicPlayerOverlay from "@/components/music/MusicPlayerOverlay";
 import { useAudioPlayer, type AudioTrack } from "@/contexts";
 import { askNotificationPermission } from "@/utils/permission";
-import { usePathname } from "expo-router";
-import { useCallback } from "react";
+import { router, useGlobalSearchParams, usePathname } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 export default function MusicPlaybackOverlayContainer() {
   const { t } = useTranslation();
   const pathname = usePathname();
+  // `/music?player=expanded` (e.g. Play on a downloaded audio file) opens the
+  // full player once; the param is then cleared so Back/re-entry stay as-is.
+  const { player: playerParam } = useGlobalSearchParams<{ player?: string }>();
+  const [expandRequestKey, setExpandRequestKey] = useState(0);
+  const expandCounterRef = useRef(0);
+  useEffect(() => {
+    if (playerParam !== "expanded" || !pathname.startsWith("/music")) return;
+    expandCounterRef.current += 1;
+    setExpandRequestKey(expandCounterRef.current);
+    router.setParams({ player: undefined });
+  }, [pathname, playerParam]);
   const player = useAudioPlayer();
   const {
     isPlaying,
@@ -95,6 +106,7 @@ export default function MusicPlaybackOverlayContainer() {
       onRemoveFromQueue={handleRemoveFromQueue}
       onClearUpcomingQueue={handleClearUpcomingQueue}
       onMoveQueueTrack={handleMoveQueueTrack}
+      expandRequestKey={expandRequestKey}
     />
   );
 }

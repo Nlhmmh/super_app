@@ -220,7 +220,7 @@ class DownloadNotificationManager(context: Context) {
   }
 
   private fun contentIntent(job: DownloadJob, completed: Boolean): PendingIntent {
-    val route = if (completed) "super-app://media-tools/library" else "super-app://media-tools/downloads"
+    val route = if (completed) "super-app://media-tools/downloads?tab=library" else "super-app://media-tools/downloads?tab=queue"
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(route)).apply {
       setPackage(appContext.packageName)
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

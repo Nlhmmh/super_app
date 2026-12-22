@@ -8,9 +8,9 @@ import { UserProvider } from "@/contexts/UserContext";
 import { initI18n } from "@/i18n";
 import { ThemeProvider, useTheme } from "@/theme/ThemeContext";
 import { setAudioModeAsync } from "expo-audio";
-import { Stack } from "expo-router";
+import { Stack, useGlobalSearchParams, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -21,6 +21,7 @@ import { DownloadManagerProvider } from "@/contexts/DownloadManagerContext";
 import { InteractionPreferencesProvider } from "@/contexts/InteractionPreferencesContext";
 import { AIAssistantProvider } from "@/contexts/AIAssistantContext";
 import { MusicTaggingProvider } from "@/contexts/MusicTaggingContext";
+import { cinemaColors } from "@/theme/cinemaTokens";
 
 export default function StackLayout() {
   useEffect(() => {
@@ -40,8 +41,32 @@ export default function StackLayout() {
   );
 }
 
-function AppContent() {
+/**
+ * Safe-area frame and status bar. Route-aware so the Video Player's dark
+ * cinematic surface (both themes) has matching strips and light icons;
+ * isolated so navigation does not re-render the provider tree.
+ */
+function RouteSafeArea({ children }: { children: ReactNode }) {
   const { theme, scheme } = useTheme();
+  const pathname = usePathname();
+  const { id: videoId } = useGlobalSearchParams<{ id?: string }>();
+  const cinema = pathname === "/media-tools/player" && Boolean(videoId);
+  return (
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={{
+        flex: 1,
+        backgroundColor: cinema ? cinemaColors.background : theme.background,
+      }}
+    >
+      <StatusBar style={cinema || scheme === "dark" ? "light" : "dark"} />
+      {children}
+    </SafeAreaView>
+  );
+}
+
+function AppContent() {
+  const { theme } = useTheme();
 
   useEffect(() => {
     setAudioModeAsync({
@@ -66,13 +91,7 @@ function AppContent() {
                     <AIAssistantProvider>
                       <MusicTaggingProvider>
                       <View style={{ flex: 1 }}>
-                        <SafeAreaView
-                          edges={["top", "bottom"]}
-                          style={{ flex: 1, backgroundColor: theme.background }}
-                        >
-                          <StatusBar
-                            style={scheme === "dark" ? "light" : "dark"}
-                          />
+                        <RouteSafeArea>
                           <Pad height={5} />
                           <DownloadManagerProvider>
                             <Stack
@@ -106,7 +125,7 @@ function AppContent() {
                               />
                             </Stack>
                           </DownloadManagerProvider>
-                        </SafeAreaView>
+                        </RouteSafeArea>
                         <MusicPlaybackOverlayContainer />
                       </View>
                       </MusicTaggingProvider>

@@ -569,7 +569,11 @@ export function Downloader({ onOpenHelp }: { onOpenHelp: () => void }) {
       : t("mediaTools.audioQuality");
 
   const openDownloads = useCallback(
-    () => router.push("/media-tools/downloads"),
+    () =>
+      router.push({
+        pathname: "/media-tools/downloads",
+        params: { tab: "queue" },
+      }),
     [],
   );
 

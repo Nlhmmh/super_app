@@ -21,6 +21,7 @@ import {
   mergeNativeJob,
   nativeJobToMediaDownload,
 } from "@/utils/media-tools/downloadState";
+import { applyHistoryClear } from "@/utils/media-tools/downloadsView";
 import {
   getNextQueuedDownload,
   isActiveDownloadStatus,
@@ -148,7 +149,14 @@ type DownloadManagerValue = {
   retry: (id: string) => Promise<void>;
   delete: (id: string, deleteFile?: boolean) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
+  /**
+   * Removes one record from History only: a completed download is hidden
+   * (its file stays in the Library); a failed/cancelled record is deleted.
+   */
+  removeFromHistory: (id: string) => Promise<void>;
   clearHistory: () => Promise<void>;
+  /** True when the Android native manager owns execution (capability flags apply). */
+  nativeManaged: boolean;
   setLastPosition: (id: string, position: number) => Promise<void>;
 };
 
@@ -526,6 +534,7 @@ export function DownloadManagerProvider({
                   status: "failed",
                   fileUri: null,
                   error: "The downloaded file is missing.",
+                  historyHidden: false,
                 };
                 await saveMediaDownload(missing);
                 verified.push(missing);
@@ -597,6 +606,7 @@ export function DownloadManagerProvider({
                 status: "failed" as const,
                 fileUri: null,
                 error: "The downloaded file is missing.",
+                historyHidden: false,
               };
               await saveMediaDownload(missing);
               return missing;
@@ -793,6 +803,7 @@ export function DownloadManagerProvider({
         createdAt: Date.now(),
         updatedAt: Date.now(),
         lastPosition: 0,
+        historyHidden: false,
       };
       await saveMediaDownload(item);
       publish([item, ...itemsRef.current]);
@@ -880,6 +891,7 @@ export function DownloadManagerProvider({
         createdAt: Date.now(),
         updatedAt: Date.now(),
         lastPosition: 0,
+        historyHidden: false,
       };
       await saveMediaDownload(item);
       publish([item, ...itemsRef.current]);
@@ -1060,35 +1072,34 @@ export function DownloadManagerProvider({
     [updateItem],
   );
 
-  const clearHistory = useCallback(async () => {
-    if (Platform.OS === "ios") {
-      const historicalFiles = itemsRef.current.filter(
-        (item) =>
-          ["completed", "failed", "cancelled"].includes(item.status) &&
-          item.fileUri,
-      );
-      for (const item of historicalFiles) {
-        if (item.fileUri) await deleteMediaFile(item.fileUri);
+  const removeFromHistory = useCallback(
+    async (id: string) => {
+      const item = itemsRef.current.find((download) => download.id === id);
+      if (!item) return;
+      if (item.status === "completed" && item.fileUri) {
+        // History and Library are independent: hide the record only.
+        await updateItem(id, { historyHidden: true });
+        return;
       }
-    }
+      if (item.status === "failed" || item.status === "cancelled") {
+        await remove(id);
+      }
+    },
+    [remove, updateItem],
+  );
+
+  const clearHistory = useCallback(async () => {
+    // Clearing history never deletes media files or hides them from the
+    // Library, and never touches outstanding jobs (see applyHistoryClear).
     await clearMediaDownloadHistory();
     if (NATIVE_DOWNLOADS_AVAILABLE) {
+      // Native cleanup removes terminal job records and partial files only;
+      // published media is owned by MediaStore and is not deleted here.
       await removeTerminalNativeDownloadJobs().catch((error: unknown) => {
         console.error("Could not clear native download history:", error);
       });
     }
-    publish(
-      itemsRef.current.filter(
-        (item) =>
-          isActiveDownloadStatus(item.status) ||
-          item.status === "queued" ||
-          item.status === "paused" ||
-          item.status === "waiting_for_network" ||
-          item.status === "interrupted" ||
-          item.status === "recovering" ||
-          item.status === "finalizing",
-      ),
-    );
+    publish(applyHistoryClear(itemsRef.current));
   }, [publish]);
 
   const setLastPosition = useCallback(
@@ -1165,7 +1176,9 @@ export function DownloadManagerProvider({
       retry,
       delete: remove,
       rename,
+      removeFromHistory,
       clearHistory,
+      nativeManaged: NATIVE_DOWNLOADS_AVAILABLE,
       setLastPosition,
     }),
     [
@@ -1185,6 +1198,7 @@ export function DownloadManagerProvider({
       retry,
       remove,
       rename,
+      removeFromHistory,
       clearHistory,
       setLastPosition,
     ],

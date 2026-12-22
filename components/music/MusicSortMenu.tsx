@@ -17,6 +17,8 @@ const SORT_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   "name-desc": "arrow-up-outline",
   artist: "person-outline",
   duration: "time-outline",
+  "size-desc": "arrow-down-circle-outline",
+  "size-asc": "arrow-up-circle-outline",
 };
 
 /** Single-column sort menu anchored under the sorting label. */

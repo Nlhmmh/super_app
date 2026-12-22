@@ -10,14 +10,13 @@ import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
 import { MediaToolsHome } from "./MediaToolsHome";
 import { Downloader } from "./MediaDownloader";
-import { DownloadManager } from "./MediaDownloads";
-import { MediaLibrary } from "./MediaLibrary";
-import { OfflinePlayer } from "./MediaOfflinePlayer";
+import { DownloadsScreen } from "./downloads/DownloadsScreen";
+import { VideoPlayerScreen } from "./player/VideoPlayerScreen";
 import { MediaSettings } from "./MediaSettings";
 import { MediaHelpPopup } from "./MediaHelpPopup";
 
 export type MediaToolsPage =
-  "home" | "downloader" | "downloads" | "library" | "player" | "settings";
+  "home" | "downloader" | "downloads" | "player" | "settings";
 
 export default function MediaToolsScreen({ page }: { page: MediaToolsPage }) {
   const { t } = useTranslation();
@@ -25,7 +24,8 @@ export default function MediaToolsScreen({ page }: { page: MediaToolsPage }) {
   const manager = useDownloadManager();
   const [helpVisible, setHelpVisible] = useState(false);
   const openHelp = () => setHelpVisible(true);
-  const hasHelp = page === "home" || page === "downloader";
+  const hasHelp =
+    page === "home" || page === "downloader" || page === "downloads";
   const helpButton =
     page === "home" ? (
       <HeaderActionButton
@@ -88,9 +88,8 @@ export default function MediaToolsScreen({ page }: { page: MediaToolsPage }) {
   const content = {
     home: <MediaToolsHome onOpenHelp={openHelp} />,
     downloader: <Downloader onOpenHelp={openHelp} />,
-    downloads: <DownloadManager />,
-    library: <MediaLibrary />,
-    player: <OfflinePlayer />,
+    downloads: <DownloadsScreen onOpenHelp={openHelp} />,
+    player: <VideoPlayerScreen />,
     settings: <MediaSettings />,
   }[page];
   return (

@@ -371,5 +371,6 @@ export function nativeJobToMediaDownload(
     createdAt: native.createdAt || Date.now(),
     updatedAt: native.updatedAt || Date.now(),
     lastPosition: 0,
+    historyHidden: false,
   };
 }

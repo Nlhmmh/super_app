@@ -9,9 +9,9 @@ import { View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 
 /**
- * Compact dashboard tile used by the two-up "Your media" grid. Secondary
- * lines fade individually when their value changes so live counts never
- * replay an entrance for the whole card.
+ * Compact full-width navigation row on the Media Tools home (Video Player).
+ * Secondary lines fade individually when their value changes so live values
+ * never replay an entrance for the whole card.
  */
 function MediaDashboardTile({
   icon,
@@ -36,7 +36,7 @@ function MediaDashboardTile({
   return (
     <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityLabel={accessibilityLabel ?? [title, ...lines].join(", ")}
       onPress={onPress}
       animatePress
       activeOpacity={1}
@@ -46,32 +46,34 @@ function MediaDashboardTile({
       style={{
         flex: 1,
         minWidth: 0,
-        minHeight: 128,
+        minHeight: 64,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
         borderRadius: 18,
-        padding: 14,
-        justifyContent: "space-between",
+        paddingHorizontal: 14,
+        paddingVertical: 12,
         backgroundColor: theme.secondaryContainer,
       }}
     >
       <View
         style={{
-          flexDirection: "row",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
+          width: 40,
+          height: 40,
+          borderRadius: 12,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: theme.surface,
         }}
       >
-        <Ionicons name={icon} size={22} color={theme.primary} />
-        <Ionicons
-          name="open-outline"
-          size={15}
-          color={theme.onSecondaryContainer}
-        />
+        <Ionicons name={icon} size={21} color={theme.primary} />
       </View>
-      <View style={{ gap: 2, marginTop: 12 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <ThemedText
-          type={TextType.SM}
+          type={TextType.M}
           bold
-          style={{ color: theme.onSecondaryContainer }}
+          numberOfLines={1}
+          style={{ color: theme.onSecondaryContainer, lineHeight: 20 }}
         >
           {title}
         </ThemedText>
@@ -86,14 +88,19 @@ function MediaDashboardTile({
           >
             <ThemedText
               type={TextType.XSM}
-              oneLineMode
-              style={{ color: theme.textTint }}
+              numberOfLines={2}
+              style={{ color: theme.textTint, lineHeight: 15 }}
             >
               {line}
             </ThemedText>
           </Animated.View>
         ))}
       </View>
+      <Ionicons
+        name="chevron-forward"
+        size={16}
+        color={theme.onSecondaryContainer}
+      />
     </TouchableOpacity>
   );
 }

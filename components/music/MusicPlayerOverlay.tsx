@@ -102,6 +102,11 @@ type MusicPlayerOverlayProps = {
   onRemoveFromQueue: (uri: string) => Promise<void>;
   onClearUpcomingQueue: () => Promise<void>;
   onMoveQueueTrack: (fromUri: string, toIndex: number) => Promise<void>;
+  /**
+   * Changing this value expands the player (e.g. a screen outside Music
+   * started playback and navigated here). Undefined/0 never expands.
+   */
+  expandRequestKey?: number;
 };
 
 // Room above a fully expanded sheet so the clip host does not cut its shadow.
@@ -143,6 +148,7 @@ const MusicPlayerOverlay = ({
   onRemoveFromQueue,
   onClearUpcomingQueue,
   onMoveQueueTrack,
+  expandRequestKey,
 }: MusicPlayerOverlayProps) => {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -156,6 +162,9 @@ const MusicPlayerOverlay = ({
     reducedMotion,
   );
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (expandRequestKey) setExpanded(true);
+  }, [expandRequestKey]);
   // True only once the expand animation has finished; heavy expanded-only
   // work (visualizer handoff, vinyl rotation, marquee) waits for it so it
   // never competes with the sheet spring.

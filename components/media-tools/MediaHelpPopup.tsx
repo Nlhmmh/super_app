@@ -28,6 +28,7 @@ export function MediaHelpPopup({
     { key: "youtubeHelp", icon: "logo-youtube" },
     { key: "formatHelp", icon: "videocam-outline" },
     { key: "storageHelp", icon: "folder-outline" },
+    { key: "playerHelp", icon: "play-circle-outline" },
     { key: "privacyHelp", icon: "shield-checkmark-outline" },
   ] as const;
   return (

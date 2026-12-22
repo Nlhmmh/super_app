@@ -1,7 +1,5 @@
 import BackBtnWithTitle from "@/components/BackBtnWithTitle";
 import IconButton from "@/components/IconButton";
-import TouchableOpacity from "@/components/PressedButton";
-import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useDownloadManager } from "@/contexts/DownloadManagerContext";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
@@ -11,7 +9,7 @@ import {
   getDownloadDashboardSummary,
   getDownloadedMediaStats,
 } from "@/utils/media-tools/dashboardStats";
-import { Ionicons } from "@expo/vector-icons";
+import { getOutstandingCount } from "@/utils/media-tools/downloadsView";
 import { router } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,57 +18,6 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import DownloadManagerSummaryCard from "./DownloadManagerSummaryCard";
 import MediaDashboardTile from "./MediaDashboardTile";
 import MediaDownloaderHeroCard from "./MediaDownloaderHeroCard";
-import { formatBytes } from "./mediaShared";
-
-function SectionHeader({
-  title,
-  actionLabel,
-  onAction,
-}: {
-  title: string;
-  actionLabel?: string;
-  onAction?: () => void;
-}) {
-  const { theme } = useTheme();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        minHeight: 28,
-      }}
-    >
-      <ThemedText type={TextType.M} bold style={{ color: theme.onBackground }}>
-        {title}
-      </ThemedText>
-      {actionLabel && onAction ? (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
-          onPress={onAction}
-          animatePress
-          hapticFeedback="selection"
-          showShadow={false}
-          pressedBackgroundColor={theme.primaryContainer}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 2,
-            minHeight: 32,
-            paddingHorizontal: 6,
-            borderRadius: 8,
-          }}
-        >
-          <ThemedText type={TextType.XSM} style={{ color: theme.primary }}>
-            {actionLabel}
-          </ThemedText>
-          <Ionicons name="chevron-forward" size={12} color={theme.primary} />
-        </TouchableOpacity>
-      ) : null}
-    </View>
-  );
-}
 
 export function MediaToolsHome({ onOpenHelp }: { onOpenHelp: () => void }) {
   const { t } = useTranslation();
@@ -90,13 +37,9 @@ export function MediaToolsHome({ onOpenHelp }: { onOpenHelp: () => void }) {
     () => getDownloadedMediaStats(manager.downloads),
     [manager.downloads],
   );
-  const { fileCount, totalBytes } = mediaStats;
-  const libraryLines = useMemo(
-    () => [
-      t("mediaTools.fileCount", { count: fileCount }),
-      ...(totalBytes !== null ? [formatBytes(totalBytes)] : []),
-    ],
-    [fileCount, t, totalBytes],
+  const outstandingCount = useMemo(
+    () => getOutstandingCount(manager.downloads),
+    [manager.downloads],
   );
   const playerLines = useMemo(() => [t("mediaTools.watchOffline")], [t]);
 
@@ -104,13 +47,15 @@ export function MediaToolsHome({ onOpenHelp }: { onOpenHelp: () => void }) {
     () => router.push("/media-tools/downloader"),
     [],
   );
+  // Active work opens the Queue tab; otherwise the Library.
+  const hasOutstanding = outstandingCount > 0;
   const openDownloads = useCallback(
-    () => router.push("/media-tools/downloads"),
-    [],
-  );
-  const openLibrary = useCallback(
-    () => router.push("/media-tools/library"),
-    [],
+    () =>
+      router.push({
+        pathname: "/media-tools/downloads",
+        params: { tab: hasOutstanding ? "queue" : "library" },
+      }),
+    [hasOutstanding],
   );
   const openPlayer = useCallback(() => router.push("/media-tools/player"), []);
   const openSettings = useCallback(
@@ -174,33 +119,21 @@ export function MediaToolsHome({ onOpenHelp }: { onOpenHelp: () => void }) {
         <Animated.View entering={entrance(0)}>
           <MediaDownloaderHeroCard onPress={openDownloader} />
         </Animated.View>
-        <Animated.View entering={entrance(1)} style={{ gap: 10 }}>
-          <SectionHeader
-            title={t("mediaTools.downloadsSection")}
-            actionLabel={t("mediaTools.viewAll")}
-            onAction={openDownloads}
-          />
+        <Animated.View entering={entrance(1)}>
           <DownloadManagerSummaryCard
             summary={summary}
+            mediaStats={mediaStats}
+            outstandingCount={outstandingCount}
             onPress={openDownloads}
           />
         </Animated.View>
-        <Animated.View entering={entrance(2)} style={{ gap: 10 }}>
-          <SectionHeader title={t("mediaTools.yourMedia")} />
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <MediaDashboardTile
-              icon="folder-outline"
-              title={t("mediaTools.library")}
-              lines={libraryLines}
-              onPress={openLibrary}
-            />
-            <MediaDashboardTile
-              icon="play-circle-outline"
-              title={t("mediaTools.player")}
-              lines={playerLines}
-              onPress={openPlayer}
-            />
-          </View>
+        <Animated.View entering={entrance(2)} style={{ flexDirection: "row" }}>
+          <MediaDashboardTile
+            icon="play-circle-outline"
+            title={t("mediaTools.player")}
+            lines={playerLines}
+            onPress={openPlayer}
+          />
         </Animated.View>
       </ScrollView>
     </ThemedView>
