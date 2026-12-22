@@ -1,31 +1,36 @@
-import AstrologyCard from "./AstrologyCard";
-import CalendarMoonPhaseIcon from "@/components/calendar/CalendarMoonPhaseIcon";
-import { getCalendarPalette } from "@/theme/calendarTheme";
-import {
-  getMonthGrid,
-  gregorianToMyanmar,
-  toBurmeseNumerals,
-  toDateKey,
-} from "@/utils/myanmarCalendar";
-import {
-  getHolidaysForDate,
-  type MyanmarHoliday,
-} from "@/utils/myanmarHolidays";
-import { useTheme } from "@/theme/ThemeContext";
-import PressedButton from "@/components/PressedButton";
 import IconButton from "@/components/IconButton";
+import PressedButton from "@/components/PressedButton";
+import { getCalendarPalette } from "@/theme/calendarTheme";
+import { useTheme } from "@/theme/ThemeContext";
+import { getMonthGrid, gregorianToMyanmar, toDateKey } from "@/utils/myanmarCalendar";
+import { getImportantDates } from "@/utils/myanmarCalendarAgenda";
+import { classifyCalendarDay } from "@/utils/myanmarCalendarClassification";
+import { getHolidaysForDate } from "@/utils/myanmarHolidays";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, { SlideInLeft, SlideInRight } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import CalendarDayCell, { type DayCellModel } from "./CalendarDayCell";
 import {
-  Modal,
-  PanResponder,
-  Pressable,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { type PersonalEvent, MONTH_LABEL_KEYS, styles } from "./calendarShared";
+  fortnightLabel,
+  lunarMonthLabel,
+  OCCASION_ICONS,
+  useCalendarDisplay,
+} from "./CalendarDisplayContext";
+import CalendarImportantDates from "./CalendarImportantDates";
+import CalendarSelectedDate from "./CalendarSelectedDate";
+import { useDeferredComputation } from "./useDeferredComputation";
+import { type PersonalEvent, styles as sharedStyles } from "./calendarShared";
+
+const SHORT_LUNAR_EN: Record<string, string> = {
+  "First Waso": "Waso I",
+  "Second Waso": "Waso II",
+  "Late Tagu": "L.Tagu",
+  "Late Kason": "L.Kason",
+};
 
 export function MonthView({
   displayDate,
@@ -34,14 +39,9 @@ export function MonthView({
   setSelectedKey,
   firstDay,
   compactGrid,
-  showMoonPhases,
-  showObservances,
   events,
-  useBurmese,
-  mm,
-  holidays,
-  astrologyEnabled,
-  showSeasonalArt,
+  onAddEvent,
+  onViewAllHolidays,
 }: {
   displayDate: Date;
   setDisplayDate: (date: Date) => void;
@@ -49,120 +49,170 @@ export function MonthView({
   setSelectedKey: (key: string) => void;
   firstDay: number;
   compactGrid: boolean;
-  showMoonPhases: boolean;
-  showObservances: boolean;
   events: PersonalEvent[];
-  useBurmese: boolean;
-  mm: ReturnType<typeof gregorianToMyanmar>;
-  holidays: MyanmarHoliday[];
-  astrologyEnabled: boolean;
-  showSeasonalArt: boolean;
+  onAddEvent: (dateKey: string) => void;
+  onViewAllHolidays: () => void;
 }) {
   const { t } = useTranslation();
-  const { scheme } = useTheme();
-  const palette = getCalendarPalette(scheme);
+  const { palette, useBurmese, locale, formatNumber, highlights, showMoonPhases, transitionMs } =
+    useCalendarDisplay();
   const year = displayDate.getFullYear();
   const month = displayDate.getMonth();
-  const cells = useMemo(
-    () => getMonthGrid(year, month, firstDay),
-    [year, month, firstDay],
-  );
-  const weeks = useMemo(
-    () =>
-      Array.from({ length: cells.length / 7 }, (_, index) =>
-        cells.slice(index * 7, index * 7 + 7),
-      ),
-    [cells],
-  );
-  const monthName = displayDate.toLocaleString(useBurmese ? "my-MM" : "en-US", {
-    month: "long",
-  });
-  const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [monthPickerVisible, setMonthPickerVisible] = useState(false);
-  const weekLabels = useMemo(() => {
-    const locale = useBurmese ? "my-MM" : "en-US";
-    const baseDay = firstDay === 1 ? 1 : 0;
-    return Array.from({ length: 7 }, (_, index) =>
-      new Intl.DateTimeFormat(locale, {
-        weekday: "short",
-        timeZone: "UTC",
-      }).format(new Date(Date.UTC(2024, 0, baseDay + index))),
-    );
-  }, [firstDay, useBurmese]);
-  const eventDates = useMemo(
-    () => new Set(events.map((event) => event.date)),
-    [events],
-  );
+  // 0 until the user navigates, so opening the tab does not slide.
+  const [direction, setDirection] = useState<1 | -1 | 0>(0);
+  const [pickerVisible, setPickerVisible] = useState(false);
   const todayKey = toDateKey(new Date());
-  const dayModels = useMemo(() => {
+
+  const weekLabels = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+    const baseDay = firstDay === 1 ? 1 : 0;
+    return Array.from({ length: 7 }, (_, index) => ({
+      label: formatter.format(new Date(Date.UTC(2024, 0, baseDay + index))),
+      weekend: (baseDay + index) % 7 === 0 || (baseDay + index) % 7 === 6,
+    }));
+  }, [firstDay, locale]);
+
+  const eventDates = useMemo(() => new Set(events.map((event) => event.date)), [events]);
+
+  // Calendar data per visible month; conversions and holidays are cached.
+  const cells = useMemo<DayCellModel[]>(() => {
     let previousMonthId: string | null = null;
-    return cells.map(({ date, inMonth }, index) => {
+    return getMonthGrid(year, month, firstDay).map(({ date, inMonth }, index) => {
       const key = toDateKey(date);
-      const dayMyanmar = gregorianToMyanmar(date);
-      const dayHolidays = showObservances ? getHolidaysForDate(date) : [];
-      const showMonth =
-        !compactGrid ||
-        index % 7 === 0 ||
-        previousMonthId !== dayMyanmar.monthId;
-      previousMonthId = dayMyanmar.monthId;
+      const mm = gregorianToMyanmar(date);
+      const holidays = getHolidaysForDate(date);
+      const classification = classifyCalendarDay({
+        holidays,
+        sabbath: mm.sabbath,
+        hasPersonalEvent: eventDates.has(key),
+        preferences: highlights,
+      });
+      const startsLunarMonth = previousMonthId !== mm.monthId;
+      previousMonthId = mm.monthId;
+      const monthLabel =
+        index % 7 === 0 || startsLunarMonth
+          ? useBurmese
+            ? mm.monthMy
+            : (SHORT_LUNAR_EN[mm.monthEn] ?? mm.monthEn.slice(0, 3))
+          : null;
+      const occasionNames = holidays.map((holiday) => (useBurmese ? holiday.nameMy : holiday.nameEn));
+      if (mm.sabbath) occasionNames.push(t(mm.sabbath === "sabbath" ? "calendar.sabbath" : "calendar.sabbath-eve"));
+      if (eventDates.has(key)) occasionNames.push(t("calendar.personal-event"));
+      const accessibilityLabel = [
+        date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+        `${lunarMonthLabel(mm, useBurmese, t)} ${fortnightLabel(mm, { useBurmese, formatNumber }, t)}`,
+        ...occasionNames,
+        key === todayKey ? t("calendar.today") : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
       return {
         key,
-        date,
+        dayOfMonth: formatNumber(date.getDate()),
         inMonth,
-        dayMyanmar,
-        dayHolidays,
         today: key === todayKey,
-        hasEvent: eventDates.has(key),
-        showMonth,
+        mm,
+        classification,
+        monthLabel,
+        fortnight: formatNumber(mm.fortnightDay),
+        accessibilityLabel,
       };
     });
-  }, [cells, compactGrid, eventDates, showObservances, todayKey]);
-  const startOfMonth = useMemo(
-    () => gregorianToMyanmar(new Date(year, month, 1, 12)),
-    [year, month],
-  );
-  const endOfMonth = useMemo(
-    () => gregorianToMyanmar(new Date(year, month + 1, 0, 12)),
-    [year, month],
-  );
-  const monthRange = (value: ReturnType<typeof gregorianToMyanmar>) =>
-    useBurmese
-      ? value.monthMy
-      : t(`calendar.${MONTH_LABEL_KEYS[value.monthEn]}`);
-  const monthWindow =
-    startOfMonth.monthId === endOfMonth.monthId
-      ? monthRange(startOfMonth)
-      : `${monthRange(startOfMonth)} – ${monthRange(endOfMonth)}`;
-  const selectedDateText = selectedKey;
+  }, [eventDates, firstDay, formatNumber, highlights, locale, month, t, todayKey, useBurmese, year]);
 
-  const moveMonth = (delta: number) =>
-    setDisplayDate(new Date(year, month + delta, 1));
-  const swipeResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          Math.abs(gesture.dx) > 36 &&
-          Math.abs(gesture.dx) > Math.abs(gesture.dy),
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dx < -48) setDisplayDate(new Date(year, month + 1, 1));
-          if (gesture.dx > 48) setDisplayDate(new Date(year, month - 1, 1));
-        },
-      }),
+  const weeks = useMemo(
+    () => Array.from({ length: cells.length / 7 }, (_, index) => cells.slice(index * 7, index * 7 + 7)),
+    [cells],
+  );
+
+  // Lunar range from the actual first/last dates of the Gregorian month.
+  const monthStart = useMemo(() => gregorianToMyanmar(new Date(year, month, 1, 12)), [year, month]);
+  const monthEnd = useMemo(() => gregorianToMyanmar(new Date(year, month + 1, 0, 12)), [year, month]);
+  const lunarRange =
+    monthStart.monthId === monthEnd.monthId
+      ? lunarMonthLabel(monthStart, useBurmese, t)
+      : `${lunarMonthLabel(monthStart, useBurmese, t)} – ${lunarMonthLabel(monthEnd, useBurmese, t)}`;
+  const eraText =
+    monthStart.eraYear === monthEnd.eraYear
+      ? formatNumber(monthStart.eraYear)
+      : `${formatNumber(monthStart.eraYear)}–${formatNumber(monthEnd.eraYear)}`;
+  const yearType = t(
+    monthEnd.isBigWatat
+      ? "calendar.year-type-big-watat"
+      : monthEnd.isWatat
+        ? "calendar.year-type-small-watat"
+        : "calendar.year-type-common",
+  );
+
+  const moveMonth = useCallback(
+    (delta: number) => {
+      setDirection(delta > 0 ? 1 : -1);
+      setDisplayDate(new Date(year, month + delta, 1));
+    },
     [month, setDisplayDate, year],
   );
+  const moveRef = useRef(moveMonth);
+  useEffect(() => {
+    moveRef.current = moveMonth;
+  }, [moveMonth]);
+  const swipe = useCallback((delta: number) => moveRef.current(delta), []);
 
-  const yearTypeLabel = (value: ReturnType<typeof gregorianToMyanmar>) =>
-    t(
-      value.isBigWatat
-        ? "calendar.year-type-big-watat"
-        : value.isWatat
-          ? "calendar.year-type-small-watat"
-          : "calendar.year-type-common",
-    );
+  // Horizontal-only pan: fails fast on vertical movement so scrolling wins.
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-24, 24])
+        .failOffsetY([-14, 14])
+        .onEnd((event) => {
+          if (event.translationX < -48) scheduleOnRN(swipe, 1);
+          else if (event.translationX > 48) scheduleOnRN(swipe, -1);
+        }),
+    [swipe],
+  );
+
+  const goToday = () => {
+    const today = new Date();
+    const target = new Date(today.getFullYear(), today.getMonth(), 1);
+    setDirection(target < displayDate ? -1 : 1);
+    setDisplayDate(target);
+    setSelectedKey(toDateKey(today));
+  };
+
+  const onCellPress = useCallback(
+    (key: string, inMonth: boolean) => {
+      setSelectedKey(key);
+      if (!inMonth) {
+        const [y, m] = key.split("-").map(Number);
+        const target = new Date(y, m - 1, 1);
+        setDirection(target < new Date(year, month, 1) ? -1 : 1);
+        setDisplayDate(target);
+      }
+    },
+    [month, setDisplayDate, setSelectedKey, year],
+  );
+
+  const selectedDate = useMemo(() => {
+    const [y, m, d] = selectedKey.split("-").map(Number);
+    return new Date(y, m - 1, d, 12);
+  }, [selectedKey]);
+  const selectedMm = useMemo(() => gregorianToMyanmar(selectedDate), [selectedDate]);
+  const selectedHolidays = useMemo(() => getHolidaysForDate(selectedDate), [selectedDate]);
+  const computeImportantDates = useCallback(
+    () => getImportantDates({ fromKey: todayKey, events, limit: 6 }),
+    [events, todayKey],
+  );
+  const importantDates = useDeferredComputation(computeImportantDates);
+
+  const entering =
+    transitionMs > 0 && direction !== 0
+      ? (direction > 0 ? SlideInRight : SlideInLeft).duration(transitionMs + 60)
+      : undefined;
+  const isCurrentMonth =
+    new Date().getFullYear() === year && new Date().getMonth() === month;
 
   return (
-    <View style={styles.monthView}>
-      <View style={styles.monthHeader}>
+    <View style={styles.container}>
+      <View style={styles.header}>
         <IconButton
           onIcon="chevron-back"
           offIcon="chevron-back"
@@ -172,21 +222,19 @@ export function MonthView({
           color={palette.primary}
           size={22}
           touchTargetSize={44}
-          style={styles.iconButton}
+          style={sharedStyles.iconButton}
         />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("calendar.choose-month")}
-          onPress={() => setMonthPickerVisible(true)}
-          style={[styles.monthTitleButton, { minHeight: 44 }]}
+          accessibilityHint={displayDate.toLocaleDateString(locale, { month: "long", year: "numeric" })}
+          onPress={() => setPickerVisible(true)}
+          style={styles.titleButton}
         >
-          <Text
-            numberOfLines={1}
-            style={[styles.monthTitle, { color: palette.text }]}
-          >
-            {monthName} {useBurmese ? toBurmeseNumerals(year) : year}
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.title, { color: palette.text }]}>
+            {displayDate.toLocaleString(locale, { month: "long" })} {formatNumber(year)}
           </Text>
-          <Ionicons name="chevron-down" size={16} color={palette.primary} />
+          <Ionicons name="chevron-down" size={15} color={palette.primary} />
         </Pressable>
         <IconButton
           onIcon="chevron-forward"
@@ -197,405 +245,119 @@ export function MonthView({
           color={palette.primary}
           size={22}
           touchTargetSize={44}
-          style={styles.iconButton}
+          style={sharedStyles.iconButton}
         />
-      </View>
-
-      <View
-        style={[
-          styles.monthInfoCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        {showSeasonalArt && (
-          <View
-            accessibilityElementsHidden
-            style={[
-              styles.seasonalMark,
-              { backgroundColor: palette.surfaceRaised },
-            ]}
-          >
-            <Ionicons name="flower-outline" size={23} color={palette.gold} />
-            <Ionicons name="moon-outline" size={15} color={palette.primary} />
-          </View>
-        )}
-        <View style={styles.monthInfoText}>
-          <Text style={[styles.infoLabel, { color: palette.muted }]}>
-            {t("calendar.myanmar-month-range")}
-          </Text>
-          <Text style={[styles.infoValue, { color: palette.text }]}>
-            {monthWindow}
-          </Text>
-        </View>
-        <View
-          style={[styles.infoDivider, { backgroundColor: palette.border }]}
-        />
-        <View style={styles.monthInfoText}>
-          <Text style={[styles.infoLabel, { color: palette.muted }]}>
-            {t("calendar.myanmar-era")}
-          </Text>
-          <Text style={[styles.infoValue, { color: palette.text }]}>
-            {t("calendar.myanmar-era-short", {
-              year: useBurmese
-                ? toBurmeseNumerals(startOfMonth.eraYear)
-                : startOfMonth.eraYear,
-            })}
-          </Text>
-          <Text style={[styles.infoCaption, { color: palette.muted }]}>
-            {yearTypeLabel(startOfMonth)}
-          </Text>
-        </View>
-      </View>
-
-      <View
-        style={[
-          styles.calendarPanel,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-        {...swipeResponder.panHandlers}
-      >
-        <View
-          style={[styles.weekRow, { backgroundColor: palette.surfaceRaised }]}
+        <PressedButton
+          animatePress
+          accessibilityRole="button"
+          accessibilityLabel={t("calendar.go-to-today")}
+          accessibilityState={{ disabled: isCurrentMonth && selectedKey === todayKey }}
+          onPress={goToday}
+          style={[styles.todayChip, { borderColor: palette.todayRing, backgroundColor: palette.surface }]}
         >
-          {weekLabels.map((label, index) => (
-            <Text
-              key={`${index}-${label}`}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={[
-                styles.weekLabel,
-                { color: index >= 5 ? palette.primary : palette.muted },
-              ]}
-            >
-              {label}
-            </Text>
-          ))}
-        </View>
-        {weeks.map((week, weekIndex) => (
-          <View key={`week-${weekIndex}`} style={styles.gridRow}>
-            {week.map(({ date, inMonth }, dayIndex) => {
-              const key = toDateKey(date);
-              const model = dayModels[weekIndex * 7 + dayIndex];
-              const selected = selectedKey === key;
-              const dayPalette = selected
-                ? {
-                    backgroundColor: palette.primary,
-                    borderColor: palette.gold,
-                    textColor: palette.selectedText,
-                  }
-                : {
-                    backgroundColor: palette.surface,
-                    borderColor: model.today ? palette.gold : palette.border,
-                    textColor: model.today ? palette.primary : palette.text,
-                  };
-              const accessibleDate = `${
-                useBurmese
-                  ? model.dayMyanmar.weekdayMy
-                  : model.dayMyanmar.weekdayEn
-              }, ${key}; ${
-                useBurmese ? model.dayMyanmar.monthMy : model.dayMyanmar.monthEn
-              } ${
-                useBurmese
-                  ? model.dayMyanmar.moonPhaseMy
-                  : model.dayMyanmar.moonPhase
-              }, ${
-                useBurmese
-                  ? toBurmeseNumerals(model.dayMyanmar.fortnightDay)
-                  : model.dayMyanmar.fortnightDay
-              }`;
-              return (
-                <TouchableOpacity
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityLabel={accessibleDate}
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    setSelectedKey(key);
-                    if (!inMonth) {
-                      setDisplayDate(
-                        new Date(date.getFullYear(), date.getMonth(), 1),
-                      );
-                    }
-                  }}
-                  style={[
-                    styles.dayCell,
-                    {
-                      backgroundColor: dayPalette.backgroundColor,
-                      borderColor: dayPalette.borderColor,
-                      opacity: inMonth ? 1 : 0.5,
-                      minHeight: compactGrid ? 50 : 62,
-                    },
-                    model.today && !selected && styles.todayCell,
-                  ]}
-                >
-                  <Text
-                    style={[styles.dayNumber, { color: dayPalette.textColor }]}
-                  >
-                    {useBurmese
-                      ? toBurmeseNumerals(date.getDate())
-                      : date.getDate()}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.7}
-                    style={[
-                      styles.dayMonth,
-                      {
-                        color: selected ? palette.goldSoft : palette.muted,
-                      },
-                    ]}
-                  >
-                    {model.showMonth
-                      ? useBurmese
-                        ? model.dayMyanmar.monthMy
-                        : model.dayMyanmar.monthEn.slice(0, 3)
-                      : " "}
-                  </Text>
-                  {showMoonPhases ? (
-                    <View style={styles.lunarMeta}>
-                      <CalendarMoonPhaseIcon
-                        phase={model.dayMyanmar.moonPhase}
-                        size={12}
-                        color={selected ? palette.gold : palette.primary}
-                        backgroundColor={
-                          selected ? palette.primary : palette.surface
-                        }
-                      />
-                      <Text
-                        style={[
-                          styles.lunarDay,
-                          { color: dayPalette.textColor },
-                        ]}
-                      >
-                        {useBurmese
-                          ? toBurmeseNumerals(model.dayMyanmar.fortnightDay)
-                          : model.dayMyanmar.fortnightDay}
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={styles.indicatorSpacer} />
-                  )}
-                  {(showObservances &&
-                    (model.dayHolidays.length > 0 ||
-                      model.dayMyanmar.sabbath !== null)) ||
-                  model.hasEvent ? (
-                    <View style={styles.dayIndicators}>
-                      {showObservances && model.dayHolidays.length > 0 && (
-                        <View
-                          style={[
-                            styles.indicatorDot,
-                            { backgroundColor: palette.holiday },
-                          ]}
-                        />
-                      )}
-                      {model.hasEvent && (
-                        <View
-                          style={[
-                            styles.indicatorDot,
-                            { backgroundColor: palette.gold },
-                          ]}
-                        />
-                      )}
-                      {showObservances && model.dayMyanmar.sabbath && (
-                        <View
-                          style={[
-                            styles.indicatorDot,
-                            { backgroundColor: palette.observance },
-                          ]}
-                        />
-                      )}
-                    </View>
-                  ) : null}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        ))}
-        <Text style={[styles.swipeHint, { color: palette.muted }]}>
-          {t("calendar.swipe-month-hint")}
+          <Ionicons name="today-outline" size={15} color={palette.primary} />
+          <Text numberOfLines={1} style={[styles.todayChipText, { color: palette.primary }]}>
+            {t("calendar.today")}
+          </Text>
+        </PressedButton>
+      </View>
+
+      <View style={styles.infoLine}>
+        <Ionicons name="moon" size={13} color={palette.gold} />
+        <Text style={[styles.infoText, { color: palette.text }]}>
+          <Text style={styles.infoStrong}>{lunarRange}</Text>
+          <Text style={{ color: palette.muted }}>
+            {"  ·  "}
+            {t("calendar.myanmar-era-short", { year: eraText })}
+            {"  ·  "}
+            {yearType}
+          </Text>
         </Text>
       </View>
 
-      <View
-        style={[
-          styles.legendCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <LegendItem
-          color={palette.gold}
-          label={t("calendar.legend-today")}
-          palette={palette}
-        />
-        {showObservances && (
-          <>
-            <LegendItem
-              color={palette.holiday}
-              label={t("calendar.legend-holiday")}
-              palette={palette}
-            />
-            <LegendItem
-              color={palette.observance}
-              label={t("calendar.legend-sabbath")}
-              palette={palette}
-            />
-          </>
-        )}
-        <LegendItem
-          color={palette.gold}
-          label={t("calendar.legend-personal-event")}
-          palette={palette}
-        />
-      </View>
-
-      <View
-        style={[
-          styles.selectedDateCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: detailsExpanded }}
-          accessibilityLabel={t("calendar.selected-date-details")}
-          onPress={() => setDetailsExpanded((expanded) => !expanded)}
-          style={styles.selectedDateHeader}
-        >
-          <View style={styles.selectedDateCopy}>
-            <Text style={[styles.selectedDateTitle, { color: palette.text }]}>
-              {useBurmese ? mm.weekdayMy : mm.weekdayEn}
-            </Text>
-            <Text style={[styles.selectedDateSub, { color: palette.muted }]}>
-              {selectedDateText} · {useBurmese ? mm.monthMy : mm.monthEn}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.phaseBadge,
-              { backgroundColor: palette.surfaceRaised },
-            ]}
-          >
-            {showMoonPhases && (
-              <CalendarMoonPhaseIcon
-                phase={mm.moonPhase}
-                size={20}
-                color={palette.primary}
-                backgroundColor={palette.surfaceRaised}
-              />
-            )}
-            <Text style={[styles.phaseText, { color: palette.text }]}>
-              {useBurmese ? mm.moonPhaseMy : mm.moonPhase}{" "}
-              {useBurmese
-                ? toBurmeseNumerals(mm.fortnightDay)
-                : mm.fortnightDay}
-            </Text>
-          </View>
-          <Ionicons
-            name={detailsExpanded ? "chevron-up" : "chevron-down"}
-            size={19}
-            color={palette.primary}
-          />
-        </Pressable>
-        <View
-          style={[styles.dateDivider, { backgroundColor: palette.border }]}
-        />
-        <View style={styles.eraLine}>
-          <Ionicons name="calendar-outline" size={17} color={palette.gold} />
-          <Text style={[styles.eraLineText, { color: palette.text }]}>
-            {useBurmese
-              ? `${toBurmeseNumerals(mm.eraYear)} · ${mm.eraYearMy}`
-              : `${mm.eraYear} Myanmar Era`}
-          </Text>
-        </View>
-        {showObservances && mm.sabbath && (
-          <View style={styles.eraLine}>
-            <Ionicons
-              name="leaf-outline"
-              size={17}
-              color={palette.observance}
-            />
-            <Text style={[styles.eraLineText, { color: palette.text }]}>
-              {mm.sabbath === "sabbath"
-                ? t("calendar.sabbath")
-                : t("calendar.sabbath-eve")}
-            </Text>
-          </View>
-        )}
-        {showObservances &&
-          holidays.map((holiday) => (
-            <View
-              key={`${holiday.date}-${holiday.nameEn}`}
-              style={styles.eraLine}
-            >
-              <Ionicons name="gift-outline" size={17} color={palette.holiday} />
-              <Text style={[styles.eraLineText, { color: palette.text }]}>
-                {useBurmese ? holiday.nameMy : holiday.nameEn}
+      <GestureDetector gesture={panGesture}>
+        <View style={[styles.panel, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <View style={styles.weekRow}>
+            {weekLabels.map(({ label, weekend }, index) => (
+              <Text
+                key={`${index}-${label}`}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={[styles.weekLabel, { color: weekend ? palette.primary : palette.muted }]}
+              >
+                {label}
               </Text>
-            </View>
-          ))}
-        {eventDates.has(selectedKey) && (
-          <View style={styles.eraLine}>
-            <Ionicons name="bookmark-outline" size={17} color={palette.gold} />
-            <Text style={[styles.eraLineText, { color: palette.text }]}>
-              {t("calendar.personal-event-on-date")}
-            </Text>
+            ))}
           </View>
-        )}
-        {detailsExpanded && (
-          <View style={styles.expandedDetails}>
-            <Text style={[styles.yearTypeText, { color: palette.muted }]}>
-              {yearTypeLabel(mm)}
-              {mm.isWatat ? ` · ${t("calendar.intercalary-year")}` : ""}
-              {mm.isBigWatat ? ` · ${t("calendar.intercalary-day")}` : ""}
-            </Text>
-            {astrologyEnabled && <AstrologyCard date={mm} />}
-          </View>
-        )}
-        {selectedKey === todayKey && (
-          <View
-            style={[
-              styles.todayBadge,
-              { backgroundColor: palette.surfaceRaised },
-            ]}
-          >
-            <Text style={[styles.todayBadgeText, { color: palette.primary }]}>
-              {t("calendar.today")}
-            </Text>
-          </View>
-        )}
-      </View>
+          <Animated.View key={`${year}-${month}`} entering={entering}>
+            {weeks.map((week) => (
+              <View key={week[0].key} style={styles.gridRow}>
+                {week.map((model) => (
+                  <CalendarDayCell
+                    key={model.key}
+                    model={model}
+                    selected={model.key === selectedKey}
+                    palette={palette}
+                    showMoonPhases={showMoonPhases}
+                    compact={compactGrid}
+                    onPress={onCellPress}
+                  />
+                ))}
+              </View>
+            ))}
+          </Animated.View>
+          <Legend />
+        </View>
+      </GestureDetector>
+
+      <CalendarSelectedDate
+        selectedKey={selectedKey}
+        todayKey={todayKey}
+        mm={selectedMm}
+        holidays={selectedHolidays}
+        events={events}
+        onAddEvent={onAddEvent}
+      />
+
+      {importantDates && <CalendarImportantDates items={importantDates} onViewAll={onViewAllHolidays} />}
 
       <MonthYearPickerModal
-        visible={monthPickerVisible}
+        visible={pickerVisible}
         date={displayDate}
-        useBurmese={useBurmese}
-        onClose={() => setMonthPickerVisible(false)}
+        onClose={() => setPickerVisible(false)}
         onSelect={(nextDate) => {
+          setDirection(nextDate < displayDate ? -1 : 1);
           setDisplayDate(nextDate);
           setSelectedKey(toDateKey(nextDate));
-          setMonthPickerVisible(false);
+          setPickerVisible(false);
         }}
       />
     </View>
   );
 }
 
-function LegendItem({
-  color,
-  label,
-  palette,
-}: {
-  color: string;
-  label: string;
-  palette: ReturnType<typeof getCalendarPalette>;
-}) {
+/** Compact legend: icon + swatch + label, only for enabled highlights. */
+function Legend() {
+  const { t } = useTranslation();
+  const { palette, highlights } = useCalendarDisplay();
+  const items = [
+    highlights.publicHolidays && { tone: palette.dayTones.public, icon: OCCASION_ICONS.public, label: t("calendar.legend-holiday") },
+    highlights.sabbath && { tone: palette.dayTones.sabbath, icon: OCCASION_ICONS.sabbath, label: t("calendar.legend-sabbath") },
+    highlights.sabbathEve && { tone: palette.dayTones.sabbathEve, icon: OCCASION_ICONS.sabbathEve, label: t("calendar.legend-sabbath-eve") },
+    highlights.festivals && { tone: palette.dayTones.festival, icon: OCCASION_ICONS.festival, label: t("calendar.legend-festival") },
+    highlights.personalEvents && { tone: palette.dayTones.event, icon: OCCASION_ICONS.event, label: t("calendar.legend-personal-event") },
+  ].filter((item): item is Exclude<typeof item, false> => Boolean(item));
+  if (items.length === 0) return null;
   return (
-    <View style={styles.legendItem}>
-      <View style={[styles.indicatorDot, { backgroundColor: color }]} />
-      <Text style={[styles.legendLabel, { color: palette.muted }]}>
-        {label}
-      </Text>
+    <View style={styles.legend}>
+      {items.map((item) => (
+        <View key={item.label} style={styles.legendItem}>
+          <View style={[styles.legendSwatch, { backgroundColor: item.tone.background, borderColor: item.tone.border }]}>
+            <Ionicons name={item.icon} size={9} color={item.tone.foreground} />
+          </View>
+          <Text style={[styles.legendLabel, { color: palette.muted }]}>{item.label}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -603,19 +365,18 @@ function LegendItem({
 function MonthYearPickerModal({
   visible,
   date,
-  useBurmese,
   onClose,
   onSelect,
 }: {
   visible: boolean;
   date: Date;
-  useBurmese: boolean;
   onClose: () => void;
   onSelect: (date: Date) => void;
 }) {
   const { t } = useTranslation();
   const { scheme } = useTheme();
   const palette = getCalendarPalette(scheme);
+  const { locale, formatNumber } = useCalendarDisplay();
   const [year, setYear] = useState(date.getFullYear());
 
   useEffect(() => {
@@ -623,26 +384,11 @@ function MonthYearPickerModal({
   }, [date, visible]);
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
-      <View style={styles.pickerOverlay}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("calendar.cancel")}
-          onPress={onClose}
-          style={styles.pickerScrim}
-        />
-        <View
-          style={[
-            styles.pickerCard,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
+      <View style={styles.sheetOverlay}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("calendar.cancel")} onPress={onClose} style={StyleSheet.absoluteFill} />
+        <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <View style={[styles.grabber, { backgroundColor: palette.border }]} />
           <View style={styles.pickerYearRow}>
             <IconButton
               onIcon="chevron-back"
@@ -653,11 +399,9 @@ function MonthYearPickerModal({
               color={palette.primary}
               size={20}
               touchTargetSize={44}
-              style={styles.iconButton}
+              style={sharedStyles.iconButton}
             />
-            <Text style={[styles.pickerYear, { color: palette.text }]}>
-              {useBurmese ? toBurmeseNumerals(year) : year}
-            </Text>
+            <Text style={[styles.pickerYear, { color: palette.text }]}>{formatNumber(year)}</Text>
             <IconButton
               onIcon="chevron-forward"
               offIcon="chevron-forward"
@@ -667,51 +411,185 @@ function MonthYearPickerModal({
               color={palette.primary}
               size={20}
               touchTargetSize={44}
-              style={styles.iconButton}
+              style={sharedStyles.iconButton}
             />
           </View>
-          <View style={styles.pickerMonthGrid}>
-            {Array.from({ length: 12 }, (_, monthIndex) => (
-              <PressedButton
-                key={monthIndex}
-                accessibilityRole="radio"
-                accessibilityLabel={new Date(
-                  year,
-                  monthIndex,
-                  1,
-                ).toLocaleDateString(useBurmese ? "my-MM" : "en-US", {
-                  year: "numeric",
-                  month: "long",
-                })}
-                accessibilityState={{
-                  selected:
-                    date.getMonth() === monthIndex &&
-                    date.getFullYear() === year,
-                  checked:
-                    date.getMonth() === monthIndex &&
-                    date.getFullYear() === year,
-                }}
-                onPress={() => onSelect(new Date(year, monthIndex, 1))}
-                style={[
-                  styles.pickerMonth,
-                  { backgroundColor: palette.surfaceRaised },
-                ]}
-              >
-                <Text
-                  adjustsFontSizeToFit
-                  numberOfLines={1}
-                  style={[styles.pickerMonthText, { color: palette.text }]}
+          <View style={styles.pickerGrid}>
+            {Array.from({ length: 12 }, (_, monthIndex) => {
+              const selected = date.getMonth() === monthIndex && date.getFullYear() === year;
+              const value = new Date(year, monthIndex, 1);
+              return (
+                <PressedButton
+                  key={monthIndex}
+                  animatePress
+                  accessibilityRole="radio"
+                  accessibilityLabel={value.toLocaleDateString(locale, { year: "numeric", month: "long" })}
+                  accessibilityState={{ selected, checked: selected }}
+                  onPress={() => onSelect(value)}
+                  style={[styles.pickerMonth, { backgroundColor: selected ? palette.primary : palette.surfaceRaised }]}
                 >
-                  {new Date(year, monthIndex, 1).toLocaleString(
-                    useBurmese ? "my-MM" : "en-US",
-                    { month: "short" },
-                  )}
-                </Text>
-              </PressedButton>
-            ))}
+                  <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.pickerMonthText, { color: selected ? palette.selectedText : palette.text }]}>
+                    {value.toLocaleString(locale, { month: "short" })}
+                  </Text>
+                </PressedButton>
+              );
+            })}
           </View>
         </View>
       </View>
     </Modal>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    gap: 10,
+  },
+  header: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  titleButton: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  title: {
+    flexShrink: 1,
+    fontSize: 20,
+    fontWeight: "800",
+  },
+  todayChip: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    paddingHorizontal: 10,
+    marginLeft: 4,
+    maxWidth: 120,
+  },
+  todayChipText: {
+    flexShrink: 1,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  infoLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 4,
+    marginTop: -4,
+  },
+  infoText: {
+    flexShrink: 1,
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  infoStrong: {
+    fontWeight: "700",
+  },
+  panel: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 5,
+    overflow: "hidden",
+  },
+  weekRow: {
+    flexDirection: "row",
+    minHeight: 26,
+    alignItems: "center",
+  },
+  weekLabel: {
+    flex: 1,
+    textAlign: "center",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  gridRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+  },
+  legend: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    columnGap: 10,
+    rowGap: 4,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  legendSwatch: {
+    width: 16,
+    height: 16,
+    borderRadius: 5,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  legendLabel: {
+    fontSize: 10,
+  },
+  sheetOverlay: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  sheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 28,
+  },
+  grabber: {
+    alignSelf: "center",
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 8,
+  },
+  pickerYearRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  pickerYear: {
+    fontSize: 21,
+    fontWeight: "700",
+  },
+  pickerGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  pickerMonth: {
+    flexBasis: "30%",
+    flexGrow: 1,
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    paddingHorizontal: 6,
+  },
+  pickerMonthText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+});

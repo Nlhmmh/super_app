@@ -3,6 +3,9 @@ import IconButton from "@/components/IconButton";
 import { getCalendarPalette } from "@/theme/calendarTheme";
 import { useTheme } from "@/theme/ThemeContext";
 import { useTranslation } from "react-i18next";
+import type { CalendarHighlightPreferences } from "@/utils/myanmarCalendarClassification";
+import type { NumeralPreference } from "./CalendarDisplayContext";
+import { HolidayDataInfo } from "./HolidayDataInfoModal";
 import {
   Modal,
   Pressable,
@@ -26,9 +29,24 @@ type Props = {
   onSeasonalArtChange: (enabled: boolean) => void;
   showMoonPhases: boolean;
   onMoonPhasesChange: (enabled: boolean) => void;
-  showObservances: boolean;
-  onObservancesChange: (enabled: boolean) => void;
+  highlights: CalendarHighlightPreferences;
+  onHighlightChange: (key: keyof CalendarHighlightPreferences, enabled: boolean) => void;
+  numerals: NumeralPreference;
+  onNumeralsChange: (value: NumeralPreference) => void;
 };
+
+const HIGHLIGHT_ROWS: readonly [keyof CalendarHighlightPreferences, string][] = [
+  ["publicHolidays", "calendar.highlight-public"],
+  ["sabbath", "calendar.highlight-sabbath"],
+  ["sabbathEve", "calendar.highlight-sabbath-eve"],
+  ["festivals", "calendar.highlight-festivals"],
+  ["personalEvents", "calendar.highlight-events"],
+];
+const NUMERAL_OPTIONS: readonly [NumeralPreference, string][] = [
+  ["auto", "calendar.numerals-auto"],
+  ["western", "calendar.numerals-western"],
+  ["myanmar", "calendar.numerals-myanmar"],
+];
 
 export default function CalendarSettingsModal({
   visible,
@@ -43,8 +61,10 @@ export default function CalendarSettingsModal({
   onSeasonalArtChange,
   showMoonPhases,
   onMoonPhasesChange,
-  showObservances,
-  onObservancesChange,
+  highlights,
+  onHighlightChange,
+  numerals,
+  onNumeralsChange,
 }: Props) {
   const { t } = useTranslation();
   const { scheme } = useTheme();
@@ -160,12 +180,53 @@ export default function CalendarSettingsModal({
               onValueChange={onMoonPhasesChange}
               palette={palette}
             />
-            <SettingRow
-              label={t("calendar.show-observances")}
-              value={showObservances}
-              onValueChange={onObservancesChange}
-              palette={palette}
-            />
+            <Text style={[styles.section, { color: palette.muted }]}>
+              {t("calendar.highlighting")}
+            </Text>
+            {HIGHLIGHT_ROWS.map(([key, label]) => (
+              <SettingRow
+                key={key}
+                label={t(label)}
+                value={highlights[key]}
+                onValueChange={(value) => onHighlightChange(key, value)}
+                palette={palette}
+              />
+            ))}
+            <Text style={[styles.section, { color: palette.muted }]}>
+              {t("calendar.numerals")}
+            </Text>
+            <View style={styles.weekChoices}>
+              {NUMERAL_OPTIONS.map(([value, label]) => {
+                const selected = numerals === value;
+                return (
+                  <PressedButton
+                    key={value}
+                    accessibilityRole="radio"
+                    accessibilityLabel={t(label)}
+                    accessibilityState={{ selected, checked: selected }}
+                    onPress={() => onNumeralsChange(value)}
+                    style={[
+                      styles.weekChoice,
+                      { backgroundColor: selected ? palette.primary : palette.surfaceRaised },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: selected ? palette.selectedText : palette.text,
+                        fontWeight: "700",
+                        textAlign: "center",
+                      }}
+                    >
+                      {t(label)}
+                    </Text>
+                  </PressedButton>
+                );
+              })}
+            </View>
+            <Text style={[styles.section, { color: palette.muted }]}>
+              {t("calendar.holiday-data-info")}
+            </Text>
+            <HolidayDataInfo />
           </ScrollView>
         </View>
       </View>
@@ -266,6 +327,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 14,
     paddingHorizontal: 8,
+  },
+  section: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    marginTop: 8,
   },
   settingRow: {
     minHeight: 54,

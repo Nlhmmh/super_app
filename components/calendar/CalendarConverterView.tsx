@@ -3,214 +3,289 @@ import {
   GregorianDatePicker,
 } from "@/components/calendar/CalendarPickerControls";
 import CustomButton from "@/components/CustomButton";
-import { TextType, ThemedText } from "@/components/ThemedText";
-import { ThemedView } from "@/components/ThemedView";
-import { getCalendarPalette } from "@/theme/calendarTheme";
+import IconButton from "@/components/IconButton";
 import {
+  getMyanmarMonthLength,
   gregorianToMyanmar,
-  formatMyanmarEraAndMoon,
   MYANMAR_MONTH_NAMES,
   myanmarToGregorian,
-  toBurmeseNumerals,
+  SUPPORTED_YEAR_MAX,
+  SUPPORTED_YEAR_MIN,
   toDateKey,
   type MoonPhase,
 } from "@/utils/myanmarCalendar";
-import { useTheme } from "@/theme/ThemeContext";
-import { useMemo, useState } from "react";
+import * as Clipboard from "expo-clipboard";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Share, TextInput, View } from "react-native";
-import { MONTH_LABEL_KEYS, styles } from "./calendarShared";
+import { Share, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { fortnightLabel, lunarMonthLabel, useCalendarDisplay } from "./CalendarDisplayContext";
+import { MONTH_LABEL_KEYS } from "./calendarShared";
 
-export function ConverterView({ useBurmese }: { useBurmese: boolean }) {
+type Direction = "toMyanmar" | "toGregorian";
+const ME_MIN = SUPPORTED_YEAR_MIN - 639;
+const ME_MAX = SUPPORTED_YEAR_MAX - 638;
+
+type ReverseResult =
+  | { ok: true; date: Date }
+  | { ok: false; errorKey: string; params?: Partial<Record<string, string | number>> };
+
+export function ConverterView() {
   const { t } = useTranslation();
-  const { scheme } = useTheme();
-  const palette = getCalendarPalette(scheme);
+  const display = useCalendarDisplay();
+  const { palette, useBurmese, locale, formatNumber, transitionMs } = display;
+  const [direction, setDirection] = useState<Direction>("toMyanmar");
   const [gregorianDate, setGregorianDate] = useState(() => new Date());
-  const [convertedGregorianKey, setConvertedGregorianKey] = useState<
-    string | null
-  >(() => toDateKey(new Date()));
-  const gregorianResult = useMemo(() => {
-    // Fast Refresh can retain the old result object in this state slot.
-    const convertedKey =
-      typeof convertedGregorianKey === "string"
-        ? convertedGregorianKey
-        : convertedGregorianKey === null
-          ? null
-          : toDateKey(gregorianDate);
-    if (convertedKey !== toDateKey(gregorianDate)) return null;
-    return gregorianToMyanmar(gregorianDate);
-  }, [gregorianDate, convertedGregorianKey]);
-  const [year, setYear] = useState(() =>
-    String(gregorianToMyanmar(new Date()).eraYear),
-  );
-  const [month, setMonth] = useState(
-    () => gregorianToMyanmar(new Date()).monthEn,
-  );
-  const [moonPhase, setMoonPhase] = useState<MoonPhase>(
-    () => gregorianToMyanmar(new Date()).moonPhase,
-  );
-  const [day, setDay] = useState(() =>
-    String(gregorianToMyanmar(new Date()).fortnightDay),
-  );
-  const [myanmarResult, setMyanmarResult] = useState<Date | null>(null);
-  const [error, setError] = useState("");
+  const initial = useMemo(() => gregorianToMyanmar(new Date()), []);
+  const [year, setYear] = useState(String(initial.eraYear));
+  const [month, setMonth] = useState(initial.monthEn);
+  const [moonPhase, setMoonPhase] = useState<MoonPhase>(initial.moonPhase);
+  const [day, setDay] = useState(String(initial.fortnightDay));
+  const [copied, setCopied] = useState(false);
+  const rotation = useSharedValue(0);
 
-  const monthOptions = MYANMAR_MONTH_NAMES.map((value) => ({
-    value,
-    label: t(`calendar.${MONTH_LABEL_KEYS[value]}`),
-  }));
+  useEffect(() => {
+    rotation.value = withTiming(direction === "toMyanmar" ? 0 : 180, { duration: transitionMs });
+  }, [direction, rotation, transitionMs]);
+  const swapStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
+
+  const forward = useMemo(() => gregorianToMyanmar(gregorianDate), [gregorianDate]);
+
+  // Immediate reverse conversion with specific validation messages.
+  const reverse = useMemo<ReverseResult>(() => {
+    const eraYear = Number(year);
+    if (!/^\d{3,4}$/.test(year) || eraYear < ME_MIN || eraYear > ME_MAX) {
+      return { ok: false, errorKey: "calendar.error-year-range", params: { min: formatNumber(ME_MIN), max: formatNumber(ME_MAX) } };
+    }
+    const dayNumber = Number(day);
+    if (!/^\d{1,2}$/.test(day) || dayNumber < 1 || dayNumber > 15) {
+      return { ok: false, errorKey: "calendar.error-fortnight-day" };
+    }
+    if (moonPhase === "full" && dayNumber !== 15) {
+      return { ok: false, errorKey: "calendar.error-full-moon-day" };
+    }
+    const monthLength = getMyanmarMonthLength(eraYear, month);
+    if (monthLength === null) {
+      return {
+        ok: false,
+        errorKey: "calendar.error-month-not-in-year",
+        params: { month: t(`calendar.${MONTH_LABEL_KEYS[month]}`), year: formatNumber(eraYear) },
+      };
+    }
+    if (moonPhase === "new" && dayNumber !== monthLength - 15) {
+      return { ok: false, errorKey: "calendar.error-new-moon-day", params: { day: formatNumber(monthLength - 15) } };
+    }
+    if ((moonPhase === "waxing" && dayNumber > 14) || (moonPhase === "waning" && dayNumber > monthLength - 16)) {
+      return { ok: false, errorKey: "calendar.error-phase-day", params: { max: formatNumber(moonPhase === "waxing" ? 14 : monthLength - 16) } };
+    }
+    const date = myanmarToGregorian({ year: eraYear, month, moonPhase, day: dayNumber });
+    return date ? { ok: true, date } : { ok: false, errorKey: "calendar.invalid-date" };
+  }, [day, formatNumber, month, moonPhase, t, year]);
+
+  const resultMain =
+    direction === "toMyanmar"
+      ? `${lunarMonthLabel(forward, useBurmese, t)} ${fortnightLabel(forward, display, t)}`
+      : reverse.ok
+        ? reverse.date.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+        : null;
+  const resultSub =
+    direction === "toMyanmar"
+      ? `${useBurmese ? forward.eraYearMy : t("calendar.myanmar-era-full", { year: formatNumber(forward.eraYear) })} · ${useBurmese ? forward.weekdayMy : forward.weekdayEn}`
+      : reverse.ok
+        ? toDateKey(reverse.date)
+        : null;
+  const sourceText =
+    direction === "toMyanmar"
+      ? gregorianDate.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })
+      : `${t(`calendar.${MONTH_LABEL_KEYS[month]}`)} ${t(`calendar.phase-${moonPhase}`)} ${formatNumber(day)}, ${t("calendar.myanmar-era-short", { year: formatNumber(year) })}`;
+  const shareText = resultMain ? `${sourceText} = ${resultMain}${resultSub ? ` (${resultSub})` : ""}` : "";
+
+  useEffect(() => setCopied(false), [shareText]);
+
+  const monthOptions = MYANMAR_MONTH_NAMES.map((value) => ({ value, label: t(`calendar.${MONTH_LABEL_KEYS[value]}`) }));
   const phaseOptions = [
     { value: "waxing", label: t("calendar.phase-waxing") },
     { value: "full", label: t("calendar.phase-full") },
     { value: "waning", label: t("calendar.phase-waning") },
     { value: "new", label: t("calendar.phase-new") },
   ] as const;
-
-  const convertGregorian = () => {
-    setError("");
-    setConvertedGregorianKey(toDateKey(gregorianDate));
-  };
-
-  const convertMyanmar = () => {
-    const converted = myanmarToGregorian({
-      year: Number(year),
-      month,
-      moonPhase,
-      day: Number(day),
-    });
-    if (!converted) {
-      setError(t("calendar.invalid-date"));
-      setMyanmarResult(null);
-      return;
-    }
-    setError("");
-    setMyanmarResult(converted);
-  };
-
-  const shareText = gregorianResult
-    ? `${toDateKey(gregorianDate)} = ${useBurmese ? gregorianResult.monthMy : gregorianResult.monthEn} ${useBurmese ? toBurmeseNumerals(gregorianResult.fortnightDay) : gregorianResult.fortnightDay}, ${useBurmese ? `${toBurmeseNumerals(gregorianResult.eraYear)} မြန်မာသက္ကရာဇ်` : `${gregorianResult.eraYear} ME`} · ${useBurmese ? gregorianResult.moonPhaseMy : gregorianResult.moonPhase}`
-    : "";
+  const inputStyle = [styles.input, { color: palette.text, backgroundColor: palette.surfaceRaised, borderColor: palette.border }];
 
   return (
-    <ThemedView style={{ gap: 12, backgroundColor: "transparent" }}>
-      <ThemedView
-        style={[
-          styles.detailCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <ThemedText type={TextType.L}>
-          {t("calendar.gregorian-to-myanmar")}
-        </ThemedText>
-        <GregorianDatePicker
-          date={gregorianDate}
-          onChange={(date) => {
-            setGregorianDate(date);
-            setConvertedGregorianKey(null);
-            setError("");
-          }}
-          useBurmese={useBurmese}
-        />
-        <CustomButton
-          title={t("calendar.convert")}
-          onPress={convertGregorian}
-          variant="primary"
-          large
-        />
-        {gregorianResult && (
-          <ThemedView style={{ backgroundColor: "transparent", gap: 4 }}>
-            <ThemedText type={TextType.L}>
-              {useBurmese ? gregorianResult.monthMy : gregorianResult.monthEn}
-            </ThemedText>
-            <ThemedText>
-              {formatMyanmarEraAndMoon(gregorianResult, useBurmese)}
-            </ThemedText>
+    <View style={styles.container}>
+      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+        <View style={styles.directionRow}>
+          <Text style={[styles.directionLabel, { color: palette.text }]} numberOfLines={2}>
+            {t(direction === "toMyanmar" ? "calendar.gregorian" : "calendar.myanmar")}
+          </Text>
+          <Animated.View style={swapStyle}>
+            <IconButton
+              onIcon="swap-horizontal"
+              offIcon="swap-horizontal"
+              accessibilityLabel={t("calendar.swap-direction")}
+              accessibilityHint={t(direction === "toMyanmar" ? "calendar.myanmar-to-gregorian" : "calendar.gregorian-to-myanmar")}
+              onPress={() => setDirection((value) => (value === "toMyanmar" ? "toGregorian" : "toMyanmar"))}
+              variant="subtle"
+              color={palette.primary}
+              size={22}
+              touchTargetSize={44}
+            />
+          </Animated.View>
+          <Text style={[styles.directionLabel, styles.directionRight, { color: palette.text }]} numberOfLines={2}>
+            {t(direction === "toMyanmar" ? "calendar.myanmar" : "calendar.gregorian")}
+          </Text>
+        </View>
+
+        {direction === "toMyanmar" ? (
+          <GregorianDatePicker date={gregorianDate} onChange={setGregorianDate} useBurmese={useBurmese} />
+        ) : (
+          <View style={styles.form}>
+            <View style={styles.fieldRow}>
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>{t("calendar.myanmar-year")}</Text>
+                <TextInput
+                  value={year}
+                  onChangeText={(value) => setYear(value.replace(/[^0-9]/g, ""))}
+                  keyboardType="number-pad"
+                  maxLength={4}
+                  accessibilityLabel={t("calendar.myanmar-year")}
+                  style={inputStyle}
+                />
+              </View>
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: palette.muted }]}>{t("calendar.fortnight-day")}</Text>
+                <TextInput
+                  value={day}
+                  onChangeText={(value) => setDay(value.replace(/[^0-9]/g, ""))}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  accessibilityLabel={t("calendar.fortnight-day")}
+                  style={inputStyle}
+                />
+              </View>
+            </View>
+            <CalendarOptionPicker title={t("calendar.select-month")} value={month} options={monthOptions} onChange={setMonth} />
+            <CalendarOptionPicker
+              title={t("calendar.select-moon-phase")}
+              value={moonPhase}
+              options={phaseOptions}
+              onChange={(value) => {
+                setMoonPhase(value);
+                if (value === "full") setDay("15");
+              }}
+            />
+          </View>
+        )}
+      </View>
+
+      {resultMain ? (
+        <Animated.View
+          key={shareText}
+          entering={transitionMs > 0 ? FadeInDown.duration(transitionMs) : undefined}
+          accessibilityLiveRegion="polite"
+          style={[styles.result, { backgroundColor: palette.primaryDeep }]}
+        >
+          <Text style={[styles.resultLabel, { color: palette.gold }]}>{t("calendar.result")}</Text>
+          <Text selectable style={[styles.resultMain, { color: palette.selectedText }]}>{resultMain}</Text>
+          {!!resultSub && <Text selectable style={[styles.resultSub, { color: palette.goldSoft }]}>{resultSub}</Text>}
+          <View style={styles.resultActions}>
             <CustomButton
-              title={t("calendar.share")}
-              onPress={() => Share.share({ message: shareText })}
+              title={t(copied ? "calendar.copied" : "calendar.copy")}
+              iconName={copied ? "checkmark" : "copy-outline"}
               variant="secondary"
               size="small"
+              onPress={() => {
+                void Clipboard.setStringAsync(shareText).then(
+                  () => setCopied(true),
+                  () => setCopied(false),
+                );
+              }}
             />
-          </ThemedView>
-        )}
-      </ThemedView>
-
-      <ThemedView
-        style={[
-          styles.detailCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <ThemedText type={TextType.L}>
-          {t("calendar.myanmar-to-gregorian")}
-        </ThemedText>
-        <View style={styles.fieldRow}>
-          <ThemedText style={styles.flexInput}>
-            {t("calendar.myanmar-year")}
-          </ThemedText>
-          <ThemedText style={styles.flexInput}>
-            {t("calendar.fortnight-day")}
-          </ThemedText>
-        </View>
-        <View style={styles.fieldRow}>
-          <TextInput
-            value={year}
-            accessibilityLabel={t("calendar.myanmar-year")}
-            onChangeText={(value) => {
-              setYear(value);
-              setMyanmarResult(null);
-              setError("");
-            }}
-            keyboardType="number-pad"
-            placeholder={t("calendar.myanmar-year")}
-            placeholderTextColor="#888"
-            style={[styles.input, styles.flexInput]}
-          />
-          <TextInput
-            value={day}
-            accessibilityLabel={t("calendar.fortnight-day")}
-            onChangeText={(value) => {
-              setDay(value);
-              setMyanmarResult(null);
-              setError("");
-            }}
-            keyboardType="number-pad"
-            placeholder={t("calendar.fortnight-day")}
-            placeholderTextColor="#888"
-            style={[styles.input, styles.flexInput]}
-          />
-        </View>
-        <CalendarOptionPicker
-          title={t("calendar.select-month")}
-          value={month}
-          options={monthOptions}
-          onChange={(value) => {
-            setMonth(value);
-            setMyanmarResult(null);
-            setError("");
-          }}
-        />
-        <CalendarOptionPicker
-          title={t("calendar.select-moon-phase")}
-          value={moonPhase}
-          options={phaseOptions}
-          onChange={(value) => {
-            setMoonPhase(value);
-            setMyanmarResult(null);
-            setError("");
-          }}
-        />
-        <CustomButton
-          title={t("calendar.convert")}
-          onPress={convertMyanmar}
-          variant="primary"
-          large
-        />
-        {myanmarResult && (
-          <ThemedText type={TextType.L}>{toDateKey(myanmarResult)}</ThemedText>
-        )}
-      </ThemedView>
-      {!!error && <ThemedText type={TextType.ERROR}>{error}</ThemedText>}
-    </ThemedView>
+            <CustomButton
+              title={t("calendar.share")}
+              iconName="share-social-outline"
+              variant="secondary"
+              size="small"
+              onPress={() => {
+                void Share.share({ message: shareText }).catch(() => undefined);
+              }}
+            />
+          </View>
+        </Animated.View>
+      ) : (
+        !reverse.ok && (
+          <View accessibilityLiveRegion="polite" style={[styles.error, { borderColor: palette.accents.public }]}>
+            <Text style={[styles.errorText, { color: palette.accents.public }]}>{t(reverse.errorKey, reverse.params)}</Text>
+          </View>
+        )
+      )}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { gap: 10 },
+  card: {
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 14,
+    gap: 12,
+  },
+  directionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  directionLabel: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  directionRight: { textAlign: "right" },
+  form: { gap: 10 },
+  fieldRow: { flexDirection: "row", gap: 8 },
+  field: { flex: 1, gap: 4 },
+  fieldLabel: { fontSize: 12 },
+  input: {
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 16,
+  },
+  result: {
+    borderRadius: 18,
+    padding: 16,
+    gap: 4,
+  },
+  resultLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+  },
+  resultMain: {
+    fontSize: 20,
+    fontWeight: "800",
+  },
+  resultSub: { fontSize: 13 },
+  resultActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 8,
+  },
+  error: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+  },
+  errorText: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+});

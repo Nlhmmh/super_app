@@ -4,32 +4,33 @@ import CalendarSettingsModal from "@/components/calendar/CalendarSettingsModal";
 import HolidaysView from "@/components/calendar/HolidaysView";
 import CustomScrollView from "@/components/CustomScrollView";
 import { ThemedView } from "@/components/ThemedView";
+import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import { getCalendarPalette } from "@/theme/calendarTheme";
-import {
-  fromDateKey,
-  gregorianToMyanmar,
-  toDateKey,
-} from "@/utils/myanmarCalendar";
-import { getHolidaysForDate } from "@/utils/myanmarHolidays";
+import { resolveMotionPreferences } from "@/theme/motion";
 import { useTheme } from "@/theme/ThemeContext";
-import CommonButton from "@/components/CommonButton";
-import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { fromDateKey, toDateKey } from "@/utils/myanmarCalendar";
 import {
-  Alert,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import { MonthView } from "./CalendarMonthView";
-import { YearView } from "./CalendarYearView";
-import { TodayView } from "./CalendarTodayView";
+  type CalendarHighlightPreferences,
+  DEFAULT_HIGHLIGHTS,
+  parseHighlightPreferences,
+} from "@/utils/myanmarCalendarClassification";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Alert, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ConverterView } from "./CalendarConverterView";
+import {
+  type CalendarDisplay,
+  CalendarDisplayContext,
+  createNumberFormatter,
+  type NumeralPreference,
+} from "./CalendarDisplayContext";
 import { EventsView } from "./CalendarEventsView";
-import { type CalendarTab, type PersonalEvent, styles } from "./calendarShared";
+import { MonthView } from "./CalendarMonthView";
+import CalendarNavigation from "./CalendarNavigation";
+import { TodayView } from "./CalendarTodayView";
+import { YearView } from "./CalendarYearView";
+import type { CalendarTab, PersonalEvent } from "./calendarShared";
 
 function isPersonalEvent(value: unknown): value is PersonalEvent {
   if (typeof value !== "object" || value === null) return false;
@@ -41,101 +42,122 @@ function isPersonalEvent(value: unknown): value is PersonalEvent {
     Boolean(fromDateKey(event.date)) &&
     (event.calendar === "gregorian" || event.calendar === "myanmar") &&
     typeof event.recurring === "boolean" &&
-    typeof event.reminder === "boolean"
+    typeof event.reminder === "boolean" &&
+    (event.notificationId === undefined ||
+      typeof event.notificationId === "string")
   );
 }
 
 const EVENT_KEY = "myanmar_calendar_events";
-
 const ASTROLOGY_KEY = "myanmar_calendar_astrology";
-
 const FIRST_DAY_KEY = "myanmar_calendar_first_day";
-
 const COMPACT_GRID_KEY = "myanmar_calendar_compact_grid";
-
 const SEASONAL_ART_KEY = "myanmar_calendar_seasonal_art";
-
 const MOON_PHASES_KEY = "myanmar_calendar_moon_phases";
-
+/** Legacy single switch; read once to seed per-type highlights. */
 const OBSERVANCES_KEY = "myanmar_calendar_observances";
+const HIGHLIGHTS_KEY = "myanmar_calendar_highlights_v1";
+const NUMERALS_KEY = "myanmar_calendar_numerals";
+
+function parseNumerals(value: string | null): NumeralPreference {
+  return value === "western" || value === "myanmar" ? value : "auto";
+}
 
 export default function MyanmarCalendarScreen() {
   const { t, i18n } = useTranslation();
   const { scheme } = useTheme();
   const palette = getCalendarPalette(scheme);
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { reducedMotion, motionPreferences } = useInteractionPreferences();
+  const transitionMs = resolveMotionPreferences(
+    motionPreferences,
+    reducedMotion,
+  ).transitionDuration;
   const [tab, setTab] = useState<CalendarTab>("month");
-  const [displayDate, setDisplayDate] = useState(() => new Date());
+  const [displayDate, setDisplayDate] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [selectedKey, setSelectedKey] = useState(() => toDateKey(new Date()));
   const [firstDay, setFirstDay] = useState(1);
   const [astrologyEnabled, setAstrologyEnabled] = useState(false);
   const [compactGrid, setCompactGrid] = useState(false);
   const [showSeasonalArt, setShowSeasonalArt] = useState(true);
   const [showMoonPhases, setShowMoonPhases] = useState(true);
-  const [showObservances, setShowObservances] = useState(true);
+  const [highlights, setHighlights] =
+    useState<CalendarHighlightPreferences>(DEFAULT_HIGHLIGHTS);
+  const [numerals, setNumerals] = useState<NumeralPreference>("auto");
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [events, setEvents] = useState<PersonalEvent[]>([]);
+  const [createRequest, setCreateRequest] = useState<string | null>(null);
+  // Tabs stay mounted after their first visit so switching back is instant.
+  const [visited, setVisited] = useState<ReadonlySet<CalendarTab>>(
+    () => new Set(["month"]),
+  );
+  const changeTab = useCallback((next: CalendarTab) => {
+    setVisited((current) =>
+      current.has(next) ? current : new Set([...current, next]),
+    );
+    setTab(next);
+  }, []);
   const preferenceEdits = useRef(new Set<string>());
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      AsyncStorage.getItem(FIRST_DAY_KEY),
-      AsyncStorage.getItem(ASTROLOGY_KEY),
-      AsyncStorage.getItem(EVENT_KEY),
-      AsyncStorage.getItem(COMPACT_GRID_KEY),
-      AsyncStorage.getItem(SEASONAL_ART_KEY),
-      AsyncStorage.getItem(MOON_PHASES_KEY),
-      AsyncStorage.getItem(OBSERVANCES_KEY),
+    void AsyncStorage.multiGet([
+      FIRST_DAY_KEY,
+      ASTROLOGY_KEY,
+      EVENT_KEY,
+      COMPACT_GRID_KEY,
+      SEASONAL_ART_KEY,
+      MOON_PHASES_KEY,
+      OBSERVANCES_KEY,
+      HIGHLIGHTS_KEY,
+      NUMERALS_KEY,
     ])
-      .then(
-        ([
-          storedFirstDay,
-          storedAstrology,
-          storedEvents,
-          storedCompactGrid,
-          storedSeasonalArt,
-          storedMoonPhases,
-          storedObservances,
-        ]) => {
-          if (!active) return;
-          if (!preferenceEdits.current.has(FIRST_DAY_KEY)) {
-            setFirstDay(storedFirstDay === "0" ? 0 : 1);
-          }
-          if (!preferenceEdits.current.has(ASTROLOGY_KEY)) {
-            setAstrologyEnabled(storedAstrology === "true");
-          }
-          if (!preferenceEdits.current.has(COMPACT_GRID_KEY)) {
-            setCompactGrid(storedCompactGrid === "true");
-          }
-          if (!preferenceEdits.current.has(SEASONAL_ART_KEY)) {
-            setShowSeasonalArt(storedSeasonalArt !== "false");
-          }
-          if (!preferenceEdits.current.has(MOON_PHASES_KEY)) {
-            setShowMoonPhases(storedMoonPhases !== "false");
-          }
-          if (!preferenceEdits.current.has(OBSERVANCES_KEY)) {
-            setShowObservances(storedObservances !== "false");
-          }
-          if (storedEvents) {
-            try {
-              const parsed: unknown = JSON.parse(storedEvents);
-              if (Array.isArray(parsed)) {
-                const validEvents = parsed.filter(isPersonalEvent);
-                if (validEvents.length !== parsed.length) {
-                  console.warn("Ignoring malformed Myanmar calendar events");
-                }
-                setEvents(validEvents);
-              } else {
-                console.warn("Ignoring malformed Myanmar calendar event data");
+      .then((entries) => {
+        if (!active) return;
+        const stored = new Map(entries);
+        const get = (key: string) => stored.get(key) ?? null;
+        const untouched = (key: string) => !preferenceEdits.current.has(key);
+        if (untouched(FIRST_DAY_KEY))
+          setFirstDay(get(FIRST_DAY_KEY) === "0" ? 0 : 1);
+        if (untouched(ASTROLOGY_KEY))
+          setAstrologyEnabled(get(ASTROLOGY_KEY) === "true");
+        if (untouched(COMPACT_GRID_KEY))
+          setCompactGrid(get(COMPACT_GRID_KEY) === "true");
+        if (untouched(SEASONAL_ART_KEY))
+          setShowSeasonalArt(get(SEASONAL_ART_KEY) !== "false");
+        if (untouched(MOON_PHASES_KEY))
+          setShowMoonPhases(get(MOON_PHASES_KEY) !== "false");
+        if (untouched(HIGHLIGHTS_KEY)) {
+          setHighlights(
+            parseHighlightPreferences(
+              get(HIGHLIGHTS_KEY),
+              get(OBSERVANCES_KEY),
+            ),
+          );
+        }
+        if (untouched(NUMERALS_KEY))
+          setNumerals(parseNumerals(get(NUMERALS_KEY)));
+        const storedEvents = get(EVENT_KEY);
+        if (storedEvents) {
+          try {
+            const parsed: unknown = JSON.parse(storedEvents);
+            if (Array.isArray(parsed)) {
+              const validEvents = parsed.filter(isPersonalEvent);
+              if (validEvents.length !== parsed.length) {
+                console.warn("Ignoring malformed Myanmar calendar events");
               }
-            } catch (error) {
-              console.error("Failed to parse Myanmar calendar events", error);
+              setEvents(validEvents);
+            } else {
+              console.warn("Ignoring malformed Myanmar calendar event data");
             }
+          } catch (error) {
+            console.error("Failed to parse Myanmar calendar events", error);
           }
-        },
-      )
+        }
+      })
       .catch((error: unknown) => {
         console.error("Failed to load Myanmar calendar preferences", error);
       });
@@ -144,27 +166,28 @@ export default function MyanmarCalendarScreen() {
     };
   }, []);
 
-  const savePreference = async (key: string, value: string) => {
-    preferenceEdits.current.add(key);
-    try {
-      await AsyncStorage.setItem(key, value);
-    } catch (error) {
-      console.error("Failed to save Myanmar calendar preference", error);
-      Alert.alert(t("calendar.error"), t("calendar.preference-save-error"));
-    }
-  };
+  const savePreference = useCallback(
+    async (key: string, value: string) => {
+      preferenceEdits.current.add(key);
+      try {
+        await AsyncStorage.setItem(key, value);
+      } catch (error) {
+        console.error("Failed to save Myanmar calendar preference", error);
+        Alert.alert(t("calendar.error"), t("calendar.preference-save-error"));
+      }
+    },
+    [t],
+  );
 
-  const updateAstrology = (enabled: boolean) => {
-    setAstrologyEnabled(enabled);
-    void savePreference(ASTROLOGY_KEY, String(enabled));
-  };
+  const updateAstrology = useCallback(
+    (enabled: boolean) => {
+      setAstrologyEnabled(enabled);
+      void savePreference(ASTROLOGY_KEY, String(enabled));
+    },
+    [savePreference],
+  );
 
-  const updateFirstDay = (day: number) => {
-    setFirstDay(day);
-    void savePreference(FIRST_DAY_KEY, String(day));
-  };
-
-  const updateBooleanPreference = (
+  const updateBoolean = (
     key: string,
     setter: (value: boolean) => void,
     value: boolean,
@@ -173,185 +196,184 @@ export default function MyanmarCalendarScreen() {
     void savePreference(key, String(value));
   };
 
-  const saveEvents = async (next: PersonalEvent[]) => {
-    setEvents(next);
-    try {
-      await AsyncStorage.setItem(EVENT_KEY, JSON.stringify(next));
-    } catch (error) {
-      console.error("Failed to save Myanmar calendar events", error);
-      Alert.alert(t("calendar.error"), t("calendar.event-save-error"));
-    }
+  const updateHighlight = (
+    key: keyof CalendarHighlightPreferences,
+    enabled: boolean,
+  ) => {
+    setHighlights((current) => {
+      const next = { ...current, [key]: enabled };
+      void savePreference(HIGHLIGHTS_KEY, JSON.stringify(next));
+      return next;
+    });
   };
 
-  const selectedDate = useMemo(
-    () => fromDateKey(selectedKey) ?? new Date(),
-    [selectedKey],
+  const saveEvents = useCallback(
+    async (next: PersonalEvent[]) => {
+      setEvents(next);
+      try {
+        await AsyncStorage.setItem(EVENT_KEY, JSON.stringify(next));
+      } catch (error) {
+        console.error("Failed to save Myanmar calendar events", error);
+        Alert.alert(t("calendar.error"), t("calendar.event-save-error"));
+      }
+    },
+    [t],
   );
-  const mm = useMemo(() => gregorianToMyanmar(selectedDate), [selectedDate]);
-  const holidays = useMemo(
-    () => getHolidaysForDate(selectedDate),
-    [selectedDate],
-  );
-  const useBurmese = (i18n.language ?? "").toLowerCase().startsWith("my");
 
-  const tabs: [CalendarTab, string, keyof typeof Ionicons.glyphMap][] = [
-    ["month", t("calendar.month"), "calendar-outline"],
-    ["year", t("calendar.year"), "grid-outline"],
-    ["today", t("calendar.today"), "today-outline"],
-    ["convert", t("calendar.converter"), "swap-horizontal-outline"],
-    ["events", t("calendar.events"), "notifications-outline"],
-    ["holidays", t("calendar.holidays"), "gift-outline"],
-  ];
+  const useBurmese = (i18n.language ?? "").toLowerCase().startsWith("my");
+  const display = useMemo<CalendarDisplay>(
+    () => ({
+      useBurmese,
+      locale: useBurmese ? "my-MM" : "en-US",
+      palette,
+      highlights,
+      showMoonPhases,
+      astrologyEnabled,
+      transitionMs,
+      formatNumber: createNumberFormatter(numerals, useBurmese),
+    }),
+    [
+      astrologyEnabled,
+      highlights,
+      numerals,
+      palette,
+      showMoonPhases,
+      transitionMs,
+      useBurmese,
+    ],
+  );
+
+  const openAddEvent = useCallback(
+    (dateKey: string) => {
+      setCreateRequest(dateKey);
+      changeTab("events");
+    },
+    [changeTab],
+  );
+  const viewAllHolidays = useCallback(() => changeTab("holidays"), [changeTab]);
+  const pane = (key: CalendarTab) => ({
+    style: tab === key ? undefined : styles.hidden,
+    accessibilityElementsHidden: tab !== key,
+    importantForAccessibility:
+      tab === key ? ("auto" as const) : ("no-hide-descendants" as const),
+  });
+  const clearCreateRequest = useCallback(() => setCreateRequest(null), []);
 
   return (
-    <ThemedView style={{ flex: 1, backgroundColor: palette.background }}>
-      <CalendarHeritageHeader
-        useBurmese={useBurmese}
-        showSeasonalArt={showSeasonalArt}
-        onSettingsPress={() => setSettingsVisible(true)}
-      />
-      <CustomScrollView
-        contentContainerStyle={[
-          styles.content,
-          tab === "month" && styles.contentWithTodayFab,
-        ]}
-        showsHorizontalScrollIndicator={false}
-      >
-        <View style={styles.tabRow}>
-          {tabs.map(([key, label, icon]) => (
-            <TouchableOpacity
-              key={key}
-              onPress={() => setTab(key)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: tab === key }}
-              accessibilityLabel={label}
-              style={[
-                styles.tab,
-                {
-                  flexBasis: width < 520 ? "48%" : "31%",
-                  backgroundColor:
-                    tab === key ? palette.primary : palette.surface,
-                  borderColor: tab === key ? palette.primary : palette.border,
-                },
-              ]}
-            >
-              <Ionicons
-                name={icon}
-                size={16}
-                color={tab === key ? palette.selectedText : palette.primary}
-              />
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.75}
-                style={[
-                  styles.tabLabel,
-                  { color: tab === key ? palette.selectedText : palette.text },
-                ]}
-              >
-                {label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {tab === "month" && (
-          <MonthView
-            displayDate={displayDate}
-            setDisplayDate={setDisplayDate}
-            selectedKey={selectedKey}
-            setSelectedKey={setSelectedKey}
-            firstDay={firstDay}
-            compactGrid={compactGrid}
-            showMoonPhases={showMoonPhases}
-            showObservances={showObservances}
-            events={events}
-            useBurmese={useBurmese}
-            mm={mm}
-            holidays={holidays}
-            astrologyEnabled={astrologyEnabled}
-            showSeasonalArt={showSeasonalArt}
-          />
-        )}
-        {tab === "year" && (
-          <YearView
-            displayDate={displayDate}
-            setDisplayDate={setDisplayDate}
-            setSelectedKey={setSelectedKey}
-            setTab={setTab}
-            useBurmese={useBurmese}
-          />
-        )}
-        {tab === "today" && (
-          <TodayView
-            astrologyEnabled={astrologyEnabled}
-            updateAstrology={updateAstrology}
-            showMoonPhases={showMoonPhases}
-          />
-        )}
-        {tab === "convert" && <ConverterView useBurmese={useBurmese} />}
-        {tab === "events" && (
-          <EventsView
-            events={events}
-            saveEvents={saveEvents}
-            selectedKey={selectedKey}
-          />
-        )}
-        {tab === "holidays" && <HolidaysView />}
-      </CustomScrollView>
-      {tab === "month" && (
-        <View
-          pointerEvents="box-none"
-          style={[styles.todayFabArea, { bottom: insets.bottom + 4 }]}
+    <CalendarDisplayContext.Provider value={display}>
+      <ThemedView style={{ flex: 1, backgroundColor: palette.background }}>
+        <CalendarHeritageHeader
+          useBurmese={useBurmese}
+          showSeasonalArt={showSeasonalArt}
+          onSettingsPress={() => setSettingsVisible(true)}
+        />
+        <CustomScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: 24 + insets.bottom },
+          ]}
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <CommonButton
-            iconName="today-outline"
-            text={t("calendar.today")}
-            accessibilityLabel={t("calendar.today")}
-            onPress={() => {
-              const today = new Date();
-              setDisplayDate(
-                new Date(today.getFullYear(), today.getMonth(), 1),
-              );
-              setSelectedKey(toDateKey(today));
-            }}
-            variant="primary"
-            size="medium"
-            bold
-            iconColor={palette.selectedText}
-            textColor={palette.selectedText}
-            style={{
-              flexDirection: "row",
-              backgroundColor: palette.primary,
-              borderRadius: 24,
-            }}
-          />
-        </View>
-      )}
-      <CalendarSettingsModal
-        visible={settingsVisible}
-        onClose={() => setSettingsVisible(false)}
-        firstDay={firstDay}
-        onFirstDayChange={updateFirstDay}
-        astrologyEnabled={astrologyEnabled}
-        onAstrologyChange={updateAstrology}
-        compactGrid={compactGrid}
-        onCompactGridChange={(value) =>
-          updateBooleanPreference(COMPACT_GRID_KEY, setCompactGrid, value)
-        }
-        showSeasonalArt={showSeasonalArt}
-        onSeasonalArtChange={(value) =>
-          updateBooleanPreference(SEASONAL_ART_KEY, setShowSeasonalArt, value)
-        }
-        showMoonPhases={showMoonPhases}
-        onMoonPhasesChange={(value) =>
-          updateBooleanPreference(MOON_PHASES_KEY, setShowMoonPhases, value)
-        }
-        showObservances={showObservances}
-        onObservancesChange={(value) =>
-          updateBooleanPreference(OBSERVANCES_KEY, setShowObservances, value)
-        }
-      />
-    </ThemedView>
+          <CalendarNavigation tab={tab} onChange={changeTab} />
+
+          {visited.has("month") && (
+            <View {...pane("month")}>
+              <MonthView
+                displayDate={displayDate}
+                setDisplayDate={setDisplayDate}
+                selectedKey={selectedKey}
+                setSelectedKey={setSelectedKey}
+                firstDay={firstDay}
+                compactGrid={compactGrid}
+                events={events}
+                onAddEvent={openAddEvent}
+                onViewAllHolidays={viewAllHolidays}
+              />
+            </View>
+          )}
+          {visited.has("year") && (
+            <View {...pane("year")}>
+              <YearView
+                displayDate={displayDate}
+                setDisplayDate={setDisplayDate}
+                setSelectedKey={setSelectedKey}
+                setTab={changeTab}
+              />
+            </View>
+          )}
+          {visited.has("today") && (
+            <View {...pane("today")}>
+              <TodayView
+                updateAstrology={updateAstrology}
+                events={events}
+                onViewAllHolidays={viewAllHolidays}
+              />
+            </View>
+          )}
+          {visited.has("convert") && (
+            <View {...pane("convert")}>
+              <ConverterView />
+            </View>
+          )}
+          {visited.has("events") && (
+            <View {...pane("events")}>
+              <EventsView
+                events={events}
+                saveEvents={saveEvents}
+                createRequest={createRequest}
+                onCreateRequestHandled={clearCreateRequest}
+              />
+            </View>
+          )}
+          {visited.has("holidays") && (
+            <View {...pane("holidays")}>
+              <HolidaysView />
+            </View>
+          )}
+        </CustomScrollView>
+        <CalendarSettingsModal
+          visible={settingsVisible}
+          onClose={() => setSettingsVisible(false)}
+          firstDay={firstDay}
+          onFirstDayChange={(day) => {
+            setFirstDay(day);
+            void savePreference(FIRST_DAY_KEY, String(day));
+          }}
+          astrologyEnabled={astrologyEnabled}
+          onAstrologyChange={updateAstrology}
+          compactGrid={compactGrid}
+          onCompactGridChange={(value) =>
+            updateBoolean(COMPACT_GRID_KEY, setCompactGrid, value)
+          }
+          showSeasonalArt={showSeasonalArt}
+          onSeasonalArtChange={(value) =>
+            updateBoolean(SEASONAL_ART_KEY, setShowSeasonalArt, value)
+          }
+          showMoonPhases={showMoonPhases}
+          onMoonPhasesChange={(value) =>
+            updateBoolean(MOON_PHASES_KEY, setShowMoonPhases, value)
+          }
+          highlights={highlights}
+          onHighlightChange={updateHighlight}
+          numerals={numerals}
+          onNumeralsChange={(value) => {
+            setNumerals(value);
+            void savePreference(NUMERALS_KEY, value);
+          }}
+        />
+      </ThemedView>
+    </CalendarDisplayContext.Provider>
   );
 }
+
+const styles = StyleSheet.create({
+  content: {
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    gap: 12,
+  },
+  hidden: {
+    display: "none",
+  },
+});

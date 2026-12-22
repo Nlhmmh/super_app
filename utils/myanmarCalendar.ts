@@ -61,7 +61,7 @@ export type MyanmarMonthInput = {
 };
 
 const MYANMAR_DATE_CACHE_LIMIT = 4096;
-const MYANMAR_DATE_CACHE_VERSION = "civil-jdn-v2";
+const MYANMAR_DATE_CACHE_VERSION = "civil-jdn-v3-late-months";
 const myanmarDateCache = new Map<string, MyanmarCalendarDate>();
 
 export const MYANMAR_MONTH_NAMES = [
@@ -242,15 +242,19 @@ export function gregorianToMyanmar(date: Date): MyanmarCalendarDate {
       : "small-watat"
     : "common";
 
+  const eraYear = Number(cal.year.en);
+  const lateMonth = getLateMonth(cal.month.en, eraYear, civil);
+  const monthEn = lateMonth ? lateMonth.en : cal.month.en;
+
   const converted: MyanmarCalendarDate = {
     gregorian: date,
     gregorianKey: dateKey,
-    eraYear: Number(cal.year.en),
+    eraYear,
     eraYearMy: cal.year.my,
     buddhistEraYear: Number(cal.buddhistEraYear.en),
-    monthId: MONTH_IDS[cal.month.en] ?? "tagu",
-    monthEn: cal.month.en,
-    monthMy: cal.month.my,
+    monthId: MONTH_IDS[monthEn] ?? "tagu",
+    monthEn,
+    monthMy: lateMonth ? `နှောင်း${cal.month.my}` : cal.month.my,
     moonPhase,
     moonPhaseMy: cal.day.mp.my,
     fortnightDay,
@@ -271,6 +275,47 @@ export function gregorianToMyanmar(date: Date): MyanmarCalendarDate {
   return converted;
 }
 
+const newYearJdnCache = new Map<number, number | null>();
+
+/** JDN of Myanmar New Year Day starting the given Myanmar Era year. */
+function getMyanmarNewYearJdn(eraYear: number): number | null {
+  const cached = newYearJdnCache.get(eraYear);
+  if (cached !== undefined) return cached;
+  const gregorianYear = eraYear + 638;
+  // mycal reports the Thingyan of the Myanmar year containing the date.
+  const raw = new Mycal(`${gregorianYear}-06-01T12:00:00`).thingyan.new_year_day;
+  const match =
+    typeof raw === "string" ? /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw) : null;
+  const jdn =
+    match && Number(match[3]) === gregorianYear
+      ? gregorianCivilToJdn({
+          year: gregorianYear,
+          month: Number(match[1]),
+          day: Number(match[2]),
+        })
+      : null;
+  newYearJdnCache.set(eraYear, jdn);
+  return jdn;
+}
+
+/**
+ * Tagu/Kason days at the end of a Myanmar year (after the lunar year turns
+ * but before Myanmar New Year Day) are Late Tagu/Late Kason. mycal names them
+ * plain Tagu/Kason, which made one Myanmar date match two Gregorian dates.
+ */
+function getLateMonth(
+  monthEn: string,
+  eraYear: number,
+  civil: GregorianCivilDate,
+): { en: "Late Tagu" | "Late Kason" } | null {
+  if (monthEn !== "Tagu" && monthEn !== "Kason") return null;
+  const newYear = getMyanmarNewYearJdn(eraYear);
+  if (newYear === null) return null;
+  return gregorianCivilToJdn(civil) - newYear > 200
+    ? { en: monthEn === "Tagu" ? "Late Tagu" : "Late Kason" }
+    : null;
+}
+
 export function myanmarToGregorian(input: MyanmarMonthInput): Date | null {
   if (
     !Number.isInteger(input.year) ||
@@ -282,9 +327,7 @@ export function myanmarToGregorian(input: MyanmarMonthInput): Date | null {
   ) {
     return null;
   }
-  const monthName = MONTH_IDS[input.month]
-    ? input.month
-    : Object.entries(MONTH_IDS).find(([, id]) => id === input.month)?.[0];
+  const monthName = resolveMonthName(input.month);
   if (!monthName) return null;
   if (
     input.moonPhase !== "waxing" &&
@@ -295,40 +338,30 @@ export function myanmarToGregorian(input: MyanmarMonthInput): Date | null {
     return null;
   }
   if (input.moonPhase === "full" && input.day !== 15) return null;
+  if (input.moonPhase === "waxing" && input.day > 14) return null;
 
-  const matches: Date[] = [];
-  for (
-    let gregorianYear = input.year + 638;
-    gregorianYear <= input.year + 640;
-    gregorianYear++
+  const span = getMyanmarYearMonths(input.year)?.get(monthName);
+  if (!span) return null;
+  const index =
+    input.moonPhase === "waxing" || input.moonPhase === "full"
+      ? input.day
+      : 15 + input.day;
+  if (index > span.length) return null;
+  const candidate = jdnToLocalNoon(span.startJdn + index - 1);
+  if (
+    candidate.getFullYear() < SUPPORTED_YEAR_MIN ||
+    candidate.getFullYear() > SUPPORTED_YEAR_MAX
   ) {
-    if (
-      gregorianYear < SUPPORTED_YEAR_MIN ||
-      gregorianYear > SUPPORTED_YEAR_MAX
-    ) {
-      continue;
-    }
-    for (let month = 1; month <= 12; month++) {
-      const days = validateGregorianCivilDate(gregorianYear, month, 1)
-        ? new Date(gregorianYear, month, 0).getDate()
-        : 0;
-      for (let day = 1; day <= days; day++) {
-        const date = new Date(gregorianYear, month - 1, day, 12);
-        const converted = gregorianToMyanmar(date);
-        if (
-          converted.eraYear === input.year &&
-          converted.monthEn === monthName &&
-          converted.moonPhase === input.moonPhase &&
-          converted.fortnightDay === input.day
-        ) {
-          if (!matches.some((match) => toDateKey(match) === toDateKey(date))) {
-            matches.push(date);
-          }
-        }
-      }
-    }
+    return null;
   }
-  return matches.length === 1 ? matches[0] : null;
+  // Verify with the forward engine; the walk only narrows the search.
+  const converted = gregorianToMyanmar(candidate);
+  return converted.eraYear === input.year &&
+    converted.monthEn === monthName &&
+    converted.moonPhase === input.moonPhase &&
+    converted.fortnightDay === input.day
+    ? candidate
+    : null;
 }
 
 export function getMonthGrid(year: number, month: number, firstDay = 1) {
@@ -362,46 +395,70 @@ export function moonIcon(phase: MoonPhase): string {
   return "◕";
 }
 
-const monthLengthCache = new Map<string, number>();
-
 export function getMyanmarMonthLength(
   eraYear: number,
   month: string,
 ): number | null {
   if (!Number.isInteger(eraYear)) return null;
-  const monthName = MONTH_IDS[month]
+  const monthName = resolveMonthName(month);
+  if (!monthName) return null;
+  return getMyanmarYearMonths(eraYear)?.get(monthName)?.length ?? null;
+}
+
+type LunarMonthSpan = { startJdn: number; length: 29 | 30 };
+const YEAR_MONTHS_CACHE_LIMIT = 64;
+const yearMonthsCache = new Map<number, Map<string, LunarMonthSpan> | null>();
+
+function resolveMonthName(month: string): string | undefined {
+  return MONTH_IDS[month]
     ? month
     : Object.entries(MONTH_IDS).find(([, id]) => id === month)?.[0];
-  if (!monthName) return null;
-  const key = `${eraYear}:${monthName}`;
-  const cached = monthLengthCache.get(key);
-  if (cached !== undefined) return cached;
+}
 
-  const found = new Set<string>();
-  for (
-    let gregorianYear = eraYear + 638;
-    gregorianYear <= eraYear + 640;
-    gregorianYear++
-  ) {
-    for (let monthNumber = 1; monthNumber <= 12; monthNumber++) {
-      const days = validateGregorianCivilDate(gregorianYear, monthNumber, 1)
-        ? new Date(gregorianYear, monthNumber, 0).getDate()
-        : 0;
-      for (let day = 1; day <= days; day++) {
-        const converted = gregorianToMyanmar(
-          new Date(gregorianYear, monthNumber - 1, day, 12),
-        );
-        if (converted.eraYear === eraYear && converted.monthEn === monthName) {
-          found.add(
-            toDateKey(new Date(gregorianYear, monthNumber - 1, day, 12)),
-          );
-        }
+function jdnToLocalNoon(jdn: number): Date {
+  const civil = jdnToGregorianCivil(jdn);
+  return new Date(civil.year, civil.month - 1, civil.day, 12);
+}
+
+/** 1-based day within the lunar month (waxing 1–15, then waning). */
+function lunarDayIndex(date: MyanmarCalendarDate): number {
+  return date.moonPhase === "waxing" || date.moonPhase === "full"
+    ? date.fortnightDay
+    : 15 + date.fortnightDay;
+}
+
+/**
+ * Lunar months that occur in a Myanmar Era year, keyed by their label in
+ * that year, with each month's true start and 29/30-day length. Walks month
+ * by month from Myanmar New Year Day (about two conversions per month)
+ * instead of scanning three Gregorian years day by day.
+ */
+function getMyanmarYearMonths(eraYear: number): Map<string, LunarMonthSpan> | null {
+  if (yearMonthsCache.has(eraYear)) return yearMonthsCache.get(eraYear) ?? null;
+  const start = getMyanmarNewYearJdn(eraYear);
+  const end = getMyanmarNewYearJdn(eraYear + 1);
+  let result: Map<string, LunarMonthSpan> | null = null;
+  if (start !== null && end !== null && end > start) {
+    result = new Map();
+    let cursor = start;
+    for (let guard = 0; cursor < end && guard < 16; guard++) {
+      const current = gregorianToMyanmar(jdnToLocalNoon(cursor));
+      if (current.eraYear !== eraYear) break;
+      const monthStart = cursor - (lunarDayIndex(current) - 1);
+      const probe = gregorianToMyanmar(jdnToLocalNoon(monthStart + 29));
+      const length: 29 | 30 = lunarDayIndex(probe) === 30 ? 30 : 29;
+      if (!result.has(current.monthEn)) {
+        result.set(current.monthEn, { startJdn: monthStart, length });
       }
+      cursor = monthStart + length;
     }
   }
-  const length = found.size || null;
-  if (length !== null) monthLengthCache.set(key, length);
-  return length;
+  yearMonthsCache.set(eraYear, result);
+  if (yearMonthsCache.size > YEAR_MONTHS_CACHE_LIMIT) {
+    const oldest = yearMonthsCache.keys().next().value;
+    if (oldest !== undefined) yearMonthsCache.delete(oldest);
+  }
+  return result;
 }
 
 export function findFullMoonMonthDate(

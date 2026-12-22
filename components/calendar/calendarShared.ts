@@ -7,6 +7,8 @@ export type PersonalEvent = {
   calendar: "gregorian" | "myanmar";
   recurring: boolean;
   reminder: boolean;
+  /** Scheduled local reminder, so edits/deletes can cancel it. */
+  notificationId?: string;
 };
 
 export const MONTH_LABEL_KEYS: Record<string, string> = {
