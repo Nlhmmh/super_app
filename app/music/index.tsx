@@ -386,12 +386,12 @@ const MusicPlayerPage = () => {
             sortMode={library.sortMode}
             sortOptions={library.sortOptions}
             onSortChange={library.handleSortChange}
-            hideShortTracks={library.hideShortTracks}
-            setHideShortTracks={library.setHideShortTracks}
-            hideTracksUnder30Seconds={library.hideTracksUnder30Seconds}
-            setHideTracksUnder30Seconds={library.setHideTracksUnder30Seconds}
+            minimumDurationSeconds={library.minimumDurationSeconds}
+            setMinimumDurationSeconds={library.setMinimumDurationSeconds}
             hideCallRecordings={library.hideCallRecordings}
             setHideCallRecordings={library.setHideCallRecordings}
+            activeFilterCount={library.activeFilterCount}
+            onResetFilters={library.resetMusicFilters}
             showFavoritesOnly={library.showFavoritesOnly}
             favoritesLoaded={library.favoritesLoaded}
             onToggleFavorites={toggleFavoritesView}

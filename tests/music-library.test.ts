@@ -21,6 +21,14 @@ import {
 import { shouldClearPlaylistPlaybackIntent } from "../components/music/musicPlaybackUtils.ts";
 import { calculateWaveform } from "../components/music/visualizerProcessing.ts";
 import {
+  MINI_PLAYER_HEIGHT,
+  getMusicLibraryBottomPadding,
+} from "../components/music/miniPlayerLayout.ts";
+import {
+  countActiveMusicFilters,
+  parseMusicLibraryFilters,
+} from "../utils/musicFilters.ts";
+import {
   getMusicProgressDuration,
   getMusicPlayerHeightAfterGesture,
   getMusicPlayerSheetOffset,
@@ -210,8 +218,7 @@ test("shared sort/filter utilities match library screen behavior", () => {
     query: "alpha",
     showFavoritesOnly: false,
     favoriteUris: new Set<string>(),
-    hideShortTracks: true,
-    hideTracksUnder30Seconds: true,
+    minimumDurationSeconds: 30,
     hideCallRecordings: true,
   };
   assert.deepEqual(
@@ -221,13 +228,10 @@ test("shared sort/filter utilities match library screen behavior", () => {
   assert.deepEqual(
     filterMusicTracks(tracks, {
       ...base,
-      hideShortTracks: false,
-      hideTracksUnder30Seconds: false,
+      minimumDurationSeconds: 0,
       hideCallRecordings: false,
     }).map((track) => track.title),
-    ["Beta Song", "Alpha Song", "Alpha Jingle", "Alpha Call"].filter(
-      (title) => title !== "Beta Song",
-    ),
+    ["Alpha Song", "Alpha Jingle", "Alpha Call"],
   );
   assert.deepEqual(
     filterMusicTracks(tracks, {
@@ -235,11 +239,124 @@ test("shared sort/filter utilities match library screen behavior", () => {
       query: "",
       showFavoritesOnly: true,
       favoriteUris: new Set(["file:///b.mp3"]),
-      hideShortTracks: false,
-      hideTracksUnder30Seconds: false,
+      minimumDurationSeconds: 0,
       hideCallRecordings: false,
     }).map((track) => track.title),
     ["Beta Song"],
+  );
+  // Combined search + sort + minimum duration + recordings filter.
+  const combined = filterMusicTracks(
+    sortMusicTracks(tracks, "name-asc"),
+    {
+      ...base,
+      query: "alpha",
+      minimumDurationSeconds: 15,
+    },
+  ).map((track) => track.title);
+  assert.deepEqual(combined, ["Alpha Song"]);
+});
+
+test("minimum duration filter uses second boundaries and keeps unknown durations", () => {
+  const track = (
+    uri: string,
+    duration: number | undefined,
+  ): IndexedMusicTrack => ({ uri, title: uri, searchIndex: uri, duration });
+  const tracks = [
+    track("file:///a-14.mp3", 14),
+    track("file:///b-15.mp3", 15),
+    track("file:///c-29.mp3", 29),
+    track("file:///d-30.mp3", 30),
+    track("file:///e-unknown.mp3", undefined),
+    track("file:///f-zero.mp3", 0),
+  ];
+  const options = {
+    query: "",
+    showFavoritesOnly: false,
+    favoriteUris: new Set<string>(),
+    hideCallRecordings: false,
+  };
+  assert.deepEqual(
+    filterMusicTracks(tracks, { ...options, minimumDurationSeconds: 0 }).map(
+      (item) => item.uri,
+    ),
+    tracks.map((item) => item.uri),
+  );
+  assert.deepEqual(
+    filterMusicTracks(tracks, { ...options, minimumDurationSeconds: 15 }).map(
+      (item) => item.uri,
+    ),
+    [
+      "file:///b-15.mp3",
+      "file:///c-29.mp3",
+      "file:///d-30.mp3",
+      "file:///e-unknown.mp3",
+      "file:///f-zero.mp3",
+    ],
+  );
+  assert.deepEqual(
+    filterMusicTracks(tracks, { ...options, minimumDurationSeconds: 30 }).map(
+      (item) => item.uri,
+    ),
+    [
+      "file:///d-30.mp3",
+      "file:///e-unknown.mp3",
+      "file:///f-zero.mp3",
+    ],
+  );
+  assert.deepEqual(
+    filterMusicTracks(tracks, {
+      ...options,
+      minimumDurationSeconds: 30,
+      hideCallRecordings: true,
+    }).map((item) => item.uri),
+    ["file:///d-30.mp3", "file:///e-unknown.mp3", "file:///f-zero.mp3"],
+  );
+});
+
+test("music filter preferences parse, migrate and count active criteria", () => {
+  assert.deepEqual(parseMusicLibraryFilters(null), {
+    minimumDurationSeconds: 30,
+    hideRecordings: true,
+  });
+  assert.deepEqual(
+    parseMusicLibraryFilters({
+      minimumDurationSeconds: 15,
+      hideRecordings: false,
+    }),
+    { minimumDurationSeconds: 15, hideRecordings: false },
+  );
+  // Corrupted or unknown values fall back per field.
+  assert.deepEqual(
+    parseMusicLibraryFilters({
+      minimumDurationSeconds: 20,
+      hideRecordings: "yes",
+    }),
+    { minimumDurationSeconds: 30, hideRecordings: true },
+  );
+  assert.deepEqual(parseMusicLibraryFilters("broken"), {
+    minimumDurationSeconds: 30,
+    hideRecordings: true,
+  });
+
+  assert.equal(
+    countActiveMusicFilters({ minimumDurationSeconds: 0, hideRecordings: false }),
+    0,
+  );
+  assert.equal(
+    countActiveMusicFilters({ minimumDurationSeconds: 15, hideRecordings: false }),
+    1,
+  );
+  assert.equal(
+    countActiveMusicFilters({ minimumDurationSeconds: 30, hideRecordings: false }),
+    1,
+  );
+  assert.equal(
+    countActiveMusicFilters({ minimumDurationSeconds: 0, hideRecordings: true }),
+    1,
+  );
+  assert.equal(
+    countActiveMusicFilters({ minimumDurationSeconds: 30, hideRecordings: true }),
+    2,
   );
 });
 
@@ -279,4 +396,13 @@ test("player accepts deliberate slow pulls in both directions on tall screens", 
   assert.equal(shouldExpandMusicPlayerAfterGesture(540, 640, 0.2, true), false);
   assert.equal(shouldExpandMusicPlayerAfterGesture(610, 640, 0.2, true), true);
   assert.equal(shouldExpandMusicPlayerAfterGesture(0, 0, -1), false);
+});
+
+test("music library reserves space for the docked mini-player", () => {
+  assert.equal(getMusicLibraryBottomPadding(0), MINI_PLAYER_HEIGHT + 16);
+  assert.equal(
+    getMusicLibraryBottomPadding(24),
+    MINI_PLAYER_HEIGHT + 24 + 16,
+  );
+  assert.equal(getMusicLibraryBottomPadding(-5), MINI_PLAYER_HEIGHT + 16);
 });

@@ -23,8 +23,6 @@ export const LIBRARY_CACHE_MAX_AGE = 60 * 60 * 1000;
 export const INITIAL_TRACK_PAGE_SIZE = 25;
 export const SCAN_TRACK_PAGE_SIZE = 200;
 export const INDEX_PUBLISH_BATCH_SIZE = 500;
-export const SHORT_TRACK_FILTER_SECONDS = 15;
-export const THIRTY_SECOND_TRACK_FILTER_SECONDS = 30;
 
 export const getTitle = (filename: string) => filename.replace(/\.[^.]+$/, "");
 
@@ -201,8 +199,8 @@ export type MusicTrackFilterOptions = {
   query: string;
   showFavoritesOnly: boolean;
   favoriteUris: ReadonlySet<string>;
-  hideShortTracks: boolean;
-  hideTracksUnder30Seconds: boolean;
+  /** 0 keeps every duration; 15/30 exclude shorter tracks. */
+  minimumDurationSeconds: number;
   hideCallRecordings: boolean;
 };
 
@@ -273,18 +271,10 @@ export const filterMusicTracks = <T extends AudioTrack>(
       return false;
     }
     if (
-      options.hideShortTracks &&
+      options.minimumDurationSeconds > 0 &&
       typeof track.duration === "number" &&
       track.duration > 0 &&
-      track.duration < SHORT_TRACK_FILTER_SECONDS
-    ) {
-      return false;
-    }
-    if (
-      options.hideTracksUnder30Seconds &&
-      typeof track.duration === "number" &&
-      track.duration > 0 &&
-      track.duration < THIRTY_SECOND_TRACK_FILTER_SECONDS
+      track.duration < options.minimumDurationSeconds
     ) {
       return false;
     }

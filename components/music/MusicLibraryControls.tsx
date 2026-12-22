@@ -1,9 +1,7 @@
-import CustomModal from "@/components/CustomModal";
 import IconButton from "@/components/IconButton";
 import SearchBar from "@/components/SearchBar";
 import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import CustomButton from "@/components/CustomButton";
 import { useTheme } from "@/theme/ThemeContext";
 import { motion, resolveMusicMotionPreferences } from "@/theme/motion";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,7 +16,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { labelValuePair } from "@/utils/models";
-import { Checkbox } from "expo-checkbox";
 import {
   useCallback,
   useEffect,
@@ -28,19 +25,16 @@ import {
 } from "react";
 import TouchableOpacity from "@/components/PressedButton";
 import { useTranslation } from "react-i18next";
-import {
-  SHORT_TRACK_FILTER_SECONDS,
-  THIRTY_SECOND_TRACK_FILTER_SECONDS,
-  type MusicSort,
-} from "./musicLibraryUtils";
+import { type MusicSort } from "./musicLibraryUtils";
+import type { MinimumTrackDuration } from "@/utils/musicFilters";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
-import { triggerHapticFeedback } from "@/utils/haptics";
 import {
   AccessibilityInfo,
   findNodeHandle,
   View,
 } from "react-native";
 import MusicSortMenu from "./MusicSortMenu";
+import MusicFilterPopover from "./MusicFilterPopover";
 import { useIsFocused } from "expo-router";
 
 type MusicLibraryControlsProps = {
@@ -50,12 +44,12 @@ type MusicLibraryControlsProps = {
   sortMode: MusicSort;
   sortOptions: labelValuePair[];
   onSortChange: (option: labelValuePair) => void;
-  hideShortTracks: boolean;
-  setHideShortTracks: (value: React.SetStateAction<boolean>) => void;
-  hideTracksUnder30Seconds: boolean;
-  setHideTracksUnder30Seconds: (value: React.SetStateAction<boolean>) => void;
+  minimumDurationSeconds: MinimumTrackDuration;
+  setMinimumDurationSeconds: (value: MinimumTrackDuration) => void;
   hideCallRecordings: boolean;
-  setHideCallRecordings: (value: React.SetStateAction<boolean>) => void;
+  setHideCallRecordings: (value: boolean) => void;
+  activeFilterCount: number;
+  onResetFilters: () => void;
   showFavoritesOnly: boolean;
   favoritesLoaded: boolean;
   onToggleFavorites: () => void;
@@ -73,6 +67,22 @@ type MusicLibraryControlsProps = {
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
+// Return accessibility focus to a toolbar control once its modal overlay is
+// gone.
+const restoreAnchorFocus = (
+  anchorRef: React.RefObject<ComponentRef<typeof View> | null>,
+  timeoutRef: React.RefObject<ReturnType<typeof setTimeout> | null>,
+) => {
+  if (timeoutRef.current) clearTimeout(timeoutRef.current);
+  timeoutRef.current = setTimeout(() => {
+    timeoutRef.current = null;
+    const handle = anchorRef.current
+      ? findNodeHandle(anchorRef.current)
+      : null;
+    if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
+  }, 250);
+};
+
 // Compact toolbar toggle. The selected pill fades in so the active state is
 // obvious without relying on icon colour alone.
 function ToolbarAction({
@@ -83,6 +93,7 @@ function ToolbarAction({
   label,
   disabled,
   badge,
+  expanded,
   showBackground = true,
   onPress,
 }: {
@@ -93,6 +104,7 @@ function ToolbarAction({
   label: string;
   disabled?: boolean;
   badge?: number;
+  expanded?: boolean;
   /** When false the selected pill stays transparent (icon color only). */
   showBackground?: boolean;
   onPress: () => void;
@@ -144,6 +156,7 @@ function ToolbarAction({
         pressedBackgroundColor={theme.primaryContainer}
         accessibilityLabel={label}
         accessibilityState={{ selected, disabled }}
+        expanded={expanded}
         style={{ width: 44, height: 44, borderRadius: 22 }}
       />
       {badge !== undefined && badge > 0 ? (
@@ -270,12 +283,12 @@ const MusicLibraryControls = ({
   sortMode,
   sortOptions,
   onSortChange,
-  hideShortTracks,
-  setHideShortTracks,
-  hideTracksUnder30Seconds,
-  setHideTracksUnder30Seconds,
+  minimumDurationSeconds,
+  setMinimumDurationSeconds,
   hideCallRecordings,
   setHideCallRecordings,
+  activeFilterCount,
+  onResetFilters,
   showFavoritesOnly,
   favoritesLoaded,
   onToggleFavorites,
@@ -288,8 +301,7 @@ const MusicLibraryControls = ({
 }: MusicLibraryControlsProps) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const { hapticsEnabled, hapticsReady, motionPreferences, reducedMotion } =
-    useInteractionPreferences();
+  const { motionPreferences, reducedMotion } = useInteractionPreferences();
   const { enabled: motionEnabled } = resolveMusicMotionPreferences(
     motionPreferences,
     reducedMotion,
@@ -298,19 +310,30 @@ const MusicLibraryControls = ({
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const isFocused = useIsFocused();
   const sortAnchorRef = useRef<ComponentRef<typeof View>>(null);
+  const filterAnchorRef = useRef<ComponentRef<typeof View>>(null);
   const sortFocusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const filterFocusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
-  // The menu is a Modal, so it would survive navigation otherwise; close it
-  // when the screen loses focus and never leave an orphaned overlay behind.
+  // The popovers are Modals, so they would survive navigation otherwise;
+  // close them when the screen loses focus and never leave an orphaned
+  // overlay behind.
   useEffect(() => {
-    if (!isFocused) setOrderModalOpen(false);
+    if (!isFocused) {
+      setOrderModalOpen(false);
+      setFilterModalOpen(false);
+    }
   }, [isFocused]);
   useEffect(
     () => () => {
       if (sortFocusTimeoutRef.current) {
         clearTimeout(sortFocusTimeoutRef.current);
+      }
+      if (filterFocusTimeoutRef.current) {
+        clearTimeout(filterFocusTimeoutRef.current);
       }
     },
     [],
@@ -318,16 +341,12 @@ const MusicLibraryControls = ({
 
   const closeSortMenu = useCallback(() => {
     setOrderModalOpen(false);
-    // Return accessibility focus to the sorting control once the modal
-    // overlay is gone.
-    if (sortFocusTimeoutRef.current) clearTimeout(sortFocusTimeoutRef.current);
-    sortFocusTimeoutRef.current = setTimeout(() => {
-      sortFocusTimeoutRef.current = null;
-      const handle = sortAnchorRef.current
-        ? findNodeHandle(sortAnchorRef.current)
-        : null;
-      if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
-    }, 250);
+    restoreAnchorFocus(sortAnchorRef, sortFocusTimeoutRef);
+  }, []);
+
+  const closeFilterMenu = useCallback(() => {
+    setFilterModalOpen(false);
+    restoreAnchorFocus(filterAnchorRef, filterFocusTimeoutRef);
   }, []);
 
   const handleSortChange = (option: labelValuePair) => {
@@ -345,12 +364,7 @@ const MusicLibraryControls = ({
   const chevronStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${chevronTurn.value * 180}deg` }],
   }));
-  const filtersActive =
-    hideShortTracks || hideTracksUnder30Seconds || hideCallRecordings;
-  const activeFilterCount =
-    Number(hideShortTracks) +
-    Number(hideTracksUnder30Seconds) +
-    Number(hideCallRecordings);
+  const filtersActive = activeFilterCount > 0;
   const sortLabel =
     sortOptions.find((option) => option.value === sortMode)?.label ??
     sortOptions[0]?.label ??
@@ -506,9 +520,11 @@ const MusicLibraryControls = ({
               accessibilityRole="button"
               accessibilityLabel={t("music.order")}
               accessibilityState={{ expanded: orderModalOpen }}
-              onPress={() =>
-                orderModalOpen ? closeSortMenu() : setOrderModalOpen(true)
-              }
+              onPress={() => {
+                setFilterModalOpen(false);
+                if (orderModalOpen) closeSortMenu();
+                else setOrderModalOpen(true);
+              }}
               animatePress
               hapticFeedback="selection"
               showShadow={false}
@@ -573,16 +589,23 @@ const MusicLibraryControls = ({
               />
             </Animated.View>
           )}
-          <ToolbarAction
-            selected={filtersActive}
-            selectedColor={theme.primary}
-            onIcon="options"
-            offIcon="options-outline"
-            label={t("music.filter")}
-            badge={filtersActive ? activeFilterCount : undefined}
-            showBackground={false}
-            onPress={() => setFilterModalOpen(true)}
-          />
+          <View ref={filterAnchorRef} collapsable={false}>
+            <ToolbarAction
+              selected={filtersActive}
+              selectedColor={theme.primary}
+              onIcon="options"
+              offIcon="options-outline"
+              label={t("music.filter")}
+              badge={filtersActive ? activeFilterCount : undefined}
+              showBackground={false}
+              expanded={filterModalOpen}
+              onPress={() => {
+                setOrderModalOpen(false);
+                if (filterModalOpen) closeFilterMenu();
+                else setFilterModalOpen(true);
+              }}
+            />
+          </View>
           {showViewModeControls && (
             <ThemedView style={{ marginLeft: 10 }}>
               <ViewModeSegment viewMode={viewMode} setViewMode={setViewMode} />
@@ -601,147 +624,16 @@ const MusicLibraryControls = ({
           if (option) handleSortChange(option);
         }}
       />
-      <CustomModal
+      <MusicFilterPopover
         open={filterModalOpen}
-        onClose={() => setFilterModalOpen(false)}
-        title={t("music.filter-title")}
-        centered
-        flexStart
-        body={
-          <ThemedView style={{ gap: 16 }}>
-            <ThemedView
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-                borderRadius: 12,
-                backgroundColor: theme.secondaryContainer,
-              }}
-            >
-              <Checkbox
-                value={hideShortTracks}
-                onValueChange={(value) => {
-                  triggerHapticFeedback(
-                    "selection",
-                    hapticsReady && hapticsEnabled,
-                  );
-                  setHideShortTracks(value);
-                }}
-                color={hideShortTracks ? theme.primary : undefined}
-              />
-              <CustomButton
-                title={t("music.filter-short-tracks", {
-                  seconds: SHORT_TRACK_FILTER_SECONDS,
-                })}
-                textType={TextType.SM}
-                variant="subtle"
-                showShadow={false}
-                pressedBackgroundColor={theme.primaryContainer}
-                accessibilityLabel={t("music.filter-short-tracks", {
-                  seconds: SHORT_TRACK_FILTER_SECONDS,
-                })}
-                style={{
-                  flex: 1,
-                  minHeight: 44,
-                  justifyContent: "center",
-                  alignItems: "flex-start",
-                  paddingHorizontal: 0,
-                  backgroundColor: "transparent",
-                }}
-                hapticFeedback="selection"
-                onPress={() => setHideShortTracks((value) => !value)}
-              />
-            </ThemedView>
-            <ThemedView
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-                borderRadius: 12,
-                backgroundColor: theme.secondaryContainer,
-              }}
-            >
-              <Checkbox
-                value={hideTracksUnder30Seconds}
-                onValueChange={(value) => {
-                  triggerHapticFeedback(
-                    "selection",
-                    hapticsReady && hapticsEnabled,
-                  );
-                  setHideTracksUnder30Seconds(value);
-                }}
-                color={hideTracksUnder30Seconds ? theme.primary : undefined}
-              />
-              <CustomButton
-                title={t("music.filter-short-tracks", {
-                  seconds: THIRTY_SECOND_TRACK_FILTER_SECONDS,
-                })}
-                textType={TextType.SM}
-                variant="subtle"
-                showShadow={false}
-                pressedBackgroundColor={theme.primaryContainer}
-                accessibilityLabel={t("music.filter-short-tracks", {
-                  seconds: THIRTY_SECOND_TRACK_FILTER_SECONDS,
-                })}
-                style={{
-                  flex: 1,
-                  minHeight: 44,
-                  justifyContent: "center",
-                  alignItems: "flex-start",
-                  paddingHorizontal: 0,
-                  backgroundColor: "transparent",
-                }}
-                hapticFeedback="selection"
-                onPress={() => setHideTracksUnder30Seconds((value) => !value)}
-              />
-            </ThemedView>
-            <ThemedView
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-                borderRadius: 12,
-                backgroundColor: theme.secondaryContainer,
-              }}
-            >
-              <Checkbox
-                value={hideCallRecordings}
-                onValueChange={(value) => {
-                  triggerHapticFeedback(
-                    "selection",
-                    hapticsReady && hapticsEnabled,
-                  );
-                  setHideCallRecordings(value);
-                }}
-                color={hideCallRecordings ? theme.primary : undefined}
-              />
-              <CustomButton
-                title={t("music.filter-call-recordings")}
-                textType={TextType.SM}
-                variant="subtle"
-                showShadow={false}
-                pressedBackgroundColor={theme.primaryContainer}
-                accessibilityLabel={t("music.filter-call-recordings")}
-                style={{
-                  flex: 1,
-                  minHeight: 44,
-                  justifyContent: "center",
-                  alignItems: "flex-start",
-                  paddingHorizontal: 0,
-                  backgroundColor: "transparent",
-                }}
-                hapticFeedback="selection"
-                onPress={() => setHideCallRecordings((value) => !value)}
-              />
-            </ThemedView>
-          </ThemedView>
-        }
+        onClose={closeFilterMenu}
+        anchorRef={filterAnchorRef}
+        minimumDurationSeconds={minimumDurationSeconds}
+        onMinimumDurationChange={setMinimumDurationSeconds}
+        hideRecordings={hideCallRecordings}
+        onHideRecordingsChange={setHideCallRecordings}
+        activeFilterCount={activeFilterCount}
+        onReset={onResetFilters}
       />
     </>
   );

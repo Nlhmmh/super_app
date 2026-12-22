@@ -35,6 +35,7 @@ const IconButton = ({
   variant = "subtle",
   selected,
   accessibilityLabel,
+  expanded,
   disabled = false,
   ...otherProps
 }: TouchableOpacityProps & {
@@ -53,6 +54,8 @@ const IconButton = ({
   animateIcon?: boolean;
   variant?: IconButtonVariant;
   selected?: boolean;
+  /** Exposes the expanded state of a control that opens a popover. */
+  expanded?: boolean;
 }) => {
   const { theme } = useTheme();
   const iconIsOn = isOn ?? selected ?? false;
@@ -81,6 +84,7 @@ const IconButton = ({
         disabled: disabled || loading,
         selected: isSelected,
         busy: loading,
+        expanded,
       }}
       onPressIn={(event) => {
         setIconPressed(true);

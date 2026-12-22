@@ -29,6 +29,8 @@ import {
 } from "react";
 import { useIsFocused } from "expo-router";
 import { getStaggerDelay } from "@/theme/motion";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getMusicLibraryBottomPadding } from "./miniPlayerLayout";
 
 type MusicLibraryListProps = {
   tracks: IndexedMusicTrack[];
@@ -93,6 +95,7 @@ const MusicLibraryList = ({
 }: MusicLibraryListProps) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
   const [selectedTrack, setSelectedTrack] = useState<AudioTrack | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -249,7 +252,7 @@ const MusicLibraryList = ({
           contentContainerStyle={{
             flexGrow: 1,
             gap: viewMode === "grid" ? 10 : 2,
-            paddingBottom: 200,
+            paddingBottom: getMusicLibraryBottomPadding(insets.bottom),
           }}
           refreshing={refreshing}
           onRefresh={Platform.OS === "android" ? onRefresh : undefined}

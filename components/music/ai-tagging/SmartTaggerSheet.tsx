@@ -20,6 +20,10 @@ import {
   type MusicSort,
 } from "@/components/music/musicLibraryUtils";
 import { formatMillisecondsToTime } from "@/utils/utils";
+import {
+  countActiveMusicFilters,
+  type MinimumTrackDuration,
+} from "@/utils/musicFilters";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -92,8 +96,8 @@ export default function SmartTaggerSheet({
   const [pickerSearch, setPickerSearch] = useState("");
   const [pickerSort, setPickerSort] = useState<MusicSort>("newest");
   const [pickerFavoritesOnly, setPickerFavoritesOnly] = useState(false);
-  const [pickerHideShort, setPickerHideShort] = useState(true);
-  const [pickerHideUnder30, setPickerHideUnder30] = useState(true);
+  const [pickerMinDuration, setPickerMinDuration] =
+    useState<MinimumTrackDuration>(30);
   const [pickerHideCall, setPickerHideCall] = useState(true);
   const pickerSortOptions = useMemo(() => createMusicSortOptions(t), [t]);
   const pickerFavoriteSet = useMemo(
@@ -106,8 +110,7 @@ export default function SmartTaggerSheet({
         query: pickerSearch,
         showFavoritesOnly: pickerFavoritesOnly,
         favoriteUris: pickerFavoriteSet,
-        hideShortTracks: pickerHideShort,
-        hideTracksUnder30Seconds: pickerHideUnder30,
+        minimumDurationSeconds: pickerMinDuration,
         hideCallRecordings: pickerHideCall,
       }),
     [
@@ -115,8 +118,7 @@ export default function SmartTaggerSheet({
       pickerFavoriteSet,
       pickerFavoritesOnly,
       pickerHideCall,
-      pickerHideShort,
-      pickerHideUnder30,
+      pickerMinDuration,
       pickerSearch,
       pickerSort,
     ],
@@ -383,12 +385,18 @@ export default function SmartTaggerSheet({
                         setPickerSort(option.value as MusicSort);
                         setPickerLimit(50);
                       }}
-                      hideShortTracks={pickerHideShort}
-                      setHideShortTracks={setPickerHideShort}
-                      hideTracksUnder30Seconds={pickerHideUnder30}
-                      setHideTracksUnder30Seconds={setPickerHideUnder30}
+                      minimumDurationSeconds={pickerMinDuration}
+                      setMinimumDurationSeconds={setPickerMinDuration}
                       hideCallRecordings={pickerHideCall}
                       setHideCallRecordings={setPickerHideCall}
+                      activeFilterCount={countActiveMusicFilters({
+                        minimumDurationSeconds: pickerMinDuration,
+                        hideRecordings: pickerHideCall,
+                      })}
+                      onResetFilters={() => {
+                        setPickerMinDuration(0);
+                        setPickerHideCall(false);
+                      }}
                       showFavoritesOnly={pickerFavoritesOnly}
                       favoritesLoaded
                       onToggleFavorites={() =>

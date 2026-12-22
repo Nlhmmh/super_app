@@ -37,6 +37,16 @@ export type ColorPalette = {
   text: string;
   textTint: string;
   accentBlue: string;
+  // Floating mini-player surface: deliberately distinct from library cards
+  // in every palette (dark contrasting card in light themes, elevated card
+  // in dark themes).
+  miniPlayerBackground: string;
+  miniPlayerForeground: string;
+  miniPlayerSecondaryText: string;
+  miniPlayerAccent: string;
+  miniPlayerOnAccent: string;
+  miniPlayerProgressTrack: string;
+  miniPlayerHandle: string;
 };
 
 export type LightTheme = Omit<typeof DefaultTheme, "colors"> & ColorPalette;

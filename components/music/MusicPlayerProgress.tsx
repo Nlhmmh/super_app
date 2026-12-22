@@ -131,11 +131,21 @@ export const MusicMiniProgress = memo(function MusicMiniProgress({
   playing,
   color,
   trackId,
+  trackColor,
+  height = 2,
+  inset = 8,
+  bottom = 0,
 }: {
   duration: number;
   playing: boolean;
   color: string;
   trackId: string;
+  /** Muted color of the remaining duration; transparent when omitted. */
+  trackColor?: string;
+  height?: number;
+  /** Horizontal inset from the card edges. */
+  inset?: number;
+  bottom?: number;
 }) {
   const position = useAudioPosition();
   const { motionPreferences, reducedMotion } = useInteractionPreferences();
@@ -161,8 +171,8 @@ export const MusicMiniProgress = memo(function MusicMiniProgress({
       : target;
   }, [duration, enabled, playing, position, progress, trackId]);
 
-  if (duration <= 0) return null;
-
+  // Unknown duration keeps the track visible with an empty fill instead of
+  // unmounting the bar.
   return (
     <View
       accessibilityElementsHidden
@@ -170,13 +180,13 @@ export const MusicMiniProgress = memo(function MusicMiniProgress({
       style={[
         {
           position: "absolute",
-          left: 8,
-          right: 8,
-          bottom: 0,
-          height: 2,
-          borderRadius: 1,
+          left: inset,
+          right: inset,
+          bottom,
+          height,
+          borderRadius: height / 2,
           overflow: "hidden",
-          backgroundColor: "transparent",
+          backgroundColor: trackColor ?? "transparent",
         },
       ]}
     >

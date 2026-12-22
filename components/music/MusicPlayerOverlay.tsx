@@ -12,6 +12,11 @@ import MusicTrackArtwork from "@/components/music/MusicTrackArtwork";
 import MusicTrackDetailsSheet from "@/components/music/MusicTrackDetailsSheet";
 import SmartTaggerSettings from "@/components/music/ai-tagging/SmartTaggerSettings";
 import {
+  MINI_PLAYER_CARD_HEIGHT,
+  MINI_PLAYER_CORNER_RADIUS,
+  MINI_PLAYER_HEIGHT,
+} from "@/components/music/miniPlayerLayout";
+import {
 getMusicPlayerHeightAfterGesture,
 getMusicPlayerSheetOffset,
 shouldExpandMusicPlayerAfterGesture,
@@ -52,6 +57,7 @@ BackHandler,
 FlatList,
 Pressable,
 ScrollView,
+StyleSheet,
 Switch,
 useWindowDimensions,
 View,
@@ -61,7 +67,9 @@ import TouchableOpacity from "@/components/PressedButton";
 import { scheduleOnRN } from "react-native-worklets";
 import Animated,{
 Easing,
+FadeIn,
 FadeInDown,
+FadeInUp,
 cancelAnimation,
 useDerivedValue,
 useAnimatedScrollHandler,
@@ -96,7 +104,6 @@ type MusicPlayerOverlayProps = {
   onMoveQueueTrack: (fromUri: string, toIndex: number) => Promise<void>;
 };
 
-const MINI_PLAYER_HEIGHT = 80;
 // Room above a fully expanded sheet so the clip host does not cut its shadow.
 const SHEET_SHADOW_HEADROOM = 16;
 const VISUALIZER_SCROLL_LIMIT = 240;
@@ -235,6 +242,11 @@ const MusicPlayerOverlay = ({
   const expandedStyle = useAnimatedStyle(() => ({
     opacity: reveal.value,
     transform: [{ translateY: animateSheet ? (1 - reveal.value) * 18 : 0 }],
+  }));
+  // The sheet surface is transparent while collapsed so only the floating
+  // mini card is visible; it fades in together with the expanded content.
+  const sheetSurfaceStyle = useAnimatedStyle(() => ({
+    opacity: reveal.value,
   }));
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: expansion.value * 0.3,
@@ -650,15 +662,24 @@ const MusicPlayerOverlay = ({
               paddingHorizontal: 12,
               paddingTop: 10,
               paddingBottom: 10,
-              backgroundColor: theme.secondaryContainer,
               borderTopLeftRadius: 24,
               borderTopRightRadius: 24,
               overflow: "hidden",
-              ...commonStyles.lightShadow,
+              // Only the expanded surface casts a shadow; the floating card
+              // owns its own elevation while collapsed.
+              ...(expanded ? commonStyles.lightShadow : null),
             },
             sheetStyle,
           ]}
         >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: theme.secondaryContainer },
+            sheetSurfaceStyle,
+          ]}
+        />
         {showBackdropArtwork && (
           <Animated.View
             pointerEvents="none"
@@ -679,37 +700,85 @@ const MusicPlayerOverlay = ({
         )}
         <Animated.View
           pointerEvents={expanded ? "none" : "auto"}
+          entering={
+            motionSettings.entranceAnimations
+              ? FadeInUp.duration(motionSettings.transitionDuration)
+              : undefined
+          }
           style={[
             {
               position: "absolute",
-              left: 12,
-              right: 12,
-              top: 8,
-              height: 64,
+              // The sheet is translated down, so only its TOP slice is on
+              // screen when collapsed. Yoga adds the sheet's padding to
+              // absolute insets: left/right 0 keeps the 12dp side margins,
+              // and top -10 cancels the top padding so the card fills the
+              // slice flush with the safe-area line. Only the top corners
+              // are rounded.
+              left: 0,
+              right: 0,
+              top: -10,
+              height: MINI_PLAYER_CARD_HEIGHT,
+              borderTopLeftRadius: MINI_PLAYER_CORNER_RADIUS,
+              borderTopRightRadius: MINI_PLAYER_CORNER_RADIUS,
+              backgroundColor: theme.miniPlayerBackground,
+              shadowColor: theme.shadow,
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.18,
+              shadowRadius: 10,
+              elevation: 6,
             },
             miniStyle,
           ]}
         >
-          <ThemedView
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("music.expand-player")}
+            onPress={() => setExpanded(true)}
+            hitSlop={8}
+            style={{
+              alignSelf: "center",
+              paddingTop: 10,
+              paddingBottom: 4,
+              paddingHorizontal: 16,
+            }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: theme.miniPlayerHandle,
+              }}
+            />
+          </Pressable>
+          <View
             style={{
               flex: 1,
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
-              padding: 8,
-              backgroundColor: "transparent",
-              overflow: "hidden",
+              paddingHorizontal: 16,
+              paddingBottom: 14,
             }}
           >
-            <MusicTrackArtwork
-              uri={track.uri}
-              artwork={track.artwork}
-              size={48}
-              borderRadius={10}
-              active={!expanded && isPlaying}
-              motionActive={false}
-              presentationStyle={artworkPresentation}
-            />
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t("music.expand-player")}
+              onPress={() => setExpanded(true)}
+              animatePress
+              showShadow={false}
+              style={{ borderRadius: 12 }}
+            >
+              <MusicTrackArtwork
+                uri={track.uri}
+                artwork={track.artwork}
+                size={52}
+                borderRadius={12}
+                active={!expanded && isPlaying}
+                motionActive={false}
+                presentationStyle={artworkPresentation}
+              />
+            </TouchableOpacity>
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={t("music.expand-player")}
@@ -727,57 +796,112 @@ const MusicPlayerOverlay = ({
                   ? FadeInDown.duration(motionSettings.transitionDuration)
                   : undefined}
               >
+                <ThemedText
+                  type={TextType.XSM}
+                  oneLineMode
+                  style={{
+                    color: theme.miniPlayerSecondaryText,
+                    fontSize: 10,
+                    letterSpacing: 0.8,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {isPlaying
+                    ? t("music.now-playing")
+                    : t("music.mini-player-paused")}
+                </ThemedText>
                 <TitleText
                   title={track.title ?? ""}
                   trackId={track.uri}
                   active={!expanded && isPlaying}
-                  color={theme.onSecondaryContainer}
-                  fontSize={14}
+                  color={theme.miniPlayerForeground}
+                  fontSize={15}
                 />
                 <ThemedText
-                  type={TextType.SM}
+                  type={TextType.XSM}
                   oneLineMode
-                  style={{ color: theme.onSecondaryContainer }}
+                  style={{ color: theme.miniPlayerSecondaryText }}
                 >
                   {artist}
                 </ThemedText>
               </Animated.View>
             </TouchableOpacity>
-            <IconButton
-              isOn={isPlaying}
-              onIcon="pause"
-              offIcon="play"
-              loading={isLoading}
-              size={32}
-              color={theme.onSecondaryContainer}
-              onPress={onPlayPause}
-              animatePress
-              hapticFeedback="light"
-              accessibilityRole="button"
-              accessibilityLabel={
-                isPlaying ? t("music.pause") : t("music.play")
-              }
-            />
+            {isLoading ? (
+              <View
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: theme.miniPlayerAccent,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <ActivityIndicator
+                  size="small"
+                  color={theme.miniPlayerOnAccent}
+                />
+              </View>
+            ) : (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isPlaying ? t("music.pause") : t("music.play")
+                }
+                onPress={onPlayPause}
+                animatePress
+                hapticFeedback="light"
+                showShadow={false}
+                pressedBackgroundColor="transparent"
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: theme.miniPlayerAccent,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Animated.View
+                  key={isPlaying ? "pause" : "play"}
+                  entering={
+                    motionSettings.enabled
+                      ? FadeIn.duration(motion.duration.fast)
+                      : undefined
+                  }
+                >
+                  <Ionicons
+                    name={isPlaying ? "pause" : "play"}
+                    size={24}
+                    color={theme.miniPlayerOnAccent}
+                  />
+                </Animated.View>
+              </TouchableOpacity>
+            )}
             <IconButton
               onIcon="play-skip-forward"
               offIcon="play-skip-forward"
-              size={24}
-              color={theme.onSecondaryContainer}
+              size={22}
+              color={theme.miniPlayerForeground}
               onPress={onNext}
               animatePress
               hapticFeedback="light"
               accessibilityRole="button"
               accessibilityLabel={t("music.next")}
             />
-            {!expanded && track.kind !== "radio" && !track.station && (
-              <MusicMiniProgress
-                duration={duration}
-                playing={isPlaying}
-                color={theme.primary}
-                trackId={track.uri}
-              />
-            )}
-          </ThemedView>
+          </View>
+          {!expanded && track.kind !== "radio" && !track.station && (
+            <MusicMiniProgress
+              duration={duration}
+              playing={isPlaying}
+              color={theme.miniPlayerAccent}
+              trackColor={theme.miniPlayerProgressTrack}
+              height={3}
+              inset={16}
+              bottom={8}
+              trackId={track.uri}
+            />
+          )}
         </Animated.View>
 
         <Animated.View

@@ -11,6 +11,16 @@ import {
 import { Alert, AppState, Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as MediaLibrary from "expo-media-library/legacy";
+import {
+  DEFAULT_MUSIC_LIBRARY_FILTERS,
+  countActiveMusicFilters,
+  type MusicLibraryFilters,
+  type MinimumTrackDuration,
+} from "@/utils/musicFilters";
+import {
+  loadMusicLibraryFilters,
+  saveMusicLibraryFilters,
+} from "@/services/music/musicFilterPreferences";
 import type { labelValuePair } from "@/utils/models";
 import {
   createMusicSortOptions,
@@ -47,10 +57,10 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
   const [favoriteTrackUris, setFavoriteTrackUris] = useState<string[]>([]);
   const [favoritesLoaded, setFavoritesLoaded] = useState(false);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
-  const [hideShortTracks, setHideShortTracks] = useState(true);
-  const [hideTracksUnder30Seconds, setHideTracksUnder30Seconds] =
-    useState(true);
-  const [hideCallRecordings, setHideCallRecordings] = useState(true);
+  const [filters, setFilters] = useState<MusicLibraryFilters>(
+    DEFAULT_MUSIC_LIBRARY_FILTERS,
+  );
+  const filtersLoadedRef = useRef(false);
   const [displayLimit, setDisplayLimit] = useState(INITIAL_TRACK_PAGE_SIZE);
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [permissionGranted, setPermissionGranted] = useState<boolean | null>(
@@ -136,6 +146,54 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
       active = false;
     };
   }, [t]);
+
+  useEffect(() => {
+    let active = true;
+    void loadMusicLibraryFilters().then((storedFilters) => {
+      if (!active) return;
+      filtersLoadedRef.current = true;
+      setFilters(storedFilters);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist only real user changes: the save effect skips the initial
+  // defaults until the stored preferences have been hydrated.
+  useEffect(() => {
+    if (!filtersLoadedRef.current) return;
+    void saveMusicLibraryFilters(filters).catch((error: unknown) => {
+      console.error("Failed to save music filter preferences:", error);
+    });
+  }, [filters]);
+
+  const setMinimumDurationSeconds = useCallback(
+    (seconds: MinimumTrackDuration) =>
+      setFilters((previous) =>
+        previous.minimumDurationSeconds === seconds
+          ? previous
+          : { ...previous, minimumDurationSeconds: seconds },
+      ),
+    [],
+  );
+  const setHideCallRecordings = useCallback(
+    (hide: boolean) =>
+      setFilters((previous) =>
+        previous.hideRecordings === hide
+          ? previous
+          : { ...previous, hideRecordings: hide },
+      ),
+    [],
+  );
+  const resetMusicFilters = useCallback(() => {
+    setFilters((previous) =>
+      previous.minimumDurationSeconds === 0 && !previous.hideRecordings
+        ? previous
+        : { minimumDurationSeconds: 0, hideRecordings: false },
+    );
+  }, []);
+  const activeFilterCount = countActiveMusicFilters(filters);
 
   const persistFavoriteUris = useCallback((nextUris: string[]) => {
     favoriteTrackUrisRef.current = nextUris;
@@ -536,16 +594,13 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
         query: deferredSearchText,
         showFavoritesOnly,
         favoriteUris: favoriteUriSet,
-        hideShortTracks,
-        hideTracksUnder30Seconds,
-        hideCallRecordings,
+        minimumDurationSeconds: filters.minimumDurationSeconds,
+        hideCallRecordings: filters.hideRecordings,
       }),
     [
     deferredSearchText,
     favoriteUriSet,
-    hideCallRecordings,
-    hideShortTracks,
-    hideTracksUnder30Seconds,
+    filters,
     showFavoritesOnly,
     sortedTracks,
   ]);
@@ -664,9 +719,9 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
     searchText,
     sortMode,
     sortOptions,
-    hideShortTracks,
-    hideTracksUnder30Seconds,
-    hideCallRecordings,
+    minimumDurationSeconds: filters.minimumDurationSeconds,
+    hideCallRecordings: filters.hideRecordings,
+    activeFilterCount,
     displayLimit,
     viewMode,
     permissionGranted,
@@ -675,9 +730,9 @@ export const useMusicLibrary = ({ passive = false }: { passive?: boolean } = {})
     refreshing,
     scanning,
     error,
-    setHideShortTracks,
-    setHideTracksUnder30Seconds,
+    setMinimumDurationSeconds,
     setHideCallRecordings,
+    resetMusicFilters,
     setShowFavoritesOnly,
     setViewMode,
     toggleFavoriteTrack,

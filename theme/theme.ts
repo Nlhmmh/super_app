@@ -40,6 +40,13 @@ export const Colors = {
     text: "#1E1C13",
     textTint: "#4B4739",
     accentBlue: "#0066CC",
+    miniPlayerBackground: "#333027",
+    miniPlayerForeground: "#F7F0E2",
+    miniPlayerSecondaryText: "#B8B1A0",
+    miniPlayerAccent: "#DAC76F",
+    miniPlayerOnAccent: "#393000",
+    miniPlayerProgressTrack: "rgba(247, 240, 226, 0.22)",
+    miniPlayerHandle: "rgba(247, 240, 226, 0.38)",
   },
   dark: {
     primary: "#DAC76F",
@@ -75,6 +82,13 @@ export const Colors = {
     text: "#E8E2D4",
     textTint: "#CDC6B4",
     accentBlue: "#3399FF",
+    miniPlayerBackground: "#2B2820",
+    miniPlayerForeground: "#F2ECDD",
+    miniPlayerSecondaryText: "#B4AE9C",
+    miniPlayerAccent: "#DAC76F",
+    miniPlayerOnAccent: "#393000",
+    miniPlayerProgressTrack: "rgba(232, 226, 212, 0.2)",
+    miniPlayerHandle: "rgba(232, 226, 212, 0.35)",
   },
 };
 
