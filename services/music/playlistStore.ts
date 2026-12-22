@@ -79,6 +79,15 @@ export async function listPlaylists(): Promise<Playlist[]> {
   return rows.map(mapPlaylist);
 }
 
+/** Number of saved playlists (single-row query, for summaries such as Home). */
+export async function countPlaylists(): Promise<number> {
+  const database = await getMusicDatabase();
+  const row = await database.getFirstAsync<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM music_playlists",
+  );
+  return row?.count ?? 0;
+}
+
 export async function getPlaylist(id: string): Promise<Playlist | null> {
   const database = await getMusicDatabase();
   const row = await database.getFirstAsync<PlaylistRow>(

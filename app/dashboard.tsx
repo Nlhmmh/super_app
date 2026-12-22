@@ -65,9 +65,11 @@ export default function DashboardScreen() {
   > = {
     profile: "person",
     search: "search",
+    featured: "musical-notes",
+    discover: "compass",
     favourites: "heart",
+    utilities: "grid",
     recent: "time",
-    modules: "grid",
     "useful-links": "link",
   };
 

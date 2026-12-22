@@ -1,7 +1,14 @@
 import { FEATURE_MAP } from "./featureRegistry.ts";
 
 export type DashboardSectionId =
-  "profile" | "search" | "favourites" | "recent" | "modules" | "useful-links";
+  | "profile"
+  | "search"
+  | "featured"
+  | "discover"
+  | "favourites"
+  | "utilities"
+  | "recent"
+  | "useful-links";
 
 export type DashboardSection = {
   id: DashboardSectionId;
@@ -15,7 +22,8 @@ export type RecentFeature = {
 };
 
 export type FeaturePreferences = {
-  version: 1;
+  /** 2: entertainment-first Home sections (legacy "modules" migrated). */
+  version: 2;
   favouriteIds: string[];
   recent: RecentFeature[];
   searchHistory: string[];
@@ -25,18 +33,70 @@ export type FeaturePreferences = {
 export const PREFERENCES_KEY = "super_app_feature_preferences_v1";
 export const DEFAULT_MAX_RECENT = 12;
 
+/**
+ * Entertainment-first Home. "featured" renders Music Player then Media Tools
+ * as one section so their priority cannot be inverted by reordering.
+ */
 export const DEFAULT_DASHBOARD: DashboardSection[] = [
   { id: "profile", visible: true },
   { id: "search", visible: true },
+  { id: "featured", visible: true },
+  { id: "discover", visible: true },
   { id: "favourites", visible: true },
+  { id: "utilities", visible: true },
   { id: "recent", visible: true },
-  { id: "modules", visible: true },
   { id: "useful-links", visible: true },
 ];
 
+/** Version 1 default order, used to detect untouched legacy layouts. */
+const LEGACY_DEFAULT_ORDER = [
+  "profile",
+  "search",
+  "favourites",
+  "recent",
+  "modules",
+  "useful-links",
+] as const;
+const LEGACY_MODULES_ID = "modules";
+
+type StoredSection = { id: string; visible: boolean };
+
+const isStoredSection = (section: unknown): section is StoredSection =>
+  !!section &&
+  typeof section === "object" &&
+  typeof (section as StoredSection).id === "string" &&
+  typeof (section as StoredSection).visible === "boolean";
+
+/**
+ * Migrates a version 1 dashboard. An untouched legacy default becomes the new
+ * default. A customized layout keeps its order and visibility; the obsolete
+ * "modules" section is replaced in place by featured → discover → utilities
+ * (all taking its visibility), so module shortcuts stay where the user put
+ * them.
+ */
+export function migrateLegacyDashboard(
+  supplied: readonly StoredSection[],
+): StoredSection[] {
+  const untouched =
+    supplied.length === LEGACY_DEFAULT_ORDER.length &&
+    supplied.every(
+      (section, index) =>
+        section.visible && section.id === LEGACY_DEFAULT_ORDER[index],
+    );
+  if (untouched) return DEFAULT_DASHBOARD.map((section) => ({ ...section }));
+  return supplied.flatMap((section) =>
+    section.id === LEGACY_MODULES_ID
+      ? (["featured", "discover", "utilities"] as const).map((id) => ({
+          id,
+          visible: section.visible,
+        }))
+      : [{ ...section }],
+  );
+}
+
 export function createDefaultPreferences(): FeaturePreferences {
   return {
-    version: 1,
+    version: 2,
     favouriteIds: [],
     recent: [],
     searchHistory: [],
@@ -77,16 +137,23 @@ export function cleanPreferences(raw: unknown): FeaturePreferences {
         )
         .slice(0, 10)
     : [];
-  const ids = new Set(DEFAULT_DASHBOARD.map((section) => section.id));
-  const suppliedDashboard = Array.isArray(value.dashboard)
-    ? value.dashboard.filter(
-        (section): section is DashboardSection =>
-          !!section &&
-          typeof section.id === "string" &&
-          ids.has(section.id) &&
-          typeof section.visible === "boolean",
-      )
+  const ids = new Set<string>(DEFAULT_DASHBOARD.map((section) => section.id));
+  const storedDashboard: StoredSection[] = Array.isArray(value.dashboard)
+    ? (value.dashboard as unknown[]).filter(isStoredSection)
     : [];
+  // Anything older than version 2 (including unversioned data) is migrated.
+  const migratedDashboard =
+    (value as { version?: unknown }).version === 2
+      ? storedDashboard
+      : migrateLegacyDashboard(storedDashboard);
+  const seen = new Set<string>();
+  const suppliedDashboard = migratedDashboard.filter(
+    (section): section is DashboardSection => {
+      if (!ids.has(section.id) || seen.has(section.id)) return false;
+      seen.add(section.id);
+      return true;
+    },
+  );
   const dashboard = DEFAULT_DASHBOARD.map((fallback) => {
     const supplied = suppliedDashboard.find(
       (section) => section.id === fallback.id,

@@ -1,54 +1,61 @@
-import { renderHomeModules } from "@/components/home/HomeModules";
-import CommonButton from "@/components/CommonButton";
-import CustomButton from "@/components/CustomButton";
+import DiscoverSection from "@/components/home/DiscoverSection";
+import FavouriteToolsSection from "@/components/home/FavouriteToolsSection";
+import HomeHeader from "@/components/home/HomeHeader";
+import HomeMiniPlayer from "@/components/home/HomeMiniPlayer";
+import HomeSearchBar from "@/components/home/HomeSearchBar";
+import {
+  HOME_FLOATING_GAP,
+  HOME_SPACING,
+  HomeSectionHeader,
+} from "@/components/home/homeShared";
+import MediaToolsHeroCard from "@/components/home/MediaToolsHeroCard";
+import MusicHeroCard from "@/components/home/MusicHeroCard";
+import RecentToolsSection from "@/components/home/RecentToolsSection";
+import UsefulAppsSection from "@/components/home/UsefulAppsSection";
+import UtilityToolbox from "@/components/home/UtilityToolbox";
 import IconButton from "@/components/IconButton";
-import Pad from "@/components/Pad";
-import TrackPlayer from "@/components/radio/TrackPlayer";
-import { TextType, ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import { useTheme } from "@/theme/ThemeContext";
-import { useCommonStyles } from "@/utils/useCommonStyles";
-import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { useIsFocused } from "expo-router";
-import TouchableOpacity from "@/components/PressedButton";
 import ScrollReveal from "@/components/animations/ScrollReveal";
-import { useHomeScrollOffset } from "@/contexts/HomeScrollContext";
+import StaggeredEntrance from "@/components/animations/StaggeredEntrance";
+import {
+  HOME_TAB_BAR_BOTTOM_OFFSET,
+  useHomeScrollOffset,
+  useHomeTabBarHeight,
+} from "@/contexts/HomeScrollContext";
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
-import { triggerHapticFeedback } from "@/utils/haptics";
+import type { DashboardSection } from "@/features/featurePreferences";
+import { useHomeMusicSummary } from "@/hooks/useHomeMusicSummary";
+import { useHomePage } from "@/hooks/useHomePage";
+import { useTheme } from "@/theme/ThemeContext";
 import {
   getStaggerDelay,
   motion,
   resolveMotionPreferences,
 } from "@/theme/motion";
-import {
-  AppState,
-  ScrollView,
-  StyleSheet,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { triggerHapticFeedback } from "@/utils/haptics";
+import { getGreetingKey } from "@/utils/home/homeSummaries";
+import { useIsFocused } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AppState, StyleSheet, View } from "react-native";
 import Animated, {
-  FadeInUp,
-  FadeOutDown,
   runOnJS,
   useAnimatedReaction,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useHomePage } from "@/hooks/useHomePage";
-import StaggeredEntrance from "@/components/animations/StaggeredEntrance";
-import type { DashboardSection } from "@/features/featurePreferences";
 
+/**
+ * Entertainment-first Home. Sections follow the saved dashboard order; the
+ * featured section always renders Music Player before Media Tools. Playback
+ * and download state are subscribed only by the small components that show
+ * them, so the dashboard does not rerender on player or progress updates.
+ */
 export default function HomePage() {
   const { t } = useTranslation();
   const isFocused = useIsFocused();
   const { theme } = useTheme();
-  const insets = useSafeAreaInsets();
-  const commonStyles = useCommonStyles();
   const { hapticsEnabled, hapticsReady, reducedMotion, motionPreferences } =
     useInteractionPreferences();
   const motionSettings = resolveMotionPreferences(
@@ -58,113 +65,109 @@ export default function HomePage() {
   const contextualScrollOffset = useHomeScrollOffset();
   const localScrollOffset = useSharedValue(0);
   const scrollOffset = contextualScrollOffset ?? localScrollOffset;
+  const tabBarHeight = useHomeTabBarHeight();
   const scrollViewRef =
     useRef<React.ElementRef<typeof Animated.ScrollView>>(null);
   const lastScrollToTopPress = useRef(0);
   const {
     username,
-    currentTrack,
     dashboard,
     preferencesLoaded,
     favourites,
     recent,
-    modules,
     weather,
+    weatherStatus,
+    weatherLocationName,
     openFeature,
+    openFeatureById,
     openWeather,
     openSearch,
+    openDashboardEditor,
     manageFavourites,
     clearRecent,
     openUsefulApp,
   } = useHomePage();
+  const musicSummary = useHomeMusicSummary(isFocused);
   const [entranceActive, setEntranceActive] = useState(false);
   const [appActive, setAppActive] = useState(
     AppState.currentState === "active",
   );
   const [showScrollToTop, setShowScrollToTop] = useState(false);
+  const [miniPlayerHeight, setMiniPlayerHeight] = useState(0);
+  const [greetingKey, setGreetingKey] = useState(() =>
+    getGreetingKey(new Date().getHours()),
+  );
+  const visible = isFocused && appActive;
+  // Continuous decoration (vinyl, radio waves) follows the playback-indicator
+  // motion preference; functional motion follows the transition duration.
+  const decorativeMotion = motionSettings.playbackIndicator;
+  const functionalMotion = motionSettings.transitionDuration > 0;
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollOffset.value = event.contentOffset.y;
     },
   });
-  const setScrollToTopVisibility = useCallback((visible: boolean) => {
-    setShowScrollToTop(visible);
+  const setScrollToTopVisibility = useCallback((nextVisible: boolean) => {
+    setShowScrollToTop(nextVisible);
   }, []);
   useAnimatedReaction(
     () => scrollOffset.value >= motion.scroll.scrollToTopThreshold,
-    (visible, wasVisible) => {
-      if (visible !== wasVisible) {
-        runOnJS(setScrollToTopVisibility)(visible);
+    (nextVisible, wasVisible) => {
+      if (nextVisible !== wasVisible) {
+        runOnJS(setScrollToTopVisibility)(nextVisible);
       }
     },
     [setScrollToTopVisibility],
   );
-  const profileCardMotionStyle = useAnimatedStyle(() => {
+  const headerMotionStyle = useAnimatedStyle(() => {
     const collapse = motionSettings.collapsingHeader
       ? Math.min(scrollOffset.value / motion.scroll.collapseDistance, 1)
       : 0;
-    return {
-      opacity: 1 - collapse * 0.12,
-      transform: [{ scale: 1 - collapse * 0.035 }],
-    };
+    return { opacity: 1 - collapse * 0.15 };
   }, [motionSettings.collapsingHeader]);
-  const profileImageMotionStyle = useAnimatedStyle(() => {
-    const collapse = motionSettings.collapsingHeader
-      ? Math.min(scrollOffset.value / motion.scroll.collapseDistance, 1)
-      : 0;
-    return { transform: [{ scale: 1 - collapse * 0.25 }] };
-  }, [motionSettings.collapsingHeader]);
-  const profileCopyMotionStyle = useAnimatedStyle(() => {
-    const collapse = motionSettings.collapsingHeader
-      ? Math.min(scrollOffset.value / motion.scroll.collapseDistance, 1)
-      : 0;
-    return { opacity: 1 - collapse * 0.2 };
-  }, [motionSettings.collapsingHeader]);
-  const scrollToTopMotionStyle = useAnimatedStyle(() => {
-    if (motionSettings.transitionDuration === 0) {
-      return {
-        opacity:
-          scrollOffset.value >= motion.scroll.scrollToTopThreshold ? 1 : 0,
-        width:
-          scrollOffset.value >= motion.scroll.scrollToTopThreshold ? 48 : 0,
-        transform: [{ scale: 1 }],
-      };
-    }
-    const progress = Math.max(
-      0,
-      Math.min(
-        (scrollOffset.value - motion.scroll.scrollToTopThreshold) / 80,
-        1,
-      ),
-    );
+  const floatingScrollTopStyle = useAnimatedStyle(() => {
+    const progress = !functionalMotion
+      ? scrollOffset.value >= motion.scroll.scrollToTopThreshold
+        ? 1
+        : 0
+      : Math.max(
+          0,
+          Math.min(
+            (scrollOffset.value - motion.scroll.scrollToTopThreshold) / 80,
+            1,
+          ),
+        );
     return {
       opacity: progress,
-      width: progress * 48,
       transform: [{ scale: 0.85 + progress * 0.15 }],
     };
-  }, [motionSettings.transitionDuration]);
+  }, [functionalMotion]);
+
   const scrollToTop = useCallback(() => {
     const now = Date.now();
     if (now - lastScrollToTopPress.current < 400) return;
     lastScrollToTopPress.current = now;
     triggerHapticFeedback("selection", hapticsReady && hapticsEnabled);
-    scrollViewRef.current?.scrollTo({
-      y: 0,
-      animated: motionSettings.transitionDuration > 0,
-    });
-  }, [hapticsEnabled, hapticsReady, motionSettings.transitionDuration]);
+    scrollViewRef.current?.scrollTo({ y: 0, animated: functionalMotion });
+  }, [functionalMotion, hapticsEnabled, hapticsReady]);
 
   useEffect(() => {
     if (preferencesLoaded) setEntranceActive(true);
   }, [preferencesLoaded]);
 
   useEffect(() => {
+    if (!isFocused) return;
+    const next = getGreetingKey(new Date().getHours());
+    setGreetingKey((current) => (current === next ? current : next));
+  }, [isFocused]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       setAppActive(state === "active");
     });
     return () => subscription.remove();
-  }, [scrollOffset]);
+  }, []);
 
   const renderedSections = dashboard.filter(
     (section) =>
@@ -176,366 +179,94 @@ export default function HomePage() {
     (section) => section.id === "search",
   );
 
-  let entranceIndex = 0;
-  const withEntrance = (
-    key: string,
-    children: React.ReactNode,
-    style?: StyleProp<ViewStyle>,
-  ) => (
-    <StaggeredEntrance
-      key={key}
-      active={entranceActive}
-      focused={isFocused && appActive}
-      delay={getStaggerDelay(entranceIndex++)}
-      style={style}
-    >
-      {children}
-    </StaggeredEntrance>
-  );
-
-  const scrollToTopButton = (
-    <Animated.View
-      pointerEvents={showScrollToTop ? "auto" : "none"}
-      accessibilityElementsHidden={!showScrollToTop}
-      importantForAccessibility={
-        showScrollToTop ? "auto" : "no-hide-descendants"
-      }
-      style={[
-        stickySearchIndex >= 0
-          ? styles.scrollToTop
-          : [
-              styles.scrollToTop,
-              styles.floatingScrollToTop,
-              { bottom: (currentTrack ? 180 : 88) + insets.bottom },
-            ],
-        scrollToTopMotionStyle,
-      ]}
-    >
-      <IconButton
-        onIcon="arrow-up"
-        offIcon="arrow-up"
-        variant="primary"
-        accessibilityLabel={t("home.scrollToTop")}
-        animatePress
-        onPress={scrollToTop}
-        style={[
-          styles.scrollToTopButton,
-          { backgroundColor: theme.primaryContainer },
-        ]}
-      />
-    </Animated.View>
-  );
+  // Floating surfaces: tab bar, then the mini-player above it. Scroll
+  // padding reserves both measured heights so every item stays reachable.
+  const miniPlayerBottom =
+    HOME_TAB_BAR_BOTTOM_OFFSET + tabBarHeight + HOME_FLOATING_GAP;
+  const bottomPadding =
+    miniPlayerBottom +
+    (miniPlayerHeight > 0 ? miniPlayerHeight + HOME_FLOATING_GAP : 0) +
+    HOME_SPACING.screen;
 
   const renderSection = (section: DashboardSection) => {
-    if (!section.visible) return null;
-
     switch (section.id) {
       case "profile":
         return (
-          <ThemedView key={section.id}>
-            {withEntrance(
-              "profile",
-              <Animated.View
-                style={[
-                  styles.profileCard,
-                  { backgroundColor: theme.primaryContainer },
-                  commonStyles.lightShadow,
-                  profileCardMotionStyle,
-                ]}
-              >
-                <ThemedView style={styles.profileHeader}>
-                  <Animated.Image
-                    source={require("../../assets/images/icon.png")}
-                    style={[styles.appIcon, profileImageMotionStyle]}
-                    accessibilityLabel={t("general.app-name")}
-                  />
-                  <Animated.View
-                    style={[styles.profileCopy, profileCopyMotionStyle]}
-                  >
-                    <ThemedText
-                      type={TextType.XL}
-                      bold
-                      style={{ color: theme.onPrimaryContainer }}
-                    >
-                      {t("general.app-name")}
-                    </ThemedText>
-                    <ThemedText
-                      type={TextType.SM}
-                      bold
-                      style={{ color: theme.onPrimaryContainer }}
-                    >
-                      {`${t("home.welcome")} ${username || t("general.guest")}!`}
-                    </ThemedText>
-                  </Animated.View>
-                </ThemedView>
-                <Animated.View style={profileCopyMotionStyle}>
-                  <ThemedText
-                    type={TextType.SM}
-                    style={[
-                      styles.tagline,
-                      { color: theme.onPrimaryContainer },
-                    ]}
-                  >
-                    {t("about.tagline")}
-                  </ThemedText>
-                </Animated.View>
-                {weather && (
-                  <TouchableOpacity
-                    animatePress
-                    hapticFeedback="light"
-                    pressCooldownMs={400}
-                    pressedBackgroundColor={theme.surfaceVariant}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t("weatherAstronomy.viewWeather")}: ${weather.locationName}`}
-                    onPress={openWeather}
-                    style={[
-                      styles.homeWeatherRow,
-                      {
-                        backgroundColor: theme.surface,
-                        borderColor: theme.outlineVariant,
-                      },
-                    ]}
-                  >
-                    <ThemedView
-                      style={[
-                        styles.weatherIcon,
-                        { backgroundColor: theme.primaryContainer },
-                      ]}
-                    >
-                      <Ionicons
-                        name={weather.iconName}
-                        size={25}
-                        color={theme.onPrimaryContainer}
-                      />
-                    </ThemedView>
-                    <ThemedView style={styles.weatherSummary}>
-                      <ThemedText
-                        type={TextType.M}
-                        bold
-                        style={{ color: theme.text }}
-                      >
-                        {weather.temperature}
-                      </ThemedText>
-                      <ThemedText
-                        type={TextType.XSM}
-                        numberOfLines={1}
-                        style={{ color: theme.textTint }}
-                      >
-                        {t(
-                          `weatherAstronomy.conditions.${weather.conditionKey}`,
-                        )}
-                        {" · "}
-                        {weather.locationName}
-                      </ThemedText>
-                    </ThemedView>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={18}
-                      color={theme.textTint}
-                    />
-                  </TouchableOpacity>
-                )}
-              </Animated.View>,
-            )}
-          </ThemedView>
+          <Animated.View style={headerMotionStyle}>
+            <HomeHeader
+              username={username}
+              greetingKey={greetingKey}
+              weather={weather}
+              weatherStatus={weatherStatus}
+              locationName={weatherLocationName}
+              onOpenWeather={openWeather}
+            />
+          </Animated.View>
         );
       case "search":
         return (
-          <ThemedView
-            key={section.id}
-            style={{ backgroundColor: theme.background }}
-          >
-            {withEntrance(
-              "search",
-              <ThemedView style={styles.searchRow}>
-                <TouchableOpacity
-                  animatePress
-                  hapticFeedback="light"
-                  pressCooldownMs={400}
-                  pressedBackgroundColor={theme.surfaceVariant}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("featurePreferences.searchTitle")}
-                  onPress={openSearch}
-                  style={[
-                    styles.searchEntry,
-                    {
-                      borderColor: theme.outlineVariant,
-                      backgroundColor: theme.surface,
-                    },
-                    commonStyles.lightShadow,
-                  ]}
-                >
-                  <Ionicons name="search" size={23} color={theme.textTint} />
-                  <ThemedText style={{ flex: 1, color: theme.textTint }}>
-                    {t("featurePreferences.searchPlaceholder")}
-                  </ThemedText>
-                  <Ionicons
-                    name="options-outline"
-                    size={20}
-                    color={theme.primary}
-                  />
-                </TouchableOpacity>
-                {scrollToTopButton}
-              </ThemedView>,
-            )}
-          </ThemedView>
+          <HomeSearchBar
+            scrollOffset={scrollOffset}
+            scrolled={showScrollToTop}
+            animate={functionalMotion}
+            onOpenSearch={openSearch}
+            onCustomize={openDashboardEditor}
+            onScrollToTop={scrollToTop}
+          />
+        );
+      case "featured":
+        return (
+          <View style={styles.featured}>
+            <MusicHeroCard
+              summary={musicSummary}
+              visible={visible}
+              motionAllowed={decorativeMotion}
+              onOpenMusic={() => openFeatureById("music")}
+              onOpenPlaylists={() => openFeatureById("music-playlists")}
+            />
+            <MediaToolsHeroCard
+              visible={visible}
+              motionAllowed={functionalMotion}
+              onOpenFeature={openFeatureById}
+            />
+          </View>
+        );
+      case "discover":
+        return (
+          <View style={styles.block}>
+            <HomeSectionHeader title={t("home.discover.title")} />
+            <DiscoverSection
+              visible={visible}
+              motionAllowed={decorativeMotion}
+              onOpenFeature={openFeatureById}
+            />
+          </View>
         );
       case "favourites":
-        if (favourites.length === 0) return null;
         return (
-          <ThemedView key={section.id} style={styles.sectionBlock}>
-            {withEntrance(
-              "favourites-heading",
-              <ThemedView style={styles.sectionHeader}>
-                <ThemedText
-                  type={TextType.L}
-                  bold
-                  style={styles.sectionHeaderTitle}
-                >
-                  {t("featurePreferences.favouriteTools")}
-                </ThemedText>
-                <CustomButton
-                  title={t("featurePreferences.manage")}
-                  textType={TextType.SM}
-                  size="small"
-                  variant="primary"
-                  animatePress
-                  hapticFeedback="light"
-                  pressCooldownMs={400}
-                  accessibilityLabel={t("featurePreferences.manageFavourites")}
-                  onPress={manageFavourites}
-                />
-              </ThemedView>,
-            )}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.horizontalList}
-            >
-              {favourites.map((feature) =>
-                withEntrance(
-                  `favourite:${feature.id}`,
-                  <CommonButton
-                    featureId={feature.id}
-                    iconName={feature.icon}
-                    text={t(feature.nameKey)}
-                    onPress={() => openFeature(feature)}
-                    variant="secondary"
-                    iconSize={26}
-                    textType={TextType.SM}
-                    bold
-                    animatePress
-                    animateIcon
-                    hapticFeedback="light"
-                    pressCooldownMs={400}
-                    pressedBackgroundColor={theme.primaryContainer}
-                    style={styles.homeTool}
-                  />,
-                ),
-              )}
-            </ScrollView>
-          </ThemedView>
+          <FavouriteToolsSection
+            favourites={favourites}
+            onOpenFeature={openFeature}
+            onManage={manageFavourites}
+          />
+        );
+      case "utilities":
+        return (
+          <UtilityToolbox
+            onOpenFeature={openFeatureById}
+            onOpenAllTools={openSearch}
+          />
         );
       case "recent":
-        if (recent.length === 0) return null;
         return (
-          <ThemedView key={section.id} style={styles.sectionBlock}>
-            {withEntrance(
-              "recent-heading",
-              <ThemedView style={styles.sectionHeader}>
-                <ThemedText
-                  type={TextType.L}
-                  bold
-                  style={styles.sectionHeaderTitle}
-                >
-                  {t("featurePreferences.recentTools")}
-                </ThemedText>
-                <CustomButton
-                  title={t("featurePreferences.clearHistory")}
-                  textType={TextType.SM}
-                  size="small"
-                  variant="primary"
-                  animatePress
-                  hapticFeedback="light"
-                  pressCooldownMs={400}
-                  accessibilityLabel={t("featurePreferences.clearHistory")}
-                  onPress={clearRecent}
-                />
-              </ThemedView>,
-            )}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.horizontalList}
-            >
-              {recent.map((feature) =>
-                withEntrance(
-                  `recent:${feature.id}`,
-                  <CommonButton
-                    featureId={feature.id}
-                    iconName={feature.icon}
-                    text={t(feature.nameKey)}
-                    onPress={() => openFeature(feature)}
-                    variant="secondary"
-                    iconSize={26}
-                    textType={TextType.SM}
-                    textColor={theme.onSurfaceVariant}
-                    iconColor={theme.onSurfaceVariant}
-                    bold
-                    animatePress
-                    animateIcon
-                    hapticFeedback="light"
-                    pressCooldownMs={400}
-                    pressedBackgroundColor={theme.primaryContainer}
-                    style={[
-                      styles.homeTool,
-                      { backgroundColor: theme.surfaceVariant },
-                    ]}
-                  />,
-                ),
-              )}
-            </ScrollView>
-          </ThemedView>
+          <RecentToolsSection
+            recent={recent}
+            onOpenFeature={openFeature}
+            onClearRecent={clearRecent}
+          />
         );
-      case "modules":
-        return renderHomeModules({
-          features: modules,
-          openFeature,
-          withEntrance,
-          translate: t,
-          pressedBackgroundColor: theme.primaryContainer,
-        });
       case "useful-links":
-        return (
-          <ThemedView key={section.id}>
-            {withEntrance(
-              "useful-apps-heading",
-              <ThemedText type={TextType.L} style={styles.sectionTitle}>
-                {t("home.useful-apps")}
-              </ThemedText>,
-            )}
-            <ThemedView style={styles.usefulAppsGrid}>
-              {(
-                [
-                  ["facebook", "logo-facebook", t("home.facebook")],
-                  ["messenger", "chatbubbles", t("home.messenger")],
-                  ["maps", "location", t("home.google-maps")],
-                  ["google", "globe", t("home.google")],
-                ] as const
-              ).map(([shortcut, iconName, text]) =>
-                withEntrance(
-                  `useful-app:${shortcut}`,
-                  <AppCard
-                    iconName={iconName}
-                    text={text}
-                    onPress={() => openUsefulApp(shortcut)}
-                  />,
-                  styles.appCardLayout,
-                ),
-              )}
-            </ThemedView>
-          </ThemedView>
-        );
+        return <UsefulAppsSection onOpenUsefulApp={openUsefulApp} />;
     }
   };
 
@@ -550,205 +281,89 @@ export default function HomePage() {
         }
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: currentTrack ? 180 : 110 },
+          { paddingBottom: bottomPadding },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {renderedSections.map((section) => (
+        {renderedSections.map((section, index) => (
           <ScrollReveal
             key={section.id}
-            enabled={motionSettings.scrollRevealAnimations}
+            enabled={
+              motionSettings.scrollRevealAnimations && section.id !== "search"
+            }
             duration={motionSettings.transitionDuration}
           >
-            {renderSection(section)}
+            <StaggeredEntrance
+              active={entranceActive}
+              focused={visible}
+              delay={getStaggerDelay(index)}
+            >
+              {renderSection(section)}
+            </StaggeredEntrance>
           </ScrollReveal>
         ))}
       </Animated.ScrollView>
 
-      <Pad height={currentTrack ? 50 : 20} />
+      <HomeMiniPlayer
+        bottom={miniPlayerBottom}
+        visible={visible}
+        transitionDuration={motionSettings.transitionDuration}
+        playbackIndicator={motionSettings.playbackIndicator}
+        onHeightChange={setMiniPlayerHeight}
+      />
 
-      {currentTrack && (
+      {stickySearchIndex < 0 && (
         <Animated.View
-          style={{ position: "absolute", bottom: 90, alignSelf: "center" }}
-          entering={
-            motionSettings.transitionDuration > 0
-              ? FadeInUp.duration(motionSettings.transitionDuration)
-              : undefined
+          pointerEvents={showScrollToTop ? "auto" : "none"}
+          accessibilityElementsHidden={!showScrollToTop}
+          importantForAccessibility={
+            showScrollToTop ? "auto" : "no-hide-descendants"
           }
-          exiting={
-            motionSettings.transitionDuration > 0
-              ? FadeOutDown.duration(motionSettings.transitionDuration)
-              : undefined
-          }
+          style={[
+            styles.floatingScrollToTop,
+            {
+              bottom:
+                miniPlayerBottom +
+                (miniPlayerHeight > 0
+                  ? miniPlayerHeight + HOME_FLOATING_GAP
+                  : 0),
+            },
+            floatingScrollTopStyle,
+          ]}
         >
-          <TrackPlayer isHomeVisible={isFocused && appActive} />
+          <IconButton
+            onIcon="arrow-up"
+            offIcon="arrow-up"
+            variant="primary"
+            accessibilityLabel={t("home.scrollToTop")}
+            animatePress
+            onPress={scrollToTop}
+            style={[
+              styles.scrollToTopButton,
+              { backgroundColor: theme.primaryContainer },
+            ]}
+          />
         </Animated.View>
       )}
-      {stickySearchIndex < 0 && scrollToTopButton}
     </ThemedView>
   );
 }
 
-const AppCard = ({
-  iconName,
-  text,
-  onPress,
-}: {
-  iconName: keyof typeof Ionicons.glyphMap;
-  text: string;
-  onPress: () => void;
-}) => {
-  const { theme } = useTheme();
-  return (
-    <CommonButton
-      iconName={iconName}
-      text={text}
-      accessibilityLabel={text}
-      variant="secondary"
-      size="medium"
-      iconSize={25}
-      textType={TextType.SM}
-      oneLineMode
-      iconColor={theme.onSecondaryContainer}
-      textColor={theme.onSecondaryContainer}
-      animatePress
-      hapticFeedback="light"
-      pressCooldownMs={400}
-      pressedBackgroundColor={theme.primaryContainer}
-      onPress={onPress}
-      style={[
-        {
-          minHeight: 72,
-          paddingHorizontal: 4,
-          paddingVertical: 8,
-          borderRadius: 14,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: theme.outlineVariant,
-          backgroundColor: theme.secondaryContainer,
-        },
-      ]}
-    />
-  );
-};
-
 const styles = StyleSheet.create({
   content: {
-    padding: 18,
-    gap: 12,
+    paddingHorizontal: HOME_SPACING.screen,
+    paddingTop: 12,
+    gap: HOME_SPACING.section - 4,
   },
-  profileCard: {
-    gap: 12,
-    padding: 16,
-    borderRadius: 24,
+  featured: {
+    gap: HOME_SPACING.card,
   },
-  profileHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  profileCopy: {
-    flex: 1,
-    gap: 1,
-    backgroundColor: "transparent",
-  },
-  tagline: {
-    marginLeft: 70,
-    marginTop: -8,
-  },
-  appIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 17,
-  },
-  homeWeatherRow: {
-    minHeight: 64,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  weatherIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  weatherSummary: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: "transparent",
-  },
-  sectionTitle: {
-    marginTop: 12,
-    marginBottom: 2,
-  },
-
-  appCardLayout: {
-    flexBasis: "22%",
-    flexGrow: 1,
-  },
-  usefulAppsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-  },
-  sectionBlock: {
+  block: {
     gap: 8,
-  },
-  sectionHeader: {
-    minHeight: 36,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    columnGap: 8,
-    rowGap: 8,
-  },
-  sectionHeaderTitle: {
-    flexGrow: 1,
-    flexShrink: 1,
-  },
-  horizontalList: {
-    gap: 10,
-    paddingRight: 16,
-  },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  searchEntry: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 56,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-  },
-  homeTool: {
-    width: 112,
-    height: 104,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    padding: 10,
-  },
-  scrollToTop: {
-    flexShrink: 0,
-    height: 48,
-    overflow: "hidden",
   },
   floatingScrollToTop: {
     position: "absolute",
-    right: 18,
+    right: HOME_SPACING.screen,
   },
   scrollToTopButton: {
     width: 48,

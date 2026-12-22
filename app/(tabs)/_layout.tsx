@@ -1,6 +1,9 @@
 import { useInteractionPreferences } from "@/contexts/InteractionPreferencesContext";
 import {
+  HOME_TAB_BAR_BOTTOM_OFFSET,
+  HOME_TAB_BAR_FALLBACK_HEIGHT,
   HomeScrollProvider,
+  HomeTabBarHeightProvider,
   useHomeScrollOffset,
 } from "@/contexts/HomeScrollContext";
 import { useTheme } from "@/theme/ThemeContext";
@@ -17,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import {
   AppState,
   AccessibilityInfo,
+  StyleSheet,
   useWindowDimensions,
   type LayoutChangeEvent,
 } from "react-native";
@@ -43,11 +47,17 @@ export default function TabLayout() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const homeScrollY = useSharedValue(0);
+  const [tabBarHeight, setTabBarHeight] = useState(
+    HOME_TAB_BAR_FALLBACK_HEIGHT,
+  );
   return (
     <HomeScrollProvider value={homeScrollY}>
+      <HomeTabBarHeightProvider value={tabBarHeight}>
       <Tabs
         screenOptions={{ headerShown: false }}
-        tabBar={(props) => <CustomTabBar {...props} />}
+        tabBar={(props) => (
+          <CustomTabBar {...props} onHeightChange={setTabBarHeight} />
+        )}
       >
         <Tabs.Screen
           name="home"
@@ -78,6 +88,7 @@ export default function TabLayout() {
           }}
         />
       </Tabs>
+      </HomeTabBarHeightProvider>
     </HomeScrollProvider>
   );
 }
@@ -114,7 +125,8 @@ function CustomTabBar({
   descriptors,
   emitter,
   navigateToTab,
-}: BottomTabBarProps) {
+  onHeightChange,
+}: BottomTabBarProps & { onHeightChange: (height: number) => void }) {
   const { theme } = useTheme();
   const commonStyles = useCommonStyles();
   const { width: screenWidth } = useWindowDimensions();
@@ -293,10 +305,13 @@ function CustomTabBar({
       importantForAccessibility={
         navigationHidden ? "no-hide-descendants" : "auto"
       }
+      onLayout={(event) =>
+        onHeightChange(Math.round(event.nativeEvent.layout.height))
+      }
       style={[
         {
           position: "absolute",
-          bottom: 10,
+          bottom: HOME_TAB_BAR_BOTTOM_OFFSET,
           alignSelf: "center",
         },
         navigationMotionStyle,
@@ -311,11 +326,13 @@ function CustomTabBar({
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
-          gap: 8,
+          gap: 4,
           maxWidth: Math.max(0, screenWidth - 32),
-          paddingHorizontal: 12,
-          paddingVertical: 8,
-          borderRadius: 24,
+          paddingHorizontal: 4,
+          paddingVertical: 4,
+          borderRadius: 28,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: theme.outlineVariant,
           backgroundColor: isLiquidGlassAvailable()
             ? "transparent"
             : theme.surface,
@@ -364,15 +381,15 @@ function CustomTabBar({
               style={{
                 flexShrink: 1,
                 minWidth: 0,
-                minHeight: 44,
+                minHeight: 48,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 5,
-                borderRadius: 32,
+                gap: 6,
+                borderRadius: 24,
                 backgroundColor: "transparent",
-                paddingHorizontal: 16,
-                paddingVertical: 12,
+                paddingHorizontal: 18,
+                paddingVertical: 8,
                 elevation: 0,
                 shadowOpacity: 0,
               }}

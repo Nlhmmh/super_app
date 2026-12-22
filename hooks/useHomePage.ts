@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { router } from "expo-router";
 import { Linking } from "react-native";
-import { useAudioPlayer } from "@/contexts";
 import { useUser } from "@/contexts/UserContext";
 import { useFeaturePreferences } from "@/contexts/FeaturePreferencesContext";
 import { useWeatherAstronomy } from "@/contexts/WeatherAstronomyContext";
-import {
-  FEATURE_REGISTRY,
-  getFeature,
-  type FeatureDefinition,
-} from "@/features/featureRegistry";
+import { getFeature, type FeatureDefinition } from "@/features/featureRegistry";
 import { openFeatureRoute } from "@/features/navigation";
 import {
   fetchWeather,
@@ -22,6 +17,12 @@ import {
   getWeatherConditionKey,
   getWeatherIcon,
 } from "@/utils/weather-astronomy/weatherCodes";
+import {
+  getHomeWeatherStatus,
+  getTodayTemperatureRange,
+  getWeatherTone,
+  type WeatherTone,
+} from "@/utils/home/homeSummaries";
 
 const USEFUL_APP_URLS = {
   facebook: "fb://page/",
@@ -30,15 +31,32 @@ const USEFUL_APP_URLS = {
   google: "https://www.google.com",
 } as const;
 
-type UsefulAppShortcut = keyof typeof USEFUL_APP_URLS;
+export type UsefulAppShortcut = keyof typeof USEFUL_APP_URLS;
+
+export type HomeWeatherSummary = {
+  conditionKey: string;
+  iconName: ReturnType<typeof getWeatherIcon>;
+  locationName: string;
+  temperature: string;
+  tone: WeatherTone;
+  /** Today's high/low ("32°" / "24°"), or null when not in the cache. */
+  high: string | null;
+  low: string | null;
+};
 
 export function useHomePage() {
   const { user } = useUser();
-  const { currentTrack } = useAudioPlayer();
   const preferences = useFeaturePreferences();
   const { clearRecent, recordFeatureUsage } = preferences;
   const { location, locationLoaded, units } = useWeatherAstronomy();
   const [homeWeather, setHomeWeather] = useState<WeatherForecast | null>(null);
+  // Freshness of the cached forecast; drives the header's loading/outdated/
+  // unavailable states. The request policy itself is unchanged.
+  const [weatherRefresh, setWeatherRefresh] = useState({
+    cacheStale: false,
+    refreshing: false,
+    refreshFailed: false,
+  });
 
   useEffect(() => {
     if (!locationLoaded) return;
@@ -49,7 +67,13 @@ export function useHomePage() {
     void readWeatherCache(location.id).then((cache) => {
       if (cancelled) return;
       if (cache) setHomeWeather(cache.forecast);
-      if (!cache || isWeatherCacheStale(cache)) {
+      const stale = !cache || isWeatherCacheStale(cache);
+      setWeatherRefresh({
+        cacheStale: stale,
+        refreshing: stale,
+        refreshFailed: false,
+      });
+      if (stale) {
         let timedOut = false;
         timeout = setTimeout(() => {
           timedOut = true;
@@ -65,13 +89,24 @@ export function useHomePage() {
           controller.signal,
         )
           .then((forecast) => {
-            if (!cancelled) setHomeWeather(forecast);
+            if (cancelled) return;
+            setHomeWeather(forecast);
+            setWeatherRefresh({
+              cacheStale: false,
+              refreshing: false,
+              refreshFailed: false,
+            });
           })
           .catch((error) => {
             const fetchWasCancelled =
               error instanceof Error &&
               error.message.includes("Fetch request has been canceled");
             if (cancelled || (fetchWasCancelled && !timedOut)) return;
+            setWeatherRefresh({
+              cacheStale: true,
+              refreshing: false,
+              refreshFailed: true,
+            });
             if (timedOut) {
               console.warn("Home weather refresh timed out.");
               return;
@@ -116,32 +151,27 @@ export function useHomePage() {
         .slice(0, 6),
     [preferences.recent],
   );
-  const modules = useMemo(
-    () =>
-      FEATURE_REGISTRY.filter(
-        (feature) =>
-          [
-            "radio",
-            "music",
-            "calendar",
-            "sensors",
-            "utilities",
-            "weather",
-            "everyday-tools",
-            "media-tools",
-            "health-lifestyle",
-            "ai-assistant",
-          ].includes(feature.category) && !feature.parentId,
-      ),
-    [],
-  );
-  const weather = useMemo(() => {
+  const weatherStatus = locationLoaded
+    ? getHomeWeatherStatus({
+        hasForecast: homeWeather?.current !== undefined,
+        ...weatherRefresh,
+      })
+    : "loading";
+  const weather = useMemo((): HomeWeatherSummary | null => {
     const current = homeWeather?.current;
     if (!current) return null;
     const temperature = convertTemperature(
       current.temperature,
       units.temperature,
     );
+    const range = getTodayTemperatureRange(
+      homeWeather?.daily ?? [],
+      current.time,
+    );
+    const degrees = (value: number) => {
+      const converted = convertTemperature(value, units.temperature);
+      return converted === null ? null : `${Math.round(converted)}°`;
+    };
     return {
       conditionKey: getWeatherConditionKey(current.weatherCode),
       iconName: getWeatherIcon(current.weatherCode, current.isDay),
@@ -150,6 +180,9 @@ export function useHomePage() {
         temperature === null
           ? "--"
           : `${Math.round(temperature)}°${units.temperature === "celsius" ? "C" : "F"}`,
+      tone: getWeatherTone(current.weatherCode, current.isDay),
+      high: range ? degrees(range.max) : null,
+      low: range ? degrees(range.min) : null,
     };
   }, [homeWeather, location.name, units.temperature]);
 
@@ -165,6 +198,14 @@ export function useHomePage() {
     [],
   );
   const openSearch = useCallback(() => router.push("/search"), []);
+  const openDashboardEditor = useCallback(() => router.push("/dashboard"), []);
+  const openFeatureById = useCallback(
+    (featureId: string) => {
+      const feature = getFeature(featureId);
+      if (feature) openFeature(feature);
+    },
+    [openFeature],
+  );
   const manageFavourites = useCallback(() => router.push("/favourites"), []);
   const openUsefulApp = useCallback((shortcut: UsefulAppShortcut) => {
     void Linking.openURL(USEFUL_APP_URLS[shortcut]);
@@ -172,16 +213,18 @@ export function useHomePage() {
 
   return {
     username: user?.username,
-    currentTrack,
     dashboard: preferences.preferences.dashboard,
     preferencesLoaded: preferences.loaded,
     favourites,
     recent,
-    modules,
     weather,
+    weatherStatus,
+    weatherLocationName: location.name,
     openFeature,
+    openFeatureById,
     openWeather,
     openSearch,
+    openDashboardEditor,
     manageFavourites,
     clearRecent,
     openUsefulApp,

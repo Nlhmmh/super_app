@@ -42,7 +42,63 @@
     "myanmar-calendar": "Myanmar Calendar",
     "system-utilities": "Device & System",
     "media-tools": "Media Tools",
-    "scrollToTop": "Scroll to top"
+    "scrollToTop": "Scroll to top",
+    "greeting": {
+      "morning": "Good morning, {{name}}",
+      "afternoon": "Good afternoon, {{name}}",
+      "evening": "Good evening, {{name}}"
+    },
+    "headerWeather": {
+      "loading": "Loading weather",
+      "unavailable": "Weather unavailable",
+      "outdated": "Outdated",
+      "a11y": "{{condition}}, {{temperature}}, {{city}}. Open Weather & Astronomy",
+      "a11yOutdated": "{{condition}}, {{temperature}}, {{city}}, outdated. Open Weather & Astronomy",
+      "a11yUnavailable": "Weather unavailable for {{city}}. Open Weather & Astronomy",
+      "a11yLoading": "Loading weather. Open Weather & Astronomy",
+      "rangeA11y": "High {{high}}, low {{low}}"
+    },
+    "customizeDashboard": "Customize dashboard",
+    "musicHero": {
+      "eyebrow": "Your music",
+      "tagline": "Your library. Your rhythm.",
+      "openLibrary": "Open Library",
+      "songCount_one": "{{count}} song",
+      "songCount_other": "{{count}} songs",
+      "playlistCount_one": "{{count}} playlist",
+      "playlistCount_other": "{{count}} playlists"
+    },
+    "mediaHero": {
+      "tagline": "Download. Watch. Enjoy.",
+      "downloader": "Downloader",
+      "downloads": "Downloads",
+      "player": "Video Player",
+      "queueCount_one": "{{count}} download in queue",
+      "queueCount_other": "{{count}} downloads in queue",
+      "openQueue": "Open download queue"
+    },
+    "discover": {
+      "title": "Discover",
+      "radioSubtitle": "Live stations",
+      "calendarSubtitle": "Today in Myanmar",
+      "aiSubtitle": "Private, on-device AI"
+    },
+    "utilities": {
+      "title": "All Utilities",
+      "health": "Health",
+      "sensors": "Sensors",
+      "device": "Device",
+      "weather": "Weather",
+      "everyday": "Everyday",
+      "allTools": "All Tools"
+    },
+    "recentOptions": "Recent tools options",
+    "miniPlayer": {
+      "live": "Live radio",
+      "connecting": "Connecting",
+      "openMusic": "Open music player",
+      "openRadio": "Open radio"
+    }
   },
   "featurePreferences": {
     "editDashboardDescription": "Reorder and show or hide Home sections.",
@@ -79,11 +135,13 @@
     "visibility": "Show section",
     "dragToReorder": "Drag to reorder",
     "sections": {
-      "profile": "Profile and greeting",
+      "profile": "Header and weather",
       "search": "Global Feature Search",
+      "featured": "Music Player & Media Tools",
+      "discover": "Discover",
       "favourites": "Favourite Tools",
+      "utilities": "All Utilities",
       "recent": "Recently Used Tools",
-      "modules": "Application modules",
       "useful-links": "Useful apps"
     },
     "categories": {

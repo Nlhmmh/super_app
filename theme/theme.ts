@@ -47,6 +47,10 @@ export const Colors = {
     miniPlayerOnAccent: "#393000",
     miniPlayerProgressTrack: "rgba(247, 240, 226, 0.22)",
     miniPlayerHandle: "rgba(247, 240, 226, 0.38)",
+    homeAmberContainer: "#FFDDB3",
+    onHomeAmberContainer: "#5C3A00",
+    homeLavenderContainer: "#E6DEF6",
+    onHomeLavenderContainer: "#3E3558",
   },
   dark: {
     primary: "#DAC76F",
@@ -89,6 +93,10 @@ export const Colors = {
     miniPlayerOnAccent: "#393000",
     miniPlayerProgressTrack: "rgba(232, 226, 212, 0.2)",
     miniPlayerHandle: "rgba(232, 226, 212, 0.35)",
+    homeAmberContainer: "#5A3F12",
+    onHomeAmberContainer: "#FFDDB3",
+    homeLavenderContainer: "#433B57",
+    onHomeLavenderContainer: "#E6DEF6",
   },
 };
 

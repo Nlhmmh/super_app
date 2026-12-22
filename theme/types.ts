@@ -47,6 +47,13 @@ export type ColorPalette = {
   miniPlayerOnAccent: string;
   miniPlayerProgressTrack: string;
   miniPlayerHandle: string;
+  // Home Discover accents: warm heritage amber (Myanmar Calendar) and muted
+  // lavender (Offline AI). Radio uses tertiary (sage), Media Tools the
+  // primary gold containers, Music Player the mini-player charcoal.
+  homeAmberContainer: string;
+  onHomeAmberContainer: string;
+  homeLavenderContainer: string;
+  onHomeLavenderContainer: string;
 };
 
 export type LightTheme = Omit<typeof DefaultTheme, "colors"> & ColorPalette;
