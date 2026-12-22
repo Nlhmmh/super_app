@@ -107,6 +107,8 @@ export default function MusicPlaybackOverlayContainer() {
       onClearUpcomingQueue={handleClearUpcomingQueue}
       onMoveQueueTrack={handleMoveQueueTrack}
       expandRequestKey={expandRequestKey}
+      rememberSession={player.rememberSession}
+      onRememberSessionChange={player.setRememberSession}
     />
   );
 }

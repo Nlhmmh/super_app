@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { AudioStatus } from "expo-audio";
 import type { AudioTrack } from "@/contexts/AudioPlayerContext";
-import { isMusicTrack } from "@/services/music/playbackLockScreen";
+import { isCountableListenStatus } from "@/services/music/playbackSession";
 import {
   addPlaybackTime,
   createPlaybackEvent,
@@ -68,12 +68,7 @@ export function usePlaybackHistory() {
       >,
     ) => {
       if (status.isBuffering) return;
-      const shouldTrack =
-        status.playing &&
-        status.isLoaded &&
-        !status.didJustFinish &&
-        track !== null &&
-        isMusicTrack(track);
+      const shouldTrack = isCountableListenStatus(track, status);
       const activeSession = listenSessionRef.current;
       if (
         activeSession &&

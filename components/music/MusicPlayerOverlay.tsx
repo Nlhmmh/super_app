@@ -107,6 +107,9 @@ type MusicPlayerOverlayProps = {
    * started playback and navigated here). Undefined/0 never expands.
    */
   expandRequestKey?: number;
+  /** "Remember playback session" preference (owned by AudioPlayerContext). */
+  rememberSession: boolean;
+  onRememberSessionChange: (enabled: boolean) => Promise<void>;
 };
 
 // Room above a fully expanded sheet so the clip host does not cut its shadow.
@@ -149,6 +152,8 @@ const MusicPlayerOverlay = ({
   onClearUpcomingQueue,
   onMoveQueueTrack,
   expandRequestKey,
+  rememberSession,
+  onRememberSessionChange,
 }: MusicPlayerOverlayProps) => {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -206,6 +211,7 @@ const MusicPlayerOverlay = ({
   // artwork and never starts audio sampling until the user opts in.
   const [visualizerAllowed, setVisualizerAllowed] = useState(false);
   const [visualizerAllowedError, setVisualizerAllowedError] = useState(false);
+  const [rememberSessionError, setRememberSessionError] = useState(false);
   const [visualizerInViewport, setVisualizerInViewport] = useState(true);
   const [containerHeight, setContainerHeight] = useState(0);
   const [expandedContentHeight, setExpandedContentHeight] = useState(0);
@@ -329,6 +335,14 @@ const MusicPlayerOverlay = ({
         setVisualizerAllowedError(true);
       },
     );
+    triggerHapticFeedback("selection", hapticsReady && hapticsEnabled);
+  };
+  const requestRememberSession = (enabled: boolean) => {
+    setRememberSessionError(false);
+    void onRememberSessionChange(enabled).catch((error: unknown) => {
+      console.error("Could not save the playback session preference:", error);
+      setRememberSessionError(true);
+    });
     triggerHapticFeedback("selection", hapticsReady && hapticsEnabled);
   };
   const effectiveDisplayMode = visualizerAllowed ? displayMode : "artwork";
@@ -1284,6 +1298,36 @@ const MusicPlayerOverlay = ({
             {visualizerAllowedError && (
               <ThemedText type={TextType.ERROR}>
                 {t("music.visualizer-enabled-error")}
+              </ThemedText>
+            )}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                minHeight: 44,
+              }}
+            >
+              <ThemedView style={{ flex: 1, gap: 2 }}>
+                <ThemedText type={TextType.SM} bold>
+                  {t("music.remember-session")}
+                </ThemedText>
+                <ThemedText
+                  type={TextType.XSM}
+                  style={{ color: theme.textTint }}
+                >
+                  {t("music.remember-session-description")}
+                </ThemedText>
+              </ThemedView>
+              <Switch
+                value={rememberSession}
+                onValueChange={requestRememberSession}
+                accessibilityLabel={t("music.remember-session")}
+              />
+            </View>
+            {rememberSessionError && (
+              <ThemedText type={TextType.ERROR}>
+                {t("music.remember-session-error")}
               </ThemedText>
             )}
             {visualizerAllowed && (

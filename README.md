@@ -76,6 +76,7 @@ See the [model loading flow](PROJECT_CONTEXT.md#offline-ai-assistant) and [reply
 | Open the full player | Swipe up on the mini-player or tap the track title. A short deliberate pull is enough. |
 | Return to the library | Drag down from the top of the player, tap the backdrop or use Android Back. Scroll the player content to the top before dragging down. |
 | Change the display | Choose Artwork or Visualizer. Player Settings controls artwork style and visualizer quality. |
+| Continue where you left off | On by default: reopening the app restores the last music track, queue, shuffle/repeat and position, paused. Press Play to continue. Turn off **Remember playback session** in Player Settings to stop saving and clear the saved session. |
 | Reduce movement | Use the app’s motion preferences or the system reduced-motion setting. |
 | Fix track metadata with AI | Open a track's actions (⋯) → **Fix Metadata with AI**, or **Edit Metadata** to correct it manually. Review the suggestion, edit fields if needed, then Apply. |
 | Organize the library with AI | Tap the sparkles button in the library toolbar → **AI Organize Library**, choose a category (unknown artists, missing titles, messy filenames, selected tracks, all tracks, or previously failed), then review and apply suggestions. |

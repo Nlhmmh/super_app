@@ -14,6 +14,24 @@ import {
   moveTrackInQueue,
   shuffleTracks,
 } from "@/services/music/playbackQueue";
+import {
+  buildPlaybackSession,
+  createRestorePlan,
+  fromSessionTrack,
+  getRestorePosition,
+  isSessionMusicTrack,
+  SESSION_SAVE_INTERVAL_MS,
+  type PlaybackSession,
+} from "@/services/music/playbackSession";
+import {
+  createPlaybackSessionStorageWriter,
+  hasAudioLibraryAccess,
+  isSessionRestoreSupported,
+  loadPlaybackSession,
+  loadRememberSessionPreference,
+  resolveSessionTracks,
+  saveRememberSessionPreference,
+} from "@/services/music/playbackSessionStore";
 import type { station } from "@/utils/models";
 import { isUnknownArtist } from "@/utils/musicMetadata";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -121,6 +139,18 @@ type AudioPlayerContextValue = {
     },
   ) => void;
   clearCurrentStation: () => Promise<void>;
+  /** "Remember playback session" Player Setting (enabled by default). */
+  rememberSession: boolean;
+  /** Disabling clears the saved session without interrupting playback. */
+  setRememberSession: (enabled: boolean) => Promise<void>;
+};
+
+type RestoreState = "idle" | "running" | "waiting-permission" | "done";
+type PendingSessionRestore = {
+  uri: string;
+  positionSeconds: number;
+  durationSeconds: number;
+  seeked: boolean;
 };
 
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
@@ -187,6 +217,71 @@ export function AudioPlayerProvider({
     trackListenProgress,
   } = usePlaybackHistory();
 
+  // ---- Persistent playback session (last music queue + position) ----
+  const sessionWriter = useMemo(() => createPlaybackSessionStorageWriter(), []);
+  const [rememberSession, setRememberSessionState] = useState(true);
+  const rememberSessionRef = useRef(true);
+  const rememberPreferenceLoadedRef = useRef(false);
+  /** Checkpoints are written only after the startup restore has settled. */
+  const sessionReadyRef = useRef(false);
+  const restoreStateRef = useRef<RestoreState>("idle");
+  /** Bumped by explicit playback actions; they win over a running restore. */
+  const userActionRef = useRef(0);
+  /** Shows the saved position until the restored seek has landed. */
+  const pendingSessionRestoreRef = useRef<PendingSessionRestore | null>(null);
+  /** A restored, never-played session: no lock-screen controls until Play. */
+  const restoredIdleRef = useRef(false);
+  const lastSessionSaveRef = useRef(0);
+  const sessionWasPlayingRef = useRef(false);
+
+  const markUserAction = useCallback(() => {
+    userActionRef.current += 1;
+    pendingSessionRestoreRef.current = null;
+    restoredIdleRef.current = false;
+    if (restoreStateRef.current !== "running") {
+      restoreStateRef.current = "done";
+      sessionReadyRef.current = true;
+    }
+  }, []);
+
+  /** Snapshot from refs and the native player (never from React state). */
+  const captureSession = useCallback((): PlaybackSession | "empty" | null => {
+    const currentQueue = queueRef.current;
+    if (currentQueue.length === 0) return "empty";
+    try {
+      const visual = visualizerModeRef.current;
+      const playlistStatus = visual ? null : playerRef.currentStatus;
+      const visualizerStatus = visual ? visualizerPlayer.currentStatus : null;
+      const live = visualizerStatus ?? playlistStatus;
+      const pending = pendingSessionRestoreRef.current;
+      return buildPlaybackSession({
+        queue: currentQueue,
+        originalQueue: originalQueueRef.current,
+        currentIndex: visual
+          ? visualizerIndexRef.current
+          : (playlistStatus?.currentIndex ?? 0),
+        positionSeconds: pending
+          ? pending.positionSeconds
+          : (live?.currentTime ?? 0),
+        durationSeconds: live?.duration || pending?.durationSeconds || 0,
+        shuffle: shuffleEnabledRef.current,
+        repeat: repeatModeRef.current,
+        now: Date.now(),
+      });
+    } catch {
+      // The native player may already be released.
+      return null;
+    }
+  }, [playerRef, visualizerPlayer]);
+
+  const saveSession = useCallback(() => {
+    if (!sessionReadyRef.current || !rememberSessionRef.current) return;
+    lastSessionSaveRef.current = Date.now();
+    const session = captureSession();
+    if (session === "empty") void sessionWriter.clear();
+    else if (session) void sessionWriter.save(session);
+  }, [captureSession, sessionWriter]);
+
   const clearPendingPlayTimeout = useCallback(() => {
     if (pendingPlayTimeoutRef.current) {
       clearTimeout(pendingPlayTimeoutRef.current);
@@ -217,6 +312,8 @@ export function AudioPlayerProvider({
     setError(null);
     try {
       const value = await AsyncStorage.getItem(SECURE_CURRENT_STATION_KEY);
+      // A restored session or an explicit play may already own the player.
+      if (queueRef.current.length > 0) return currentTrackRef.current;
       if (value) {
         const parsed = JSON.parse(value) as AudioTrack;
         setCurrentTrack(parsed);
@@ -591,6 +688,7 @@ export function AudioPlayerProvider({
 
   const loadTrack = useCallback(
     async (track: AudioTrack) => {
+      markUserAction();
       try {
         setError(null);
         if (!track.uri) throw new Error("Audio track has no playable URI");
@@ -637,12 +735,14 @@ export function AudioPlayerProvider({
       getActiveMetadataTrack,
       selectVisualizerTrack,
       clearPlaylistLockScreen,
+      markUserAction,
     ],
   );
 
   const replaceQueue = useCallback(
     async (tracks: AudioTrack[]) => {
       if (tracks.length === 0) return;
+      markUserAction();
       try {
         setError(null);
         if (visualizerModeRef.current) {
@@ -745,12 +845,14 @@ export function AudioPlayerProvider({
       visualizerPlayer.currentStatus,
       selectVisualizerTrack,
       clearPlaylistLockScreen,
+      markUserAction,
     ],
   );
 
   const addToQueue = useCallback(
     async (track: AudioTrack, playNext = false) => {
       if (!track.uri) throw new Error("Audio track has no playable URI");
+      markUserAction();
       const currentQueue = queueRef.current;
       if (visualizerModeRef.current) {
         const currentIndex = visualizerIndexRef.current;
@@ -871,6 +973,7 @@ export function AudioPlayerProvider({
       replaceQueue,
       getActiveMetadataTrack,
       clearPlaylistLockScreen,
+      markUserAction,
     ],
   );
 
@@ -881,6 +984,7 @@ export function AudioPlayerProvider({
       beforePlayback?: () => Promise<void>,
     ) => {
       let attemptId: number | null = null;
+      markUserAction();
       try {
         setError(null);
 
@@ -1065,6 +1169,7 @@ export function AudioPlayerProvider({
       clearPlaylistLockScreen,
       loadTrack,
       failPlayback,
+      markUserAction,
     ],
   );
 
@@ -1076,17 +1181,19 @@ export function AudioPlayerProvider({
       playlistWasPlayingRef.current = false;
       if (visualizerModeRef.current) visualizerPlayer.pause();
       else playerRef.pause();
+      saveSession();
     } catch (err) {
       console.error("Error pausing audio:", err);
       setError(err instanceof Error ? err.message : "Failed to pause audio");
     }
-  }, [closeListenSession, playerRef, visualizerPlayer]);
+  }, [closeListenSession, playerRef, saveSession, visualizerPlayer]);
 
   const resume = useCallback(async () => {
     if (currentTrack) await play(currentTrack);
   }, [currentTrack, play]);
 
   const next = useCallback(async () => {
+    markUserAction();
     if (visualizerModeRef.current) {
       const nextIndex = getAdjacentQueueIndex(
         visualizerIndexRef.current,
@@ -1111,9 +1218,16 @@ export function AudioPlayerProvider({
       closeListenSession("skipped");
       playerRef.next();
     }
-  }, [closeListenSession, playerRef, selectVisualizerTrack, visualizerPlayer]);
+  }, [
+    closeListenSession,
+    markUserAction,
+    playerRef,
+    selectVisualizerTrack,
+    visualizerPlayer,
+  ]);
 
   const previous = useCallback(async () => {
+    markUserAction();
     if (visualizerModeRef.current) {
       const status = visualizerPlayer.currentStatus;
       if (status.currentTime > 3) {
@@ -1142,7 +1256,13 @@ export function AudioPlayerProvider({
       closeListenSession("skipped");
       playerRef.previous();
     }
-  }, [closeListenSession, playerRef, selectVisualizerTrack, visualizerPlayer]);
+  }, [
+    closeListenSession,
+    markUserAction,
+    playerRef,
+    selectVisualizerTrack,
+    visualizerPlayer,
+  ]);
 
   const setVolume = useCallback(
     (nextVolume: number) => {
@@ -1162,7 +1282,7 @@ export function AudioPlayerProvider({
     [playerRef, visualizerPlayer],
   );
 
-  const setRepeatMode = useCallback(
+  const applyRepeatMode = useCallback(
     (mode: AudioPlaylistLoopMode) => {
       try {
         playerRef.loop = mode;
@@ -1178,9 +1298,17 @@ export function AudioPlayerProvider({
     },
     [playerRef, visualizerPlayer],
   );
+  const setRepeatMode = useCallback(
+    (mode: AudioPlaylistLoopMode) => {
+      markUserAction();
+      applyRepeatMode(mode);
+    },
+    [applyRepeatMode, markUserAction],
+  );
 
   const setShuffleEnabled = useCallback(
     async (enabled: boolean) => {
+      markUserAction();
       shuffleEnabledRef.current = enabled;
       setShuffleEnabledState(enabled);
       const sourceQueue =
@@ -1244,10 +1372,11 @@ export function AudioPlayerProvider({
         );
       }
     },
-    [currentTrack, playerRef, visualizerPlayer],
+    [currentTrack, markUserAction, playerRef, visualizerPlayer],
   );
 
   const stop = useCallback(async () => {
+    markUserAction();
     try {
       closeListenSession("stopped");
       playAttemptIdRef.current += 1;
@@ -1260,6 +1389,7 @@ export function AudioPlayerProvider({
         setIsPlaying(false);
         setIsLoading(false);
         setPosition(0);
+        saveSession();
         return;
       }
       playerRef.pause();
@@ -1271,6 +1401,7 @@ export function AudioPlayerProvider({
       setIsPlaying(false);
       setIsLoading(false);
       setPosition(0);
+      saveSession();
     } catch (err) {
       console.error("Error stopping audio:", err);
       setError(err instanceof Error ? err.message : "Failed to stop audio");
@@ -1278,13 +1409,16 @@ export function AudioPlayerProvider({
   }, [
     closeListenSession,
     clearPendingPlayTimeout,
+    markUserAction,
     playerRef,
     clearPlaylistLockScreen,
+    saveSession,
     visualizerPlayer,
   ]);
 
   const rebuildQueue = useCallback(
     async (nextQueue: AudioTrack[], preferredCurrentUri?: string) => {
+      markUserAction();
       if (visualizerModeRef.current) {
         const currentIndex = nextQueue.findIndex(
           (track) => track.uri === preferredCurrentUri,
@@ -1335,7 +1469,7 @@ export function AudioPlayerProvider({
       setCurrentTrack(nextQueue[safeIndex]);
       if (shouldResume) playerRef.play();
     },
-    [playerRef, selectVisualizerTrack, visualizerPlayer],
+    [markUserAction, playerRef, selectVisualizerTrack, visualizerPlayer],
   );
 
   const removeFromQueue = useCallback(
@@ -1355,6 +1489,7 @@ export function AudioPlayerProvider({
     async (uri: string) => {
       const currentQueue = queueRef.current;
       if (!currentQueue.some((track) => track.uri === uri)) return;
+      markUserAction();
 
       if (visualizerModeRef.current) {
         const currentIndex = visualizerIndexRef.current;
@@ -1438,6 +1573,7 @@ export function AudioPlayerProvider({
     [
       clearPlaylistLockScreen,
       closeListenSession,
+      markUserAction,
       playerRef,
       rebuildQueue,
       selectVisualizerTrack,
@@ -1468,6 +1604,7 @@ export function AudioPlayerProvider({
 
   const seek = useCallback(
     async (positionMs: number) => {
+      markUserAction();
       try {
         if (visualizerModeRef.current) {
           await visualizerPlayer.seekTo(Math.max(0, positionMs) / 1000);
@@ -1475,12 +1612,13 @@ export function AudioPlayerProvider({
           await playerRef.seekTo(Math.max(0, positionMs) / 1000);
         }
         setPosition(Math.max(0, positionMs));
+        saveSession();
       } catch (err) {
         console.error("Error seeking audio:", err);
         setError(err instanceof Error ? err.message : "Failed to seek audio");
       }
     },
-    [playerRef, visualizerPlayer],
+    [markUserAction, playerRef, saveSession, visualizerPlayer],
   );
 
   const readVisualizerVolume = useCallback(
@@ -1529,6 +1667,29 @@ export function AudioPlayerProvider({
       volumeRef.current = status.volume;
       const musicTrack = track && isMusicTrack(track) ? track : null;
       trackListenProgress(musicTrack, status);
+      // Session checkpoints: throttled while playing, and on every stop.
+      if (status.playing) {
+        restoredIdleRef.current = false;
+        if (Date.now() - lastSessionSaveRef.current >= SESSION_SAVE_INTERVAL_MS) {
+          saveSession();
+        }
+      } else if (sessionWasPlayingRef.current) {
+        saveSession();
+      }
+      sessionWasPlayingRef.current = status.playing;
+      // Keep showing a restored position until its seek has landed.
+      let restoreView = pendingSessionRestoreRef.current;
+      if (
+        restoreView &&
+        (track?.uri !== restoreView.uri ||
+          status.playing ||
+          (restoreView.seeked &&
+            status.isLoaded &&
+            Math.abs(status.currentTime - restoreView.positionSeconds) < 1.5))
+      ) {
+        pendingSessionRestoreRef.current = null;
+        restoreView = null;
+      }
       const statusError = (status as AudioPlaylistStatusWithError).error;
       if (statusError && track) {
         failPlayback(
@@ -1548,13 +1709,20 @@ export function AudioPlayerProvider({
         playbackStartedRef.current = false;
       }
       setIsLoading(
-        pendingPlayTrackUriRef.current !== null ||
-          (status.isBuffering &&
-            Boolean(track) &&
-            track?.uri !== failedTrackUriRef.current),
+        restoreView === null &&
+          (pendingPlayTrackUriRef.current !== null ||
+            (status.isBuffering &&
+              Boolean(track) &&
+              track?.uri !== failedTrackUriRef.current)),
       );
-      setPosition(status.currentTime * 1000);
-      setDuration(status.duration * 1000);
+      setPosition(
+        restoreView ? restoreView.positionSeconds * 1000 : status.currentTime * 1000,
+      );
+      setDuration(
+        restoreView && !(status.duration > 0)
+          ? restoreView.durationSeconds * 1000
+          : status.duration * 1000,
+      );
       setVolumeState(readVisualizerVolume());
       setRepeatModeState(status.loop);
 
@@ -1562,7 +1730,9 @@ export function AudioPlayerProvider({
         setCurrentTrack(track);
         if (
           track.uri !== failedTrackUriRef.current &&
-          getActiveMetadataTrack()?.uri !== track.uri
+          getActiveMetadataTrack()?.uri !== track.uri &&
+          // A restored session stays paused and quiet until the user plays.
+          !(restoredIdleRef.current && !status.playing)
         ) {
           setLockScreenControls(track);
           void saveCurrentStation(track);
@@ -1578,6 +1748,7 @@ export function AudioPlayerProvider({
       getActiveMetadataTrack,
       setLockScreenControls,
       saveCurrentStation,
+      saveSession,
     ],
   );
 
@@ -1596,6 +1767,14 @@ export function AudioPlayerProvider({
       setDuration(status.duration * 1000);
       setVolumeState(readVisualizerVolume());
       trackListenProgress(track, status);
+      if (status.playing) {
+        if (Date.now() - lastSessionSaveRef.current >= SESSION_SAVE_INTERVAL_MS) {
+          saveSession();
+        }
+      } else if (sessionWasPlayingRef.current) {
+        saveSession();
+      }
+      sessionWasPlayingRef.current = status.playing;
       if (status.didJustFinish && repeatModeRef.current !== "single" && track) {
         const resolvedNextIndex = getAdjacentQueueIndex(
           visualizerIndexRef.current,
@@ -1613,10 +1792,203 @@ export function AudioPlayerProvider({
     [
       currentTrack,
       readVisualizerVolume,
+      saveSession,
       selectVisualizerTrack,
       trackListenProgress,
     ],
   );
+
+  /**
+   * Startup restore: validate the saved session, load its queue into the
+   * existing playlist player paused, then seek to the saved position. Any
+   * explicit playback action meanwhile wins and ends the restore.
+   */
+  const restoreSession = useCallback(async () => {
+    const state = restoreStateRef.current;
+    if (state === "running" || state === "done") return;
+    restoreStateRef.current = "running";
+    const actionAtStart = userActionRef.current;
+    const actionChanged = () => userActionRef.current !== actionAtStart;
+    const interrupted = () =>
+      actionChanged() ||
+      queueRef.current.length > 0 ||
+      visualizerModeRef.current;
+    const settle = (next: "done" | "waiting-permission") => {
+      restoreStateRef.current = next;
+      if (next === "done") sessionReadyRef.current = true;
+    };
+    try {
+      if (!rememberPreferenceLoadedRef.current) {
+        const enabled = await loadRememberSessionPreference().catch(() => true);
+        rememberPreferenceLoadedRef.current = true;
+        rememberSessionRef.current = enabled;
+        setRememberSessionState(enabled);
+      }
+      if (!rememberSessionRef.current || !isSessionRestoreSupported) {
+        settle("done");
+        return;
+      }
+      const [session, lastStationRaw] = await Promise.all([
+        loadPlaybackSession(),
+        AsyncStorage.getItem(SECURE_CURRENT_STATION_KEY),
+      ]);
+      let lastWasRadio = false;
+      try {
+        const last: unknown = lastStationRaw ? JSON.parse(lastStationRaw) : null;
+        lastWasRadio =
+          typeof last === "object" &&
+          last !== null &&
+          !isSessionMusicTrack(last as AudioTrack);
+      } catch {
+        lastWasRadio = false;
+      }
+      // Radio was the most recent playback: keep showing it as before.
+      if (!session || lastWasRadio || interrupted()) {
+        settle("done");
+        return;
+      }
+
+      // Show the saved track and position right away (no 0:00 flash).
+      const saved = session.tracks[session.queue[session.currentIndex]];
+      setCurrentTrack(fromSessionTrack(saved));
+      setPosition(
+        getRestorePosition(session.positionSeconds, session.durationSeconds) *
+          1000,
+      );
+      setDuration(session.durationSeconds * 1000);
+
+      if (!(await hasAudioLibraryAccess())) {
+        // Keep the session; retried when the app becomes active again.
+        settle(interrupted() ? "done" : "waiting-permission");
+        return;
+      }
+      const resolved = await resolveSessionTracks(session.tracks);
+      if (interrupted()) {
+        settle("done");
+        return;
+      }
+      const plan = createRestorePlan(session, resolved);
+      if (!plan) {
+        // Nothing in the session exists any more.
+        await sessionWriter.clear();
+        await AsyncStorage.removeItem(SECURE_CURRENT_STATION_KEY).catch(
+          () => undefined,
+        );
+        if (!interrupted()) {
+          setCurrentTrack(null);
+          setPosition(0);
+          setDuration(0);
+        }
+        settle("done");
+        return;
+      }
+
+      const queueTracks = plan.queue.map(fromSessionTrack);
+      const originalTracks = plan.originalQueue.map(fromSessionTrack);
+      const current = queueTracks[plan.currentIndex];
+      restoredIdleRef.current = true;
+      pendingSessionRestoreRef.current =
+        plan.positionSeconds > 0
+          ? {
+              uri: current.uri,
+              positionSeconds: plan.positionSeconds,
+              durationSeconds: plan.durationSeconds,
+              seeked: false,
+            }
+          : null;
+      playlistWasPlayingRef.current = false;
+      failedTrackUriRef.current = null;
+      playerRef.pause();
+      playerRef.clear();
+      queueTracks.forEach((track) => {
+        playerRef.add({ uri: track.uri, name: track.title });
+      });
+      playerRef.skipTo(plan.currentIndex);
+      lastPlaylistIndexRef.current = plan.currentIndex;
+      queueRef.current = queueTracks;
+      originalQueueRef.current = originalTracks;
+      shuffleEnabledRef.current = plan.shuffle;
+      setShuffleEnabledState(plan.shuffle);
+      applyRepeatMode(plan.repeat);
+      setQueue(queueTracks);
+      setCurrentTrack(current);
+      setPosition(plan.positionSeconds * 1000);
+      setDuration(plan.durationSeconds * 1000);
+      setIsPlaying(false);
+      setIsLoading(false);
+      void saveCurrentStation(current);
+
+      if (plan.positionSeconds > 0) {
+        // Wait (bounded) for the media to be ready, then seek once.
+        for (let i = 0; i < 50 && !actionChanged(); i += 1) {
+          if (playerRef.currentStatus.isLoaded) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        if (!actionChanged()) {
+          await playerRef.seekTo(plan.positionSeconds);
+          const pending = pendingSessionRestoreRef.current;
+          if (pending) {
+            pendingSessionRestoreRef.current = { ...pending, seeked: true };
+          }
+        }
+      }
+      settle("done");
+      // Persist the repaired session (unavailable tracks removed).
+      saveSession();
+    } catch (error) {
+      console.warn("Could not restore the music playback session:", error);
+      pendingSessionRestoreRef.current = null;
+      settle("done");
+    }
+  }, [applyRepeatMode, playerRef, saveCurrentStation, saveSession, sessionWriter]);
+
+  const setRememberSession = useCallback(
+    async (enabled: boolean) => {
+      rememberSessionRef.current = enabled;
+      rememberPreferenceLoadedRef.current = true;
+      setRememberSessionState(enabled);
+      if (enabled) {
+        if (restoreStateRef.current !== "running") {
+          restoreStateRef.current = "done";
+          sessionReadyRef.current = true;
+        }
+        saveSession();
+      } else {
+        // Current playback continues; only the saved checkpoint goes.
+        await sessionWriter.clear();
+      }
+      await saveRememberSessionPreference(enabled);
+    },
+    [saveSession, sessionWriter],
+  );
+
+  useEffect(() => {
+    void restoreSession();
+  }, [restoreSession]);
+
+  // Queue, order, shuffle, repeat or track changes are checkpointed.
+  const currentTrackUri = currentTrack?.uri;
+  useEffect(() => {
+    saveSession();
+  }, [currentTrackUri, queue, repeatMode, saveSession, shuffleEnabled]);
+
+  // Android may kill a backgrounded process without warning: checkpoint on
+  // every background transition; retry a restore that waited for access.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        if (restoreStateRef.current === "waiting-permission") {
+          void restoreSession();
+        }
+      } else {
+        saveSession();
+      }
+    });
+    return () => subscription.remove();
+  }, [restoreSession, saveSession]);
+
+  // Final checkpoint when the provider (and its player) is released.
+  useEffect(() => () => saveSession(), [saveSession]);
 
   useEffect(() => {
     loadCurrentStation();
@@ -1717,6 +2089,8 @@ export function AudioPlayerProvider({
   ]);
 
   const clearCurrentStationAndPlayer = useCallback(async () => {
+    markUserAction();
+    void sessionWriter.clear();
     closeListenSession("stopped");
     playlistWasPlayingRef.current = false;
     visualizerAttempt.current++;
@@ -1754,8 +2128,10 @@ export function AudioPlayerProvider({
     clearVisualizerLockScreen,
     clearPendingPlayTimeout,
     clearCurrentStation,
+    markUserAction,
     playerRef,
     clearPlaylistLockScreen,
+    sessionWriter,
   ]);
 
   const value = useMemo<AudioPlayerContextValue>(
@@ -1795,6 +2171,8 @@ export function AudioPlayerProvider({
       updateTrackArtist,
       updateTrackMetadata,
       clearCurrentStation: clearCurrentStationAndPlayer,
+      rememberSession,
+      setRememberSession,
     }),
     [
       currentTrack,
@@ -1832,6 +2210,8 @@ export function AudioPlayerProvider({
       updateTrackArtist,
       updateTrackMetadata,
       clearCurrentStationAndPlayer,
+      rememberSession,
+      setRememberSession,
     ],
   );
 
