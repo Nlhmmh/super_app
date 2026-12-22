@@ -41,7 +41,12 @@ import {
   type AudioPlaylistStatus,
   type AudioPlaylistLoopMode,
 } from "expo-audio";
-import { shouldClearPlaylistPlaybackIntent } from "@/components/music/musicPlaybackUtils";
+import {
+  expectPlaylistIndex,
+  isStaleRebuildStatus,
+  shouldClearPlaylistPlaybackIntent,
+  type ExpectedPlaylistIndex,
+} from "@/components/music/musicPlaybackUtils";
 import React, {
   createContext,
   useCallback,
@@ -232,10 +237,13 @@ export function AudioPlayerProvider({
   /** A restored, never-played session: no lock-screen controls until Play. */
   const restoredIdleRef = useRef(false);
   const lastSessionSaveRef = useRef(0);
+  /** Target of the latest playlist rebuild; earlier native statuses are stale. */
+  const expectedPlaylistIndexRef = useRef<ExpectedPlaylistIndex | null>(null);
   const sessionWasPlayingRef = useRef(false);
 
   const markUserAction = useCallback(() => {
     userActionRef.current += 1;
+    expectedPlaylistIndexRef.current = null;
     pendingSessionRestoreRef.current = null;
     restoredIdleRef.current = false;
     if (restoreStateRef.current !== "running") {
@@ -719,6 +727,7 @@ export function AudioPlayerProvider({
         setQueue([track]);
         playerRef.add({ uri: track.uri, name: track.title });
         playerRef.skipTo(0);
+        expectedPlaylistIndexRef.current = expectPlaylistIndex(0);
         setCurrentTrack(track);
         setPosition(0);
         setDuration(0);
@@ -821,6 +830,7 @@ export function AudioPlayerProvider({
           playerRef.add({ uri: track.uri, name: track.title });
         });
         playerRef.skipTo(selectedIndex);
+        expectedPlaylistIndexRef.current = expectPlaylistIndex(selectedIndex);
         setCurrentTrack(selectedTrack);
         setPosition(currentTime * 1000);
         setDuration(shouldKeepPosition ? status.duration * 1000 : 0);
@@ -953,6 +963,7 @@ export function AudioPlayerProvider({
           playerRef.add({ uri: queuedTrack.uri, name: queuedTrack.title });
         });
         playerRef.skipTo(nextCurrentIndex);
+        expectedPlaylistIndexRef.current = expectPlaylistIndex(nextCurrentIndex);
         if (currentTime > 0) await playerRef.seekTo(currentTime);
         queueRef.current = nextQueue;
         originalQueueRef.current = nextOriginalQueue;
@@ -1100,6 +1111,7 @@ export function AudioPlayerProvider({
             });
           });
           playerRef.skipTo(nextIndex);
+          expectedPlaylistIndexRef.current = expectPlaylistIndex(nextIndex);
           setCurrentTrack(selectedTrack);
           setPosition(0);
           setDuration(0);
@@ -1363,6 +1375,7 @@ export function AudioPlayerProvider({
         queueRef.current = nextQueue;
         setQueue(nextQueue);
         playerRef.skipTo(nextIndex);
+        expectedPlaylistIndexRef.current = expectPlaylistIndex(nextIndex);
         await playerRef.seekTo(currentTime);
         if (shouldResume) playerRef.play();
       } catch (err) {
@@ -1462,6 +1475,7 @@ export function AudioPlayerProvider({
         playerRef.add({ uri: track.uri, name: track.title });
       });
       playerRef.skipTo(safeIndex);
+      expectedPlaylistIndexRef.current = expectPlaylistIndex(safeIndex);
       if (currentTime > 0) await playerRef.seekTo(currentTime);
       queueRef.current = nextQueue;
       originalQueueRef.current = [...nextQueue];
@@ -1564,6 +1578,7 @@ export function AudioPlayerProvider({
         playerRef.add({ uri: track.uri, name: track.title });
       });
       playerRef.skipTo(safeIndex);
+      expectedPlaylistIndexRef.current = expectPlaylistIndex(safeIndex);
       lastPlaylistIndexRef.current = safeIndex;
       setCurrentTrack(nextQueue[safeIndex]);
       setPosition(0);
@@ -1629,6 +1644,12 @@ export function AudioPlayerProvider({
   const handlePlaylistStatus = useCallback(
     (status: AudioPlaylistStatus) => {
       if (visualizerModeRef.current) return;
+      const expectedIndex = expectedPlaylistIndexRef.current;
+      if (expectedIndex) {
+        // Ignore clear()/add() statuses that precede the rebuild's skipTo.
+        if (isStaleRebuildStatus(expectedIndex, status.currentIndex)) return;
+        expectedPlaylistIndexRef.current = null;
+      }
       const track = queueRef.current[status.currentIndex];
       const previousIndex = lastPlaylistIndexRef.current;
       const trackChanged =
@@ -1708,10 +1729,15 @@ export function AudioPlayerProvider({
         pendingPlayTrackUriRef.current = null;
         playbackStartedRef.current = false;
       }
+      // Buffering shows a spinner only when playback is intended (native
+      // `playing` carries the play intent while buffering). A paused load,
+      // seek or skip — e.g. a restored session — must not flash the spinner
+      // in the mini-player and library card.
       setIsLoading(
         restoreView === null &&
           (pendingPlayTrackUriRef.current !== null ||
             (status.isBuffering &&
+              status.playing &&
               Boolean(track) &&
               track?.uri !== failedTrackUriRef.current)),
       );
@@ -1904,6 +1930,7 @@ export function AudioPlayerProvider({
         playerRef.add({ uri: track.uri, name: track.title });
       });
       playerRef.skipTo(plan.currentIndex);
+      expectedPlaylistIndexRef.current = expectPlaylistIndex(plan.currentIndex);
       lastPlaylistIndexRef.current = plan.currentIndex;
       queueRef.current = queueTracks;
       originalQueueRef.current = originalTracks;

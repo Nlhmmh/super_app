@@ -14,7 +14,13 @@ export default function MusicPlaybackOverlayContainer() {
   const [expandRequestKey, setExpandRequestKey] = useState(0);
   const expandCounterRef = useRef(0);
   useEffect(() => {
-    if (playerParam !== "expanded" || !pathname.startsWith("/music")) return;
+    if (!pathname.startsWith("/music")) {
+      // The overlay unmounts off /music; a kept key would re-expand it on
+      // every return (its effect runs on mount).
+      setExpandRequestKey((key) => (key === 0 ? key : 0));
+      return;
+    }
+    if (playerParam !== "expanded") return;
     expandCounterRef.current += 1;
     setExpandRequestKey(expandCounterRef.current);
     router.setParams({ player: undefined });

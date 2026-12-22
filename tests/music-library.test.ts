@@ -18,7 +18,12 @@ import {
   sortMusicTracks,
   type IndexedMusicTrack,
 } from "../components/music/musicLibraryUtils.ts";
-import { shouldClearPlaylistPlaybackIntent } from "../components/music/musicPlaybackUtils.ts";
+import {
+  expectPlaylistIndex,
+  isStaleRebuildStatus,
+  PLAYLIST_REBUILD_STATUS_WINDOW_MS,
+  shouldClearPlaylistPlaybackIntent,
+} from "../components/music/musicPlaybackUtils.ts";
 import { calculateWaveform } from "../components/music/visualizerProcessing.ts";
 import {
   MINI_PLAYER_HEIGHT,
@@ -36,7 +41,7 @@ import {
 import {
   getMusicProgressDuration,
   getMusicPlayerHeightAfterGesture,
-  getMusicPlayerSheetOffset,
+  getMusicPlayerSheetTranslateY,
   getMusicProgressRatio,
   shouldExpandMusicPlayerAfterGesture,
 } from "../components/music/musicMotionUtils.ts";
@@ -142,10 +147,14 @@ test("music player swipe height expands upward and clamps to its bounds", () => 
   assert.equal(getMusicPlayerHeightAfterGesture(100, 400, 100, 300), 100);
 });
 
-test("music player sheet offset slides a fixed-height sheet", () => {
-  assert.equal(getMusicPlayerSheetOffset(600, 80), 520);
-  assert.equal(getMusicPlayerSheetOffset(600, 600), 0);
-  assert.equal(getMusicPlayerSheetOffset(600, 700), 0);
+test("music player sheet slides by its visible height only", () => {
+  // Collapsed: the same offset whatever the measured expanded height is.
+  assert.equal(getMusicPlayerSheetTranslateY(80, 600), -80);
+  assert.equal(getMusicPlayerSheetTranslateY(80, 420), -80);
+  assert.equal(getMusicPlayerSheetTranslateY(600, 600), -600);
+  // Spring overshoot never lifts the sheet off its bottom edge.
+  assert.equal(getMusicPlayerSheetTranslateY(700, 600), -600);
+  assert.equal(getMusicPlayerSheetTranslateY(-5, 600), -0);
 });
 
 test("music player drag settles using distance and directional velocity", () => {
@@ -443,4 +452,19 @@ test("library selection falls back safely and orders playlist tracks", () => {
     tracks.map((track) => track.uri),
     ["file:///c.mp3", "file:///a.mp3", "file:///b.mp3"],
   );
+});
+
+test("playlist rebuild statuses before skipTo are stale (no queue[0] flicker)", () => {
+  const expected = expectPlaylistIndex(4, 1_000);
+  // clear() and add() report index 0 before skipTo(4) lands.
+  assert.equal(isStaleRebuildStatus(expected, 0, 1_010), true);
+  assert.equal(isStaleRebuildStatus(expected, 4, 1_020), false);
+  // A skipTo that never lands cannot freeze the UI.
+  assert.equal(
+    isStaleRebuildStatus(expected, 0, 1_000 + PLAYLIST_REBUILD_STATUS_WINDOW_MS),
+    false,
+  );
+  assert.equal(isStaleRebuildStatus(null, 0, 1_010), false);
+  // Selecting the first track: index 0 is already the target.
+  assert.equal(isStaleRebuildStatus(expectPlaylistIndex(0, 1_000), 0, 1_010), false);
 });

@@ -21,14 +21,18 @@ export function getMusicPlayerHeightAfterGesture(
   );
 }
 
-// The sheet keeps a fixed (expanded) height and slides with a transform, so
-// drags never trigger layout. Returns how far to push it below its host.
-export function getMusicPlayerSheetOffset(
-  expandedHeight: number,
+// The sheet's top edge is anchored at the bottom of its clip host and slides
+// up by the visible height, so drags never trigger layout. The offset depends
+// only on the animated visible height (never on the sheet's layout height):
+// when the measured height changes, the new layout and a height-based offset
+// would land on different frames and the sheet would jump up for a frame.
+// Spring overshoot is clamped so no gap appears below the sheet.
+export function getMusicPlayerSheetTranslateY(
   visibleHeight: number,
+  maxVisibleHeight: number,
 ): number {
   "worklet";
-  return Math.max(0, expandedHeight - visibleHeight);
+  return -Math.min(Math.max(0, visibleHeight), maxVisibleHeight);
 }
 
 export function shouldExpandMusicPlayerAfterGesture(

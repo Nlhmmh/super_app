@@ -18,7 +18,7 @@ import {
 } from "@/components/music/miniPlayerLayout";
 import {
 getMusicPlayerHeightAfterGesture,
-getMusicPlayerSheetOffset,
+getMusicPlayerSheetTranslateY,
 shouldExpandMusicPlayerAfterGesture,
 } from "@/components/music/musicMotionUtils";
 import {
@@ -112,8 +112,6 @@ type MusicPlayerOverlayProps = {
   onRememberSessionChange: (enabled: boolean) => Promise<void>;
 };
 
-// Room above a fully expanded sheet so the clip host does not cut its shadow.
-const SHEET_SHADOW_HEADROOM = 16;
 const VISUALIZER_SCROLL_LIMIT = 240;
 const DISPLAY_MODE_KEY = "music.player.displayMode";
 const VISUALIZER_STYLE_KEY = "music.player.visualizerStyle";
@@ -234,9 +232,9 @@ const MusicPlayerOverlay = ({
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [
       {
-        translateY: getMusicPlayerSheetOffset(
-          expandedHeight,
+        translateY: getMusicPlayerSheetTranslateY(
           sheetHeight.value,
+          expandedHeight,
         ),
       },
     ],
@@ -664,12 +662,14 @@ const MusicPlayerOverlay = ({
 
       <View
         pointerEvents="box-none"
+        // Clip host spans the screen above the bottom inset; the sheet hangs
+        // from its bottom edge, so layout height changes stay out of view.
         style={{
           position: "absolute",
+          top: 0,
           bottom: insets.bottom,
           left: 0,
           right: 0,
-          height: expandedHeight + SHEET_SHADOW_HEADROOM,
           overflow: "hidden",
         }}
       >
@@ -678,7 +678,7 @@ const MusicPlayerOverlay = ({
           style={[
             {
               position: "absolute",
-              bottom: 0,
+              top: "100%",
               left: 0,
               right: 0,
               height: expandedHeight,
