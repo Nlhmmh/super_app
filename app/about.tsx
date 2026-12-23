@@ -4,6 +4,7 @@ import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/theme/ThemeContext";
 import { useCommonStyles } from "@/utils/useCommonStyles";
 import { Ionicons } from "@expo/vector-icons";
+import Constants from "expo-constants";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet } from "react-native";
 
@@ -17,6 +18,16 @@ const featureSections = [
     icon: "musical-notes-outline",
     titleKey: "about.features.music.title",
     descriptionKey: "about.features.music.description",
+  },
+  {
+    icon: "film-outline",
+    titleKey: "about.features.media-tools.title",
+    descriptionKey: "about.features.media-tools.description",
+  },
+  {
+    icon: "sparkles-outline",
+    titleKey: "about.features.ai-assistant.title",
+    descriptionKey: "about.features.ai-assistant.description",
   },
   {
     icon: "calendar-outline",
@@ -34,6 +45,11 @@ const featureSections = [
     descriptionKey: "about.features.everyday-tools.description",
   },
   {
+    icon: "fitness-outline",
+    titleKey: "about.features.health-lifestyle.title",
+    descriptionKey: "about.features.health-lifestyle.description",
+  },
+  {
     icon: "phone-portrait-outline",
     titleKey: "about.features.device-tools.title",
     descriptionKey: "about.features.device-tools.description",
@@ -49,6 +65,9 @@ const featureSections = [
     descriptionKey: "about.features.personalization.description",
   },
 ] as const;
+
+// Version comes from app.json via the embedded Expo config, so it stays in sync with releases.
+const appVersion = Constants.expoConfig?.version;
 
 const AboutPage = () => {
   const { t } = useTranslation();
@@ -204,7 +223,9 @@ const AboutPage = () => {
               <ThemedText type={TextType.SM}>
                 {t("about.app-version")}
               </ThemedText>
-              <ThemedText bold>1.0.0</ThemedText>
+              <ThemedText bold>
+                {appVersion ?? t("about.app-version-unavailable")}
+              </ThemedText>
             </ThemedView>
           </ThemedView>
           <ThemedView

@@ -923,7 +923,7 @@
   "about": {
     "tagline": "Your everyday tools, all in one place.",
     "motivation-title": "Why Super App?",
-    "motivation-description": "Everyday tasks often mean switching between separate apps. Super App brings useful tools for Myanmar and beyond into one approachable place, so you can get things done, stay informed, and explore your device without the clutter of juggling many apps. Many tools work offline or keep information on your device; features that need online data make that clear.",
+    "motivation-description": "Everyday tasks often mean switching between separate apps. Super App brings useful tools for Myanmar and beyond into one approachable place, so you can get things done, stay informed, and explore your device without the clutter of juggling many apps. Many tools work offline or keep information on your device, including an AI assistant that runs entirely on your phone; features that need online data make that clear.",
     "features-title": "What you can do",
     "features": {
       "radio": {
@@ -932,7 +932,15 @@
       },
       "music": {
         "title": "Music player",
-        "description": "Play local music, manage playlists and queues, view track details and listening insights, and enjoy background playback with a choice of visualizers."
+        "description": "Play local music with background playback and visualizers, build playlists and smart playlists, explore listening insights and your yearly listening summary, and tidy track details with the AI Smart Tagger."
+      },
+      "media-tools": {
+        "title": "Media Tools",
+        "description": "Download authorized media from direct links or public YouTube videos, manage a resumable download queue, and play saved audio and video from your library."
+      },
+      "ai-assistant": {
+        "title": "Offline AI Assistant",
+        "description": "Chat privately with a local AI model on your device, manage installed models and conversation history, and use it without a cloud AI service once a model is installed."
       },
       "calendar": {
         "title": "Myanmar Calendar",
@@ -945,6 +953,10 @@
       "everyday-tools": {
         "title": "Everyday tools",
         "description": "Convert currencies, compare local times with a world clock, and plan across time zones with daylight-saving-aware conversion."
+      },
+      "health-lifestyle": {
+        "title": "Health & Lifestyle",
+        "description": "Estimate BMI, daily calories, and macros offline, with an optional private profile and history saved only on your device."
       },
       "device-tools": {
         "title": "Device & System",
@@ -961,6 +973,7 @@
     },
     "app-details": "App details",
     "app-version": "App Version",
+    "app-version-unavailable": "Unavailable",
     "developed-by": "Developed by"
   },
   "utilities": {
