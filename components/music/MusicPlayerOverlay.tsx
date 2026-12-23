@@ -233,6 +233,7 @@ const MusicPlayerOverlay = ({
     transform: [
       {
         translateY: getMusicPlayerSheetTranslateY(
+          maxExpandedHeight,
           sheetHeight.value,
           expandedHeight,
         ),
@@ -662,8 +663,7 @@ const MusicPlayerOverlay = ({
 
       <View
         pointerEvents="box-none"
-        // Clip host spans the screen above the bottom inset; the sheet hangs
-        // from its bottom edge, so layout height changes stay out of view.
+        // Clip the portion of the sheet that slides below the safe area.
         style={{
           position: "absolute",
           top: 0,
@@ -678,7 +678,9 @@ const MusicPlayerOverlay = ({
           style={[
             {
               position: "absolute",
-              top: "100%",
+              // Keep the sheet's layout inside the host for hit testing.
+              // Its top stays fixed as the content height is measured.
+              bottom: maxExpandedHeight - expandedHeight,
               left: 0,
               right: 0,
               height: expandedHeight,

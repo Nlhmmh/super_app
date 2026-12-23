@@ -147,14 +147,13 @@ test("music player swipe height expands upward and clamps to its bounds", () => 
   assert.equal(getMusicPlayerHeightAfterGesture(100, 400, 100, 300), 100);
 });
 
-test("music player sheet slides by its visible height only", () => {
-  // Collapsed: the same offset whatever the measured expanded height is.
-  assert.equal(getMusicPlayerSheetTranslateY(80, 600), -80);
-  assert.equal(getMusicPlayerSheetTranslateY(80, 420), -80);
-  assert.equal(getMusicPlayerSheetTranslateY(600, 600), -600);
-  // Spring overshoot never lifts the sheet off its bottom edge.
-  assert.equal(getMusicPlayerSheetTranslateY(700, 600), -600);
-  assert.equal(getMusicPlayerSheetTranslateY(-5, 600), -0);
+test("music player sheet slides down from a fixed in-screen anchor", () => {
+  assert.equal(getMusicPlayerSheetTranslateY(600, 80, 600), 520);
+  assert.equal(getMusicPlayerSheetTranslateY(600, 80, 420), 520);
+  assert.equal(getMusicPlayerSheetTranslateY(600, 600, 600), 0);
+  assert.equal(getMusicPlayerSheetTranslateY(600, 420, 420), 180);
+  assert.equal(getMusicPlayerSheetTranslateY(600, 700, 420), 180);
+  assert.equal(getMusicPlayerSheetTranslateY(600, -5, 600), 600);
 });
 
 test("music player drag settles using distance and directional velocity", () => {
